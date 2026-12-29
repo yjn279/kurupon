@@ -2,7 +2,18 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { anonymousUser, execute, newClient, registeredUser, sql } from './helpers.ts'
 
-const callable = ['block_creator', 'list_capsules', 'list_machines', 'my_state', 'open_capsule', 'report_machine', 'roll', 'submit_set']
+const callable = [
+  'block_creator',
+  'cancel_purchase',
+  'list_capsules',
+  'list_machines',
+  'my_state',
+  'open_capsule',
+  'report_machine',
+  'roll',
+  'start_purchase',
+  'submit_set',
+]
 
 const relations = () =>
   sql<{ name: string }>(
