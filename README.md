@@ -47,7 +47,7 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 | `[max_tokens]`、`[context]`、`[schema]`、`[pause]` | `make_failed` | 減らない |
 | `[形式]`、`[長い名前]` | `make_failed` | 減らない |
 | `[混雑]`、`[切断]` | `make_failed` | 減らない |
-| `[無応答]` | `make_failed`（約110秒後） | 減らない |
+| `[無応答]` | `make_failed`（約45秒後） | 減らない |
 
 ## 本番の設定
 

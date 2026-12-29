@@ -2,23 +2,48 @@
 // JSON Schema は Claude API の構造化出力にそのまま渡すので、構造化出力が受け付ける書き方だけを使う
 
 export const INKS = {
+  // 白から黒
   snow: '#ffffff',
+  mist: '#e3e8ef',
+  steel: '#b4bcc8',
+  coal: '#3b4354',
   ink: '#141931',
-  blue: '#193fff',
-  mint: '#43df9d',
-  lime: '#a7e632',
-  red: '#ff2145',
-  lemon: '#ffed17',
-  tide: '#31caff',
-  clay: '#b66a43',
-  orange: '#ff782b',
-  steel: '#c9cacc',
+  // 赤と桃
+  red: '#f5173a',
+  berry: '#b81450',
+  coral: '#ff6f61',
   pink: '#ff80b8',
+  blush: '#ffc2d0',
+  // 橙と黄
+  orange: '#ff782b',
+  apricot: '#ffab7d',
+  yolk: '#ffb000',
+  lemon: '#ffe51a',
+  custard: '#ffd86b',
+  // 緑
+  lime: '#a7e632',
+  leaf: '#6bd146',
+  green: '#0ea35f',
+  pine: '#0b4a44',
+  mint: '#43df9d',
+  // 青と紫
+  sky: '#31caff',
+  ice: '#b4e4ff',
+  blue: '#193fff',
+  violet: '#8a6cff',
+  // 焼き色
+  toast: '#ec9a5e',
+  amber: '#c4580f',
+  cocoa: '#8a5344',
+  caramel: '#8a3410',
 } as const
+
+/** 仕上げ。省くと matte */
+export const FINISHES = ['matte', 'gloss', 'metal', 'clear'] as const
 
 /** [下限, 上限] は両端を含む */
 export const LIMITS = {
-  paint: [1, 4],
+  paint: [1, 14],
   parts: [1, 100],
   groups: [0, 24],
   /** 繰り返しを展開した後の部品数 */
@@ -67,10 +92,17 @@ const transform = {
 
 export const RECIPE_SCHEMA = object(
   {
-    v: oneOf('integer', [2]),
+    v: oneOf('integer', [3]),
     touch: oneOf('string', ['rock', 'hop', 'press', 'flash']),
     paint: list(
-      object({ id: string, ink: oneOf('string', Object.keys(INKS) as (keyof typeof INKS)[]) }, ['id', 'ink']),
+      object(
+        {
+          id: string,
+          ink: oneOf('string', Object.keys(INKS) as (keyof typeof INKS)[]),
+          finish: oneOf('string', FINISHES),
+        },
+        ['id', 'ink'],
+      ),
     ),
     groups: list(object({ id: string, ...transform }, ['id'])),
     parts: list(

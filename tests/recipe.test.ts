@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
-import type { Group, Part, Recipe } from '../supabase/functions/_shared/recipe/format.ts'
+import { FINISHES, type Group, type Part, type Recipe } from '../supabase/functions/_shared/recipe/format.ts'
 import { ANSWER_SCHEMA, instructions } from '../supabase/functions/_shared/recipe/request.ts'
 
 const guide = readFileSync('supabase/functions/_shared/recipe/recipe.md', 'utf8')
 
 const BASE: Recipe = {
-  v: 2,
+  v: 3,
   touch: 'hop',
   paint: [
     { id: 'body', ink: 'lime' },
@@ -24,6 +24,9 @@ const balls = (count: number, extra: Partial<Part> = {}) => Array.from({ length:
 const groups = (count: number): Group[] => Array.from({ length: count }, (_, i) => ({ id: `g${i}` }))
 const grouped = (count: number) =>
   recipe({ groups: groups(count), parts: groups(count).map(({ id }) => ball({ g: id })) })
+
+const paints = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: i ? `c${i}` : 'body', ink: 'red' as const }))
 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
 
@@ -56,11 +59,7 @@ const boundaries: [string, ok: Recipe, over: Recipe][] = [
     grouped(1),
     { ...grouped(1), groups: [{ id: 'g0', g: 'g0' } as Group] },
   ],
-  [
-    '色 4',
-    recipe({ paint: ['body', 'a', 'b', 'c'].map((id) => ({ id, ink: 'red' })) }),
-    recipe({ paint: ['body', 'a', 'b', 'c', 'd'].map((id) => ({ id, ink: 'red' })) }),
-  ],
+  ['色 14', recipe({ paint: paints(14) }), recipe({ paint: paints(15) })],
   ['位置 150', recipe({ parts: [ball({ p: [150, 0, 0] })] }), recipe({ parts: [ball({ p: [150.01, 0, 0] })] })],
   ['角度 360', recipe({ parts: [ball({ r: [360, 0, 0] })] }), recipe({ parts: [ball({ r: [361, 0, 0] })] })],
   ['繰り返し 32', recipe({ parts: [ball({ rep: [32] })] }), recipe({ parts: [ball({ rep: [33] })] })],
@@ -84,7 +83,10 @@ test('決まりに合わない設計図は通らない', () => {
   const broken: unknown[] = [
     null,
     {},
-    { ...recipe(), v: 1 },
+    { ...recipe(), v: 2 },
+    recipe({ paint: [] }),
+    { ...recipe(), paint: [{ id: 'body', ink: 'clay' }] },
+    { ...recipe(), paint: [{ id: 'body', ink: 'red', finish: 'shiny' }] },
     { ...recipe(), name: 'カエル' },
     recipe({ parts: [] }),
     recipe({ parts: [ball({ c: 'none' })] }),
@@ -103,6 +105,10 @@ test('説明の見本は、そのまま通る', () => {
   const samples = [...guide.matchAll(/```json\n([\s\S]*?)```/g)]
   assert.equal(samples.length, 2)
   for (const [, json] of samples) checkRecipe(JSON.parse(json))
+})
+
+test('仕上げは、どれも通る', () => {
+  for (const finish of FINISHES) checkRecipe(recipe({ paint: [{ id: 'body', ink: 'ice', finish }] }))
 })
 
 test('API に頼む形に、構造化出力が受け付けない書き方が無い', () => {

@@ -105,7 +105,7 @@ test('G23 作れなかった結果は、表のとおりのエラーと回数に�
 })
 
 test('時間切れは、答えを待たずに打ち切る', async () => {
-  assert.ok(TIMEOUT_MS < 120_000)
+  assert.ok(TIMEOUT_MS < 50_000)
   const client = new Anthropic({ apiKey: anthropicEnv().ANTHROPIC_API_KEY, baseURL: storeUrl })
   const said = words('[無応答]')
   const started = Date.now()

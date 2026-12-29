@@ -7,8 +7,8 @@ const MODEL = 'claude-sonnet-5-6'
 const EFFORT = 'medium'
 // 考える分を含む。上限の大きさの設計図が収まり、費用が跳ねない値
 const MAX_TOKENS = 8000
-// 画面への答えは全体で120秒まで。前後のデータベースの処理の分を残す
-export const TIMEOUT_MS = 110_000
+// iOS は応答の無い通信を60秒で切るので、画面への答えは全体で50秒まで。前後のデータベースの処理の分を残す
+export const TIMEOUT_MS = 45_000
 
 type Message = { stop_reason: string | null; content: { type: string; text?: string }[] }
 // 公式の部品（@anthropic-ai/sdk）の、ここで使う所
