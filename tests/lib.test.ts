@@ -186,6 +186,41 @@ test('購入の失敗は名前で分かれ、確認に失敗した取引は次�
   await fails(lib.buyCoins(1), 'monthly_limit')
 })
 
+// confirm-purchase は、実行環境の上限で打ち切られたり、応答が届かなかったりする
+const lost: [name: string, reaches: boolean, answer: () => Response, code: ApiError['code']][] = [
+  ['残高に入れる前に打ち切られる', false, () => new Response(null, { status: 546 }), 'unexpected'],
+  ['残高に入れた後に打ち切られる', true, () => new Response(null, { status: 546 }), 'unexpected'],
+  ['残高に入れた後に応答が届かない', true, () => { throw new TypeError('offline') }, 'network'],
+]
+
+for (const [name, reaches, answer, code] of lost) {
+  test(`確認が${name}取引は完了にせず、送り直すとコインがちょうど1回入る`, async () => {
+    stored.clear()
+    await lib.startSession()
+    await lib.signInWithApple()
+
+    const real = globalThis.fetch
+    globalThis.fetch = async (input, init) => {
+      if (!String(input).endsWith('/confirm-purchase')) return real(input, init)
+      if (reaches) assert.equal((await real(input, init)).status, 200)
+      return answer()
+    }
+    try {
+      await fails(lib.buyCoins(1), code)
+    } finally {
+      globalThis.fetch = real
+    }
+    assert.equal((await lib.getMe()).coins, reaches ? 1 : 0)
+    assert.equal((await platform.unfinished()).length, 1)
+
+    await new Promise<void>((resolve, reject) => {
+      const stop = lib.watchPurchases(() => (stop(), resolve()), reject)
+    })
+    assert.equal((await lib.getMe()).coins, 1)
+    assert.equal((await platform.unfinished()).length, 0)
+  })
+}
+
 test('サーバーに届かなければ network', async () => {
   stored.clear()
   await lib.startSession()

@@ -1,10 +1,22 @@
 import { PurchaseInvalid } from './apple.ts'
-import { cors, db } from './server.ts'
+import { cors } from './cors.ts'
+import { requireEnv } from './env.ts'
 
+const env = requireEnv('SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY')
+const key = env.SUPABASE_SERVICE_ROLE_KEY
+
+// supabase-js は読み込みに CPU 時間がかかるので、ここでは使わない。
+// 証明書の検証と合わせて、実行環境の上限（使い回す1つの実行単位につき2秒）を使い切りやすくなる
 export async function rpc(fn: 'confirm_purchase' | 'refund_purchase', args: Record<string, unknown>) {
-  const { error } = await db.rpc(fn, args)
-  if (error?.message === 'purchase_invalid') throw new PurchaseInvalid('購入の行と合わない')
-  if (error) throw error
+  const response = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  })
+  if (response.ok) return
+  const { message } = await response.json()
+  if (message === 'purchase_invalid') throw new PurchaseInvalid('購入の行と合わない')
+  throw new Error(`${fn}: ${response.status} ${message}`)
 }
 
 /** 成功は 200、検証できない物は 400 purchase_invalid、ほかの失敗は 500 */

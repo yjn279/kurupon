@@ -1,5 +1,6 @@
 import { revokeAppleSignIn } from '../_shared/apple-id.ts'
-import { cors, db } from '../_shared/server.ts'
+import { cors } from '../_shared/cors.ts'
+import { db } from '../_shared/server.ts'
 
 const reply = (status: number, body: object) => Response.json(body, { status, headers: cors })
 

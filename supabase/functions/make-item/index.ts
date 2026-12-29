@@ -1,7 +1,8 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
+import { cors } from '../_shared/cors.ts'
 import { requireEnv } from '../_shared/env.ts'
 import { makeRecipe } from '../_shared/make.ts'
-import { cors, db } from '../_shared/server.ts'
+import { db } from '../_shared/server.ts'
 
 // 鍵と送り先は、公式の部品が設定から読む
 requireEnv('ANTHROPIC_API_KEY')
