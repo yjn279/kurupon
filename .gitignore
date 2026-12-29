@@ -1,0 +1,19 @@
+node_modules/
+.expo/
+dist/
+ios/
+android/
+expo-env.d.ts
+
+# 設定と鍵
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.crt
+*.der
+
+supabase/.temp/
+supabase/.branches/

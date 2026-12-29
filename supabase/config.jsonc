@@ -1,0 +1,17 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "kurupoka",
+  "db": {
+    "seed": { "enabled": false }
+  },
+  "auth": {
+    "enable_anonymous_sign_ins": true,
+    "enable_manual_linking": true,
+    // 試験は同じ接続元から何度も利用者を作る
+    "rate_limit": {
+      "anonymous_users": 100000,
+      "sign_in_sign_ups": 100000,
+      "token_refresh": 100000
+    }
+  }
+}
