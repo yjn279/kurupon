@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import {
   admin,
   anonymousUser,
@@ -51,6 +55,23 @@ test('G15 コインで1回回されると40円。無料、運営の機械、Sand
   assert.equal((await me(creator)).earnedYen, 40)
   await admin.from('capsules').delete().eq('id', capsule.id)
   await admin.from('sets').delete().eq('id', official.id)
+})
+
+test('買った人が退会しても、README の確認の問い合わせで返金した人の回転が分かる', async () => {
+  const creator = await registeredUser()
+  const set = await placeSet({ creator })
+  const buyer = await registeredUser()
+  await giveCoins(buyer, 2)
+  await roll(buyer, set, 'coin')
+  await roll(buyer, set, 'coin')
+  const refunded_at = new Date().toISOString()
+  assert.ifError((await admin.from('purchases').update({ refunded_at }).eq('user_id', buyer.id)).error)
+  assert.deepEqual(await deleteAccount(buyer, { authorizationCode: `${buyer.id}#${randomUUID()}` }), { status: 200, body: {} })
+
+  const query = [...readFileSync('README.md', 'utf8').matchAll(/```sql\n([\s\S]*?)```/g)]
+    .map((match) => match[1])
+    .find((sql) => sql.includes('as buyer'))!
+  assert.deepEqual(sql(query.replace('<申請者の user_id>', creator.id)), [{ buyer: buyer.id, rolls: 2, yen: 80 }])
 })
 
 test('G16 3,000円から申請でき、同時に5回申請しても記録は1件', async () => {
@@ -133,6 +154,30 @@ test('G19 番号が違う、または相手が匿名でなければ、何も起�
   await rejects(anonymous, 'adopt_anonymous', { session_id: await sessionId(anonymous) }, 'sign_in_required')
 })
 
+test('G19 匿名の利用者が回している最中に引き継いでも、互いに待ち合わない', async () => {
+  const anonymous = await anonymousUser()
+  const account = await registeredUser()
+  const session_id = await sessionId(anonymous)
+  // roll と同じ順（利用者ごとのロック、利用者の行）に押さえ、間を空ける
+  const rolling = promisify(execFile)('node_modules/.bin/supabase', [
+    'db',
+    'query',
+    `do $$ begin
+      perform pg_advisory_xact_lock(hashtextextended('${anonymous.id}', 0));
+      perform pg_sleep(2);
+      perform from auth.users where id = '${anonymous.id}' for key share;
+    end $$`,
+    '--agent',
+    'no',
+  ])
+  const sleeping = `select 1 from pg_stat_activity where wait_event = 'PgSleep' and query like '%${anonymous.id}%'`
+  while (sql(sleeping).length === 0) await sleep(50)
+
+  const [adopted] = await Promise.all([account.client.rpc('adopt_anonymous', { session_id }), rolling])
+  assert.ifError(adopted.error)
+  assert.equal(exists(anonymous), false)
+})
+
 async function deleteAccount(user: User, body: object = {}) {
   const { data, error } = await user.client.functions.invoke('delete-account', { body })
   return error ? { status: error.context.status, body: await error.context.json() } : { status: 200, body: data }
@@ -161,7 +206,7 @@ test('G20 退会すると、渡した品は残り、並んだ機械は下がり�
   await call(leaver, 'request_payout', { email: 'leaver@example.com' })
   const payout = (await admin.from('payouts').select('id').eq('user_id', leaver.id).single()).data!.id
 
-  const code = randomUUID()
+  const code = `${leaver.id}#${randomUUID()}`
   assert.deepEqual(await deleteAccount(leaver, { authorizationCode: code }), { status: 200, body: {} })
   assert.ok((await revoked()).includes(`refresh:${code}`))
   assert.equal(exists(leaver), false)
@@ -182,10 +227,42 @@ test('G20 Apple の取り消しに失敗したら、何も消さずにエラー�
   const unexpected = { status: 500, body: { error: 'unexpected' } }
 
   assert.deepEqual(await deleteAccount(user), { status: 400, body: { error: 'authorization_required' } })
-  assert.deepEqual(await deleteAccount(user, { authorizationCode: '[交換失敗]' }), unexpected)
-  assert.deepEqual(await deleteAccount(user, { authorizationCode: '[取消失敗]' }), unexpected)
+  assert.deepEqual(await deleteAccount(user, { authorizationCode: `${user.id}#[交換失敗]` }), unexpected)
+  assert.deepEqual(await deleteAccount(user, { authorizationCode: `${user.id}#[取消失敗]` }), unexpected)
   assert.ok(exists(user))
   assert.equal(await statusOf(set.id), 'draft')
+})
+
+test('別の Apple の口座の認可コードでは、許可も取り消さず、何も消さない', async () => {
+  const user = await registeredUser()
+  const code = `${randomUUID()}#${randomUUID()}`
+  assert.deepEqual(await deleteAccount(user, { authorizationCode: code }), { status: 500, body: { error: 'unexpected' } })
+  assert.ok(exists(user))
+  assert.ok(!(await revoked()).includes(`refresh:${code}`))
+})
+
+// --- 5: 退会の途中に交換が入り込まない
+
+test('退会と同時に交換に出し続けても、持ち主の無い募集は残らない', async () => {
+  const wanted = await placeSet({ creator: await registeredUser() })
+  for (let round = 0; round < 5; round++) {
+    const user = await registeredUser()
+    const set = await placeSet({ creator: await registeredUser() })
+    for (const item of set.items) for (let i = 0; i < 25; i++) await giveItem(user, item.id)
+    let leaving = true
+    const offering = set.items.map(async (item) => {
+      while (leaving) await user.client.rpc('offer_trade', { give_item_id: item.id, want_item_id: wanted.items[0].id })
+    })
+    const code = `${user.id}#${randomUUID()}`
+    assert.equal((await deleteAccount(user, { authorizationCode: code })).status, 200)
+    leaving = false
+    await Promise.all(offering)
+    assert.equal(
+      sql(`select t.id from public.trades t join public.capsules c on c.id = t.capsule_id
+           where t.completed_at is null and c.owner_id is null and t.want_item_id = '${wanted.items[0].id}'`).length,
+      0,
+    )
+  }
 })
 
 test('匿名の利用者は、認可コードなしで退会できる', async () => {

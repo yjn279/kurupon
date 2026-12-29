@@ -294,6 +294,7 @@ async function messages(body: string, request: IncomingMessage) {
 // POST /transaction { productId, appAccountToken } → { transaction }
 // POST /notification { notificationType, transaction } → { signedPayload }
 // POST /auth/token、/auth/revoke は Apple と同じ形。認可コードに [交換失敗] か [取消失敗] があれば、そこで断る
+// /auth/token の id_token の sub は、認可コードの # より前
 // GET /auth/revoked → 取り消したトークン
 // POST /v1/messages は Claude API と同じ形。言葉に [断る] があれば AI が断る印、[形式] があれば決まりに合わない設計図、
 // [長い名前] があれば長すぎる品名、STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
@@ -316,7 +317,9 @@ const routes: Record<string, (body: string, request: IncomingMessage) => object 
     if (form.get('grant_type') !== 'authorization_code' || !code || code.includes('[交換失敗]')) {
       throw new Refused('invalid_grant')
     }
-    return { refresh_token: `refresh:${code}` }
+    // 利用者番号（sub）は、認可コードの # より前（Web の代役が付ける web: は除く）
+    const sub = code.replace(/^web:/, '').split('#')[0]
+    return { refresh_token: `refresh:${code}`, id_token: `${base64url({ alg: 'none' })}.${base64url({ sub })}.` }
   },
   'POST /auth/revoke': (body) => {
     const form = new URLSearchParams(body)

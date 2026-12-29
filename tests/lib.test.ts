@@ -139,6 +139,31 @@ test('使用中の口座でサインインすると、匿名の持ち物を引�
   assert.equal(count, 1)
 })
 
+test('引き継ぎの直後に通信が切れても、サインインをやり直せば口座に入れる', async () => {
+  const machine = await placeSet()
+  stored.clear()
+  await lib.startSession()
+  await lib.signInWithApple()
+
+  newDevice()
+  await lib.startSession()
+  await lib.roll(machine.id, 'free')
+  const real = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const response = await real(input, init)
+    if (String(input).endsWith('/rpc/adopt_anonymous')) throw new TypeError('offline')
+    return response
+  }
+  try {
+    await fails(lib.signInWithApple(), 'network')
+  } finally {
+    globalThis.fetch = real
+  }
+  assert.deepEqual(await lib.signInWithApple(), { leftBehind: 0 })
+  assert.equal((await lib.getMe()).anonymous, false)
+  assert.equal((await lib.listCapsules()).length, 1)
+})
+
 test('購入の失敗は名前で分かれ、確認に失敗した取引は次の watchPurchases で残高に入る', async () => {
   stored.clear()
   await lib.startSession()

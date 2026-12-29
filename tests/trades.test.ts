@@ -83,6 +83,27 @@ test('出す、応じる、入れ替わる。一覧は募集中だけで、応�
   await rejects(await registeredUser(), 'accept_trade', { id: mine.id }, 'trade_unavailable')
 })
 
+test('自分の募集は、ほかの募集が100件を超えても全部返る', async () => {
+  const { users: [a, b], x, y } = await traders()
+  await giveItem(a, x)
+  await offer(a, x, y)
+  const mine = await tradeWanting(a, y)
+  const ids = await Promise.all(Array.from({ length: 101 }, () => giveItem(b, x)))
+  assert.ifError((await admin.from('trades').insert(ids.map((capsule_id) => ({ capsule_id, want_item_id: y })))).error)
+  const listed = await trades(a)
+  assert.deepEqual(listed.filter((t) => t.mine).map((t) => t.id), [mine])
+  assert.equal(listed.filter((t) => !t.mine).length, 100)
+  // ほかの試験の一覧に残さない
+  assert.ifError((await admin.from('trades').delete().in('capsule_id', ids)).error)
+})
+
+test('ブロックした人が作った品を含む募集は出せない', async () => {
+  const { set, users: [a], x, y } = await traders()
+  await giveItem(a, x)
+  await call(a, 'block_creator', { machine_id: set.id })
+  await rejects(a, 'offer_trade', { give_item_id: x, want_item_id: y }, 'trade_unavailable')
+})
+
 test('G8 シークレットは、手放すと名前が見えなくなる', async () => {
   const set = await placeSet({ creator: await registeredUser(), secret: 1 })
   const [a, b] = [await registeredUser(), await registeredUser()]

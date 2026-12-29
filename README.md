@@ -141,7 +141,7 @@ order by latest desc;
 select id, user_id, yen, email, created_at from payouts order by created_at;
 ```
 
-振り込みの前に、返金された購入を持つ人が、申請者の機械を回していないかを確かめる。返金されても作った人の収益は残る。
+振り込みの前に、返金された購入を持つ人が、申請者の機械を回していないかを確かめる。返金されても作った人の収益は残る。回した人と買った人の番号は、退会しても残る。
 
 ```sql
 select c.pulled_by as buyer, count(*) as rolls, sum(c.creator_yen) as yen
@@ -167,4 +167,4 @@ select * from daily_numbers order by day desc;
 | `payers`、`paid_rolls` | コインで回した人と回数 |
 | `sets_created` | その日に作り始め、審査に出したことのあるセット |
 | `trades_completed` | 成立した交換 |
-| `unused_coins` | その日の終わりの未使用コイン |
+| `unused_coins` | その日の終わりの未使用コイン（退会した人の分は含めない） |

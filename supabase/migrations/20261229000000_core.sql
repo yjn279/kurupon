@@ -41,7 +41,8 @@ create table public.capsules (
   id uuid primary key default gen_random_uuid(),
   item_id uuid not null references public.items,
   owner_id uuid references auth.users on delete set null,
-  pulled_by uuid references auth.users on delete set null,
+  -- 回した人と買った人の番号は、返金の悪用を振り込み前に調べるので、退会しても残す（利用者への参照にしない）
+  pulled_by uuid,
   free_on date,
   creator_yen int not null default 0 check (creator_yen in (0, 40)),
   created_at timestamptz not null default now(),
@@ -55,7 +56,7 @@ create index on public.capsules (item_id);
 
 create table public.purchases (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid references auth.users on delete set null,
+  user_id uuid,
   coins int not null check (coins in (1, 10)),
   created_at timestamptz not null default now(),
   transaction_id text unique,

@@ -30,7 +30,7 @@ return exists (
   where i.id in (give_item_id, want_item_id) and s.creator_id = involves_creator.creator_id
 );
 
--- ブロックした人の品を含む募集は一覧に出ないので、取り消せないまま残らないように消す
+-- ブロックした人の品を含む交換はしないので、自分の募集は取り消す
 create function public.cancel_blocked_trades() returns trigger
 language plpgsql set search_path = ''
 as $$
@@ -46,7 +46,8 @@ $$;
 create trigger cancel_blocked_trades after insert on public.blocks
 for each row execute function public.cancel_blocked_trades();
 
--- 下げた機械の品を含む募集は応じられないので、出した本人にだけ返す
+-- 自分の募集は、取り消せるように全部返す。
+-- ほかの人の募集は100件まで。下げた機械の品を含む物（応じられない）と、ブロックした人の品を含む物は返さない
 create function public.list_trades() returns jsonb
 language sql stable security definer set search_path = ''
 as $$
@@ -61,17 +62,24 @@ as $$
     order by l.created_at desc, l.id
   ), '[]')
   from (
-    select t.id, t.created_at, t.want_item_id, c.item_id as give_item_id, c.owner_id = auth.uid() as mine
+    select t.id, t.created_at, t.want_item_id, c.item_id as give_item_id, true as mine
     from public.trades t
     join public.capsules c on c.id = t.capsule_id
-    where t.completed_at is null
-      and (c.owner_id = auth.uid() or (public.tradable(c.item_id) and public.tradable(t.want_item_id)))
-      and not exists (
-        select from public.blocks b
-        where b.user_id = auth.uid() and public.involves_creator(c.item_id, t.want_item_id, b.creator_id)
-      )
-    order by t.created_at desc, t.id
-    limit 100
+    where t.completed_at is null and c.owner_id = auth.uid()
+    union all
+    (
+      select t.id, t.created_at, t.want_item_id, c.item_id, false
+      from public.trades t
+      join public.capsules c on c.id = t.capsule_id
+      where t.completed_at is null and c.owner_id <> auth.uid()
+        and public.tradable(c.item_id) and public.tradable(t.want_item_id)
+        and not exists (
+          select from public.blocks b
+          where b.user_id = auth.uid() and public.involves_creator(c.item_id, t.want_item_id, b.creator_id)
+        )
+      order by t.created_at desc, t.id
+      limit 100
+    )
   ) l
 $$;
 
@@ -92,6 +100,10 @@ begin
   end if;
   if give_item_id is not distinct from want_item_id
     or not public.tradable(give_item_id) or not public.tradable(want_item_id)
+    or exists (
+      select from public.blocks b
+      where b.user_id = auth.uid() and public.involves_creator(give_item_id, want_item_id, b.creator_id)
+    )
   then
     raise exception 'trade_unavailable';
   end if;
@@ -188,19 +200,25 @@ begin
 
   select u.id into anonymous
   from auth.sessions s join auth.users u on u.id = s.user_id
-  where s.id = adopt_anonymous.session_id and u.is_anonymous
-  for update of u;
+  where s.id = adopt_anonymous.session_id and u.is_anonymous;
   if not found then
     return 0;
   end if;
+  -- roll と同じく、利用者ごとのロック、利用者の行の順に押さえる
   perform pg_advisory_xact_lock(hashtextextended(anonymous::text, 0));
+  perform from auth.users u where u.id = anonymous for update;
+  if not found then
+    return 0;
+  end if;
 
-  -- 同じ日の無料が重なる1個は移さない。匿名の利用者と一緒に持ち主が空になる
+  -- 同じ日の無料が重なる1個は移さない。持ち主は匿名の利用者と一緒に空になる
   update public.capsules c set owner_id = uid, pulled_by = uid
   where c.pulled_by = anonymous and not exists (
     select from public.capsules mine where mine.pulled_by = uid and mine.free_on = c.free_on
   );
-  select count(*) into left_behind from public.capsules c where c.pulled_by = anonymous;
+  -- 残った1個は、同じ人を2人と数えないように、回した人も空にする
+  update public.capsules c set pulled_by = null where c.pulled_by = anonymous;
+  get diagnostics left_behind = row_count;
 
   insert into public.blocks (user_id, creator_id)
   select uid, b.creator_id from public.blocks b where b.user_id = anonymous and b.creator_id <> uid
@@ -211,9 +229,10 @@ begin
 end
 $$;
 
--- 利用者を消す前に行う。サーバーだけが呼べる。ほかの参照は、利用者を消すと空になるか一緒に消える
+-- データと利用者を1つの処理で消す。サーバーだけが呼べる。ほかの参照は、利用者を消すと空になるか一緒に消える。
+-- 交換のロックを最後まで持つので、途中で募集は増えない
 create function public.delete_account_data(user_id uuid) returns void
-language plpgsql set search_path = ''
+language plpgsql security definer set search_path = ''
 as $$
 begin
   perform public.lock_trades();
@@ -229,11 +248,11 @@ begin
     )
   );
   delete from public.sets s where s.creator_id = delete_account_data.user_id and s.status <> 'closed';
+  delete from auth.users u where u.id = delete_account_data.user_id;
 end
 $$;
 
--- 運営が見る数字。最初に回された日から今日まで、日本の日付で1日1行。
--- 退会した人の回した記録は、誰の物か分からないので数えない
+-- 運営が見る数字。最初に回された日から今日まで、日本の日付で1日1行
 create view public.daily_numbers as
 with rolls as (
   select c.pulled_by as user_id, public.jst_date(c.created_at) as day, c.free_on is null as paid
@@ -242,7 +261,9 @@ with rolls as (
 ),
 buyers as (
   select distinct p.user_id from public.purchases p
-  where p.user_id is not null and p.paid_at is not null and not public.sandbox_user(p.user_id)
+  where p.paid_at is not null and not public.sandbox_user(p.user_id)
+    -- 退会した人のコインは失われるので、未使用に数えない
+    and exists (select from auth.users u where u.id = p.user_id)
 ),
 days as (
   select d::date as day, (d + interval '1 day') at time zone 'Asia/Tokyo' as ends

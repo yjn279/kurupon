@@ -4,6 +4,7 @@ import {
   FunctionsFetchError,
   FunctionsHttpError,
   isAuthRetryableFetchError,
+  isAuthSessionMissingError,
   type SupabaseClient,
 } from '@supabase/supabase-js'
 import { ApiError, serverError } from './errors.ts'
@@ -86,6 +87,12 @@ export function createApi(platform: Platform) {
 
   async function signInWithApple() {
     const apple = await platform.apple()
+    // 引き継ぎの直後に通信が切れると、端末に消えた匿名の利用者のログインが残る。新しい匿名の利用者でやり直す
+    const { error: gone } = await client.auth.getUser()
+    if (gone) {
+      if (gone.code !== 'user_not_found' && !isAuthSessionMissingError(gone)) throw gone
+      await signInAnonymously()
+    }
     const anonymous = (await session())!
     if (await apple.link(client)) {
       // ログインの中身を本登録に置き換える

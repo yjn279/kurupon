@@ -65,6 +65,8 @@ test('日ごとの数字が、手計算と一致する', async () => {
   assert.ifError(trade.error)
 
   try {
+    // 退会しても、過去の日の数字は変わらない
+    assert.ifError((await admin.auth.admin.deleteUser(b.id)).error)
     const rows = sql(
       `select day::text, rollers, returned, payers, paid_rolls, sets_created, trades_completed, unused_coins
        from public.daily_numbers where day between '2001-03-01' and '2001-03-04' order by day`,

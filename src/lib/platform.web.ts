@@ -5,22 +5,25 @@ import { COIN_YEN } from './model.ts'
 
 const STORE_URL = 'http://127.0.0.1:8787'
 
-/** web-apple-id が同じなら同じ口座 */
+/** web-apple-id が同じなら同じ口座。口座の利用者番号（Apple の sub にあたる）は、サインインのときに覚える */
 async function apple() {
   const id = localStorage.getItem('web-apple-id') ?? crypto.randomUUID()
   localStorage.setItem('web-apple-id', id)
   const account = { email: `${id}@web.example.com`, password: `web-${id}` }
+  const subject = `web-apple-sub:${id}`
   return {
-    authorizationCode: `web:${id}`,
+    authorizationCode: `web:${localStorage.getItem(subject)}`,
     link: async (client) => {
-      const { error } = await client.auth.updateUser(account)
+      const { data, error } = await client.auth.updateUser(account)
       if (error?.code === 'email_exists') return false
       if (error) throw error
+      localStorage.setItem(subject, data.user.id)
       return true
     },
     signIn: async (client) => {
-      const { error } = await client.auth.signInWithPassword(account)
+      const { data, error } = await client.auth.signInWithPassword(account)
       if (error) throw error
+      localStorage.setItem(subject, data.user.id)
     },
   } satisfies Awaited<ReturnType<Platform['apple']>>
 }
