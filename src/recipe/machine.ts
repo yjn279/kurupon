@@ -1,0 +1,157 @@
+// カプセルトイの機械。5台とも同じ形で、色だけが違う
+import * as T from 'three'
+import { INKS, type Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import { assemble, Piece, toPieces, type Model } from './model.ts'
+import { drum, plate, spin, type Point2, type Point3 } from './shapes.ts'
+import type { View } from './studio.ts'
+
+const RADIAN = Math.PI / 180
+const { snow, steel, ink, red } = INKS
+/** 取り出し口の奥 */
+const pit = '#0b0e18'
+
+type Paint = Piece['look']
+const matte = (color: string): Paint => ({ color })
+const gloss = (color: string): Paint => ({ color, finish: 'gloss' })
+const metal = (color: string): Paint => ({ color, finish: 'metal' })
+/** 窓を囲む外板。窓の中が明るい白になるよう、光をさえぎらず、色も映さない */
+const lamp = (color: string): Paint => ({ color, finish: 'gloss', lamp: true })
+
+function add<Item extends T.Object3D>(parent: T.Object3D, item: Item, at: Point3, turn: Point3 = [0, 0, 0]) {
+  item.position.set(...at)
+  item.rotation.set(turn[0] * RADIAN, turn[1] * RADIAN, turn[2] * RADIAN)
+  parent.add(item)
+  return item
+}
+/** 板。size は幅、高さ、奥行き、edge は正面の角と縁の丸み */
+const panel = (parent: T.Object3D, paint: Paint, at: Point3, size: Point3, edge: Point2) =>
+  add(parent, new Piece(plate(...size, ...edge), paint), at)
+/** 正面を向いた円盤 */
+const disk = (parent: T.Object3D, paint: Paint, at: Point3, radius: number, height: number, bevel: number) =>
+  add(parent, new Piece(drum(radius, radius, height, bevel), paint), at, [90, 0, 0])
+
+/** 真顔のしるし */
+function face(parent: T.Object3D, back: Paint, line: Paint, at: Point3, radius: number) {
+  const group = add(parent, new T.Group(), at, [0, 0, 18])
+  group.scale.setScalar(radius / 10)
+  const plaque: Point2[] = [[0, -0.75], [10, -0.75], [10, 0.5], [9.75, 0.75], [0, 0.75]]
+  add(group, new Piece(spin(plaque, 96), back), [0, 0, 0], [90, 0, 0])
+  panel(group, line, [0, 0, 0.76], [19.6, 1.5, 0.35], [0.7, 0.1])
+  for (const side of [-1, 1]) panel(group, line, [side * 3, 4, 0.76], [1.85, 3.55, 0.4], [0.92, 0.1])
+  panel(group, line, [0, -4, 0.76], [7, 1.6, 0.4], [0.7, 0.1])
+}
+
+/** 窓の中に見えるカプセル。直径は約100 */
+function capsule(paint: Paint) {
+  const cuts = 12
+  const profile: Point2[] = [
+    [0, 0],
+    [47.8, 0],
+    [49.8, 0.2],
+    [50.4, 1],
+    [50.4, 3.6],
+    [50, 4.2],
+    [49.4, 4.4],
+    [49.4, 5],
+    [49.8, 5.6],
+  ]
+  for (let i = 0; i <= cuts; i++) {
+    const angle = 0.105 + (i * (Math.PI / 2 - 0.105)) / cuts
+    profile.push([50 * Math.cos(angle), 50 * Math.sin(angle) + 1])
+  }
+  const half = spin(profile, 36)
+  const group = new T.Group()
+  add(group, new Piece(half, paint), [0, 0.5, 0])
+  add(group, new Piece(half, paint), [0, -0.5, 0], [0, 0, 180])
+  add(group, new Piece(drum(48.6, 48.6, 2), paint), [0, 0, 0])
+  return group
+}
+
+/** 台の上の見本。平たい品は、手前へ少し傾けて上の面を見せる */
+function sample(parent: T.Object3D, recipe: Recipe) {
+  const toy = toPieces(recipe)
+  const box = new T.Box3().setFromObject(toy, true)
+  const size = box.getSize(new T.Vector3())
+  const middle = box.getCenter(new T.Vector3())
+  const lean = size.y < size.x * 0.65 ? 20 : 0
+  toy.position.set(-middle.x, -box.min.y, -middle.z)
+  add(parent, new T.Group().add(toy), [0, 90.7 + lean * 0.42, 27], [lean, -7, 0]).scale.setScalar(
+    Math.min(52 / size.y, 54 / size.x, 58 / size.z),
+  )
+}
+
+/** recipe は、窓の台に載せる見本。回す取っ手は live.handle にあり、Z軸の周りに回る */
+export function buildMachine(color: string, recipe: Recipe): Model {
+  const body = gloss(color)
+  const root = new T.Group()
+  for (const x of [-36, 36]) panel(root, matte(ink), [x, 2, 0], [20, 4, 61], [2, 1])
+
+  // 胴、奥の壁、左右の壁、屋根。窓の中は空いていて、内側は白く張る
+  panel(root, body, [0, 44, -2], [112, 82, 74], [13, 4])
+  panel(root, lamp(color), [0, 116, -34], [112, 76, 9], [3, 1.5])
+  for (const side of [-1, 1]) panel(root, lamp(color), [side * 52, 116, -2], [8, 76, 74], [3, 1.5])
+  panel(root, lamp(color), [0, 149, -2], [112, 7, 75], [3.4, 2.4])
+  panel(root, lamp(color), [0, 156, 0], [114, 8, 82], [3.4, 2.4])
+  panel(root, matte(snow), [0, 116, -28], [97, 70, 3], [3, 0.5])
+  for (const side of [-1, 1]) {
+    panel(root, { color: snow, lamp: true }, [side * 47.6, 116, 6], [1, 66, 68], [0.5, 0.2])
+  }
+  panel(root, matte(snow), [0, 84.4, 14], [97, 3, 84], [1, 0.4])
+
+  // 見本を載せる台と、両脇のカプセル。合わせ目が照明の映り込みにかからない傾きにする
+  panel(root, matte(ink), [0, 86, 26], [58, 4, 40], [1.8, 0.8])
+  panel(root, gloss(snow), [0, 89, 26], [61, 3.4, 44], [1.6, 0.9])
+  const capsules: [at: Point3, tilt: number][] = [
+    [[-37.5, 94.6, 24], 40],
+    [[37.5, 94.6, 24], 155],
+    [[-37.5, 114, 20], 178],
+    [[37.5, 114, 20], 247],
+    [[-37, 95, 3], 80],
+    [[37, 95, 3], 10],
+  ]
+  for (const [at, tilt] of capsules) add(root, capsule(body), at, [0, 0, tilt]).scale.setScalar(0.19)
+  sample(root, recipe)
+
+  // 窓枠と、透明の板
+  panel(root, body, [0, 80, 50], [111, 10, 32], [4, 3])
+  panel(root, gloss(snow), [0, 84.5, 60], [104, 3, 7], [1.5, 1])
+  for (const side of [-1, 1]) panel(root, gloss(snow), [side * 51.5, 116, 48], [5, 66, 26], [2.4, 1.6])
+  panel(root, lamp(color), [0, 150, 49], [110, 8, 28], [4, 3])
+  panel(root, { color: snow, finish: 'clear' }, [0, 116, 56], [98, 63, 0.8], [1, 0.2])
+
+  // 正面の板と、取り出し口
+  panel(root, body, [0, 44, 37], [112, 81, 39], [12, 6])
+  panel(root, matte(snow), [0, 56, 56], [107, 48, 4], [7, 1])
+  panel(root, matte(ink), [0, 20, 56], [73, 25, 5], [9, 2])
+  panel(root, matte(pit), [0, 19, 59], [69, 20, 3], [7, 1.4])
+  panel(root, gloss(pit), [0, 21, 60], [65, 13, 2], [5, 1])
+  panel(root, body, [0, 11.2, 62], [69, 6, 9], [3, 2.6])
+  panel(root, matte(snow), [0, 25, 61.4], [12, 1.6, 0.8], [0.8, 0.2])
+
+  // 取っ手
+  const [x, y] = [-14, 56]
+  disk(root, body, [x, y, 58.6], 20.8, 3, 1)
+  disk(root, matte(ink), [x, y, 60], 17.4, 4, 0.6)
+  disk(root, metal(steel), [x, y, 62], 16.4, 4, 1.4)
+  const handle = add(root, new T.Group(), [x, y, 68])
+  handle.userData.live = 'handle'
+  disk(handle, gloss(snow), [0, 0, -2.6], 14.2, 6, 1.6)
+  const grip = add(handle, new T.Group(), [0, 0, 0], [0, 0, -29])
+  panel(grip, body, [0, 0, 4], [32, 11.4, 11], [5.7, 2.2])
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      panel(grip, matte(snow), [side * (7.8 + i * 1.95), 0, 9.6], [1, 4.2, 0.5], [0.5, 0.15])
+    }
+  }
+  disk(grip, metal(steel), [0, 0, 9.6], 4, 1.4, 0.5)
+
+  // 投入口
+  panel(root, matte(ink), [27, 56, 58], [22, 36, 3], [8, 1])
+  panel(root, metal(snow), [27, 56, 59.4], [20, 34, 3], [7, 1.1])
+  panel(root, matte(ink), [27, 56, 60.6], [7.4, 27.4, 1.4], [3.6, 0.4])
+  panel(root, matte(pit), [27, 56, 61.2], [5.4, 25.4, 0.8], [2.6, 0.2])
+  face(root, gloss(red), matte(ink), [44, 66, 58.4], 5.2)
+  return assemble(root)
+}
+
+export const MACHINE_VIEW: View = { yaw: 5, pitch: 5, lens: 9, zoom: 0.86 }

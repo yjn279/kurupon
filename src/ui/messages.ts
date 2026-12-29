@@ -1,0 +1,24 @@
+import type { ApiError } from '@/lib'
+
+/** うまくいかなかったときの言葉 */
+export const messages: Record<ApiError['code'], string> = {
+  sign_in_cancelled: 'サインインは、またの機会に。',
+  sign_in_required: 'ここから先は、サインインした人だけの秘密です。',
+  free_roll_used: 'きょうの無料は、もう出ました。\nまたあした。',
+  not_enough_coins: 'コインが足りません。\nポケットの底も見ましたか。',
+  machine_unavailable: 'この機械は、店じまいしました。',
+  not_owned: 'それは、いま手元にありません。',
+  monthly_limit: '今月はここまで。\nお財布も休ませましょう。',
+  purchase_cancelled: '買うのをやめました。\nコインはそのままです。',
+  purchase_pending: 'おうちの人の返事を待っています。\n届いたらコインが入ります。',
+  purchase_invalid: '支払いを確かめられませんでした。\nコインは増えていません。',
+  store_unavailable: 'お店が開いていません。\n少し待って、もう一度。',
+  invalid_set: 'このままでは並べられません。\n中身を見直してください。',
+  words_refused: 'その言葉では作れませんでした。\n別の言い方でどうぞ。',
+  make_failed: '作りかけで転がっていきました。\nもう一度どうぞ。',
+  make_limit: 'このセットで作れる回数を、使い切りました。',
+  trade_unavailable: 'ひと足ちがいで、交換は終わっていました。',
+  payout_too_small: '申請できるのは3,000円から。\nもう少しです。',
+  network: '電波が、どこかで詰まっています。',
+  unexpected: 'なにかが、引っかかりました。',
+}
