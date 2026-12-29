@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { anonymousUser, execute, newClient, registeredUser, sql } from './helpers.ts'
+
+const callable = ['block_creator', 'list_capsules', 'list_machines', 'my_state', 'open_capsule', 'report_machine', 'roll', 'submit_set']
+
+const relations = () =>
+  sql<{ name: string }>(
+    `select relname as name from pg_class
+     where relnamespace = 'public'::regnamespace and relkind in ('r', 'v', 'm', 'p', 'f')`,
+  ).map((r) => r.name)
+
+const functionsFor = (role: string) =>
+  sql<{ name: string }>(
+    `select proname as name from pg_proc
+     where pronamespace = 'public'::regnamespace and has_function_privilege('${role}', oid, 'execute')
+     order by proname`,
+  ).map((r) => r.name)
+
+test('G10 どの表とビューにも権限が無い', () => {
+  const granted = sql(
+    `select c.relname, r.role
+     from pg_class c, unnest(array['anon', 'authenticated']) as r(role)
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'm', 'p', 'f')
+       and (has_table_privilege(r.role, c.oid, 'select, insert, update, delete, truncate, references, trigger')
+         or has_any_column_privilege(r.role, c.oid, 'select, insert, update, references'))`,
+  )
+  assert.deepEqual(granted, [])
+})
+
+test('G10 表とビューの読み書きは、実際の呼び出しでも拒まれる', async () => {
+  const clients = [newClient(), (await anonymousUser()).client, (await registeredUser()).client]
+  const names = relations()
+  assert.ok(names.length > 0)
+  for (const client of clients) {
+    for (const name of names) {
+      const column = sql<{ column_name: string }>(
+        `select column_name from information_schema.columns
+         where table_schema = 'public' and table_name = '${name}' limit 1`,
+      )[0].column_name
+      const results = await Promise.all([
+        client.from(name).select('*'),
+        client.from(name).insert({ [column]: null }),
+        client.from(name).update({ [column]: null }).not(column, 'is', null),
+        client.from(name).delete().not(column, 'is', null),
+      ])
+      for (const { error } of results) assert.equal(error?.code, '42501', name)
+    }
+  }
+})
+
+test('G10 呼べる関数は一覧と一致する', () => {
+  assert.deepEqual(functionsFor('authenticated'), callable)
+  assert.deepEqual(functionsFor('anon'), [])
+})
+
+test('G10 新しい表と関数は自動で公開されない', () => {
+  execute('create table public.probe_table (id int generated always as identity)')
+  execute('create function public.probe_function() returns int language sql return 1')
+  try {
+    const [granted] = sql(
+      `select has_table_privilege('authenticated', 'public.probe_table', 'select, insert, update, delete') as "table",
+              has_function_privilege('authenticated', 'public.probe_function()', 'execute') as "function",
+              has_function_privilege('anon', 'public.probe_function()', 'execute') as anonymous`,
+    )
+    assert.deepEqual(granted, { table: false, function: false, anonymous: false })
+  } finally {
+    execute('drop table public.probe_table')
+    execute('drop function public.probe_function()')
+  }
+})

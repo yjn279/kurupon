@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import {
+  admin, anonymousUser, call, giveCoins, giveItem, placeSet, pulledCount, race, registeredUser, rejects, sql,
+  type PlacedSet, type User,
+} from './helpers.ts'
+
+const times = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value)
+const me = (user: User) => call(user, 'my_state')
+const machine = async (user: User, id: string) =>
+  (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
+
+test('G1 同時に20回呼んでも、無料は1回だけ。機械を変えても同じ', async () => {
+  const user = await anonymousUser()
+  const creator = await registeredUser()
+  const [a, b] = [await placeSet({ creator }), await placeSet({ creator })]
+  assert.equal((await me(user)).freeRoll, true)
+
+  const calls = [a, b].flatMap((set) => times(10, ['roll', { machine_id: set.id, pay: 'free' }] as [string, object]))
+  const result = await race(user, calls as [string, Record<string, unknown>][])
+  assert.equal(result.succeeded, 1)
+  assert.deepEqual(result.errors, times(19, 'free_roll_used'))
+  assert.equal(await pulledCount(user), 1)
+  assert.equal((await me(user)).freeRoll, false)
+})
+
+test('G1 前日の無料の記録があっても、きょうは回せる', async () => {
+  const user = await anonymousUser()
+  const set = await placeSet({ creator: await registeredUser() })
+  const [{ today, yesterday }] = sql<{ today: string; yesterday: string }>(
+    'select public.jst_date(now())::text as today, (public.jst_date(now()) - 1)::text as yesterday',
+  )
+  const inserted = await admin
+    .from('capsules')
+    .insert({ item_id: set.items[0].id, owner_id: user.id, pulled_by: user.id, free_on: yesterday })
+  assert.ifError(inserted.error)
+
+  assert.equal((await me(user)).freeRoll, true)
+  const capsule = await call(user, 'roll', { machine_id: set.id, pay: 'free' })
+  const { data } = await admin.from('capsules').select('free_on').eq('id', capsule.id).single()
+  assert.equal(data!.free_on, today)
+  // 無料の1回は残高に関係しない
+  assert.equal((await me(user)).coins, 0)
+})
+
+test('G1 日本時間の0時で日付が分かれる', () => {
+  const [dates] = sql(
+    `select public.jst_date('2026-03-31T23:59:59+09:00')::text as before,
+            public.jst_date('2026-04-01T00:00:00+09:00')::text as after`,
+  )
+  assert.deepEqual(dates, { before: '2026-03-31', after: '2026-04-01' })
+})
+
+test('G2 残高が0と-1では回せず、カプセルは増えない', async () => {
+  const user = await registeredUser()
+  const set = await placeSet({ creator: await registeredUser() })
+  const coin = { machine_id: set.id, pay: 'coin' }
+
+  await rejects(user, 'roll', coin, 'not_enough_coins')
+  assert.equal(await pulledCount(user), 0)
+
+  // 使った後の返金で -1 になる
+  await giveCoins(user, 1)
+  await call(user, 'roll', coin)
+  await admin.from('purchases').update({ refunded_at: new Date().toISOString() }).eq('user_id', user.id)
+  assert.equal((await me(user)).coins, -1)
+  await rejects(user, 'roll', coin, 'not_enough_coins')
+  assert.equal(await pulledCount(user), 1)
+})
+
+test('G3 残高5で同時に20回呼ぶと、成功は5回', async () => {
+  const user = await registeredUser()
+  const set = await placeSet({ creator: await registeredUser() })
+  await giveCoins(user, 5)
+
+  const result = await race(user, times(20, ['roll', { machine_id: set.id, pay: 'coin' }]))
+  assert.equal(result.succeeded, 5)
+  assert.deepEqual(result.errors, times(15, 'not_enough_coins'))
+  assert.equal(await pulledCount(user), 5)
+  assert.equal((await me(user)).coins, 0)
+})
+
+test('並んでいない機械は回せない', async () => {
+  const creator = await registeredUser()
+  for (const status of ['pending', 'returned', 'closed']) {
+    const set = await placeSet({ creator, status })
+    await rejects(creator, 'roll', { machine_id: set.id, pay: 'free' }, 'machine_unavailable')
+  }
+  await rejects(creator, 'roll', { machine_id: randomUUID(), pay: 'free' }, 'machine_unavailable')
+  assert.equal(await pulledCount(creator), 0)
+})
+
+test('匿名の利用者はコインで回せない', async () => {
+  const set = await placeSet({ creator: await registeredUser() })
+  await rejects(await anonymousUser(), 'roll', { machine_id: set.id, pay: 'coin' }, 'sign_in_required')
+})
+
+/** 当たった品を示す番号と名前が、応答の全文に無いことを確かめる */
+function assertHidden(response: unknown, items: PlacedSet['items']) {
+  const text = JSON.stringify(response)
+  for (const item of items) {
+    assert.ok(!text.includes(item.id), `番号が含まれる: ${text}`)
+    assert.ok(!text.includes(item.name), `名前が含まれる: ${text}`)
+  }
+}
+
+test('G7 開けるまで、どの応答からも中身が分からない', async () => {
+  const user = await registeredUser()
+  const set = await placeSet({ creator: await registeredUser(), standard: 4, secret: 1 })
+  await giveCoins(user, 1)
+  const before = await machine(user, set.id)
+
+  const free = await call(user, 'roll', { machine_id: set.id, pay: 'free' })
+  const coin = await call(user, 'roll', { machine_id: set.id, pay: 'coin' })
+  assertHidden([free, coin], set.items)
+  assertHidden(await call(user, 'list_capsules'), set.items)
+  assertHidden(await me(user), set.items)
+  // 品の一覧は、回す前と何も変わらない
+  assert.deepEqual(await machine(user, set.id), before)
+
+  const item = await call(user, 'open_capsule', { capsule_id: free.id })
+  assert.ok(set.items.some((i) => i.id === item.id && i.name === item.name))
+  assert.equal(item.owned >= 1, true)
+  assert.deepEqual(await call(user, 'open_capsule', { capsule_id: free.id }), item)
+  assert.deepEqual((await call<any[]>(user, 'list_capsules')).map((c) => c.id), [coin.id])
+  await rejects(await registeredUser(), 'open_capsule', { capsule_id: coin.id }, 'not_owned')
+})
+
+test('G7・G8 あけていないシークレットは、名前も写真も返らない', async () => {
+  const creator = await registeredUser()
+  const user = await anonymousUser()
+  const set = await placeSet({ creator, standard: 4, secret: 2 })
+  const [first, second] = set.items.filter((i) => i.secret)
+  const capsule = await giveItem(user, first.id, { opened: false })
+
+  const hidden = async () => {
+    const responses = [await call<any[]>(user, 'list_machines'), await call(user, 'list_capsules'), await me(user)]
+    const text = JSON.stringify(responses)
+    assert.ok(!text.includes(first.name) && !text.includes(second.name))
+    for (const item of (await machine(user, set.id)).items.filter((i: any) => i.secret)) {
+      assert.equal(item.name, null)
+      assert.equal(item.photoPath, null)
+    }
+  }
+  await hidden()
+
+  // 作った本人には入る
+  for (const item of (await machine(creator, set.id)).items) {
+    assert.notEqual(item.name, null)
+    assert.notEqual(item.photoPath, null)
+  }
+
+  // 開けて持つと、持っている物だけ入る
+  const opened = await call(user, 'open_capsule', { capsule_id: capsule })
+  assert.equal(opened.name, first.name)
+  assert.notEqual(opened.photoPath, null)
+  const items = (await machine(user, set.id)).items
+  assert.equal(items.find((i: any) => i.id === first.id).name, first.name)
+  assert.equal(items.find((i: any) => i.id === second.id).name, null)
+})
+
+test('品の一覧は定番、シークレットの順で、持っている数を返す', async () => {
+  const user = await anonymousUser()
+  const set = await placeSet({ standard: 4, secret: 1 })
+  await giveItem(user, set.items[1].id)
+  await giveItem(user, set.items[1].id)
+
+  const listed = await machine(user, set.id)
+  assert.equal(listed.official, true)
+  assert.equal(listed.mine, false)
+  assert.deepEqual(listed.items.map((i: any) => i.secret), [false, false, false, false, true])
+  assert.equal(listed.items.find((i: any) => i.id === set.items[1].id).owned, 2)
+  // 運営のシークレットは、影を描くための立体の名前だけを返す
+  assert.equal(listed.items[4].name, null)
+  assert.notEqual(listed.items[4].model, null)
+
+  await admin.from('capsules').delete().eq('owner_id', user.id)
+  await admin.from('sets').delete().eq('id', set.id)
+})
+
+test('G9 割合の合計は1、シークレットは3%で、抽選は表示どおり', async () => {
+  const viewer = await anonymousUser()
+  const creator = await registeredUser()
+  const sets = [
+    await placeSet({ standard: 6, secret: 1 }),
+    await placeSet({ creator, standard: 8, secret: 2 }),
+    await placeSet({ creator, standard: 4 }),
+  ]
+  for (const [index, set] of sets.entries()) {
+    const items: any[] = (await machine(viewer, set.id)).items
+    assert.ok(Math.abs(items.reduce((sum, i) => sum + i.rate, 0) - 1) < 1e-9)
+    for (const item of items.filter((i) => i.secret)) assert.equal(item.rate, 0.03)
+    if (index === 2) continue // 4種は1ポイントの幅が偶然のぶれに近いので、割合の合計だけを見る
+
+    // roll が使う抽選を、そのまま2万回実行する
+    const draws = sql<{ item: string; count: number }>(
+      `select item, count(*)::int as count
+       from (select public.draw_item('${set.id}') as item from generate_series(1, 20000)) d
+       group by item`,
+    )
+    assert.equal(draws.reduce((sum, d) => sum + d.count, 0), 20000)
+    for (const item of items) {
+      const share = (draws.find((d) => d.item === item.id)?.count ?? 0) / 20000
+      assert.ok(Math.abs(share - item.rate) <= 0.01, `表示 ${item.rate} に対して ${share}`)
+    }
+  }
+  await admin.from('sets').delete().eq('id', sets[0].id)
+})
