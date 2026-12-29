@@ -78,18 +78,62 @@ create table public.blocks (
   primary key (user_id, creator_id)
 );
 
+-- 交換の募集。出す1個と欲しい品を持つ。募集した人は、出すカプセルの持ち主
+create table public.trades (
+  id uuid primary key default gen_random_uuid(),
+  capsule_id uuid not null references public.capsules,
+  want_item_id uuid not null references public.items on delete cascade,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+-- 同じ1個は、同時に1件にしか出せない
+create unique index on public.trades (capsule_id) where completed_at is null;
+create index on public.trades (want_item_id);
+
+-- 収益の支払いの申請
+create table public.payouts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users on delete set null,
+  yen int not null check (yen > 0),
+  email text not null check (email like '_%@_%'),
+  created_at timestamptz not null default now()
+);
+create index on public.payouts (user_id);
+
 create function public.jst_date(at timestamptz) returns date
 language sql immutable
 return (at at time zone 'Asia/Tokyo')::date;
 
-create function public.coin_balance(uid uuid) returns int
+-- until の時点の残高。省くと今の残高
+create function public.coin_balance(uid uuid, until timestamptz default 'infinity') returns int
 language sql stable
 return (
   (select coalesce(sum(coins), 0) from public.purchases
-    where user_id = uid and paid_at is not null and refunded_at is null)
-  - (select count(*) from public.capsules where pulled_by = uid and free_on is null)
-  - greatest((select count(*) from public.sets where creator_id = uid) - 1, 0)
+    where user_id = uid and paid_at < until and (refunded_at is null or refunded_at >= until))
+  - (select count(*) from public.capsules where pulled_by = uid and free_on is null and created_at < until)
+  - greatest((select count(*) from public.sets where creator_id = uid and created_at < until) - 1, 0)
 )::int;
+
+-- Sandbox の購入は実際のお金ではないので、収益と数字に含めない
+create function public.sandbox_user(uid uuid) returns boolean
+language sql stable
+return exists (select from public.purchases where user_id = uid and sandbox and paid_at is not null);
+
+create function public.earned_yen(uid uuid) returns int
+language sql stable
+return (
+  select coalesce(sum(c.creator_yen), 0)::int
+  from public.capsules c
+  join public.items i on i.id = c.item_id
+  join public.sets s on s.id = i.set_id
+  where s.creator_id = uid
+);
+
+-- まだ申請していない額
+create function public.payable_yen(uid uuid) returns int
+language sql stable
+return public.earned_yen(uid)
+  - (select coalesce(sum(yen), 0)::int from public.payouts where user_id = uid);
 
 -- 月の枠には、支払い済みと、始めて24時間以内の未払いを数える
 create function public.coin_yen_left(uid uuid) returns int
@@ -156,13 +200,15 @@ as $$
     'secret', i.secret,
     'rate', r.rate::float8,
     'owned', h.owned,
-    'offered', 0
+    'offered', h.offered
   )
   from public.items i
   join public.sets s on s.id = i.set_id
   join public.item_rates(s.id) r on r.item_id = i.id
   cross join lateral (
-    select count(*) as owned from public.capsules c
+    select count(*) as owned, count(t.id) as offered
+    from public.capsules c
+    left join public.trades t on t.capsule_id = c.id and t.completed_at is null
     where c.item_id = i.id and c.owner_id = viewer and c.opened_at is not null
   ) h
   cross join lateral (
@@ -199,16 +245,9 @@ as $$
     ),
     'coinYenLeft', public.coin_yen_left(auth.uid()),
     'nextSetCoins', case when exists (select from public.sets where creator_id = auth.uid()) then 1 else 0 end,
-    'earnedYen', e.yen,
-    'payableYen', e.yen
+    'earnedYen', public.earned_yen(auth.uid()),
+    'payableYen', public.payable_yen(auth.uid())
   )
-  from (
-    select coalesce(sum(c.creator_yen), 0) as yen
-    from public.capsules c
-    join public.items i on i.id = c.item_id
-    join public.sets s on s.id = i.set_id
-    where s.creator_id = auth.uid()
-  ) e
 $$;
 
 create function public.list_machines() returns jsonb
@@ -279,10 +318,7 @@ begin
     if public.coin_balance(uid) < 1 then
       raise exception 'not_enough_coins';
     end if;
-    -- Sandbox の購入は実際のお金ではないので、収益を出さない
-    if creator is not null and not exists (
-      select from public.purchases where user_id = uid and sandbox and paid_at is not null
-    ) then
+    if creator is not null and not public.sandbox_user(uid) then
       yen := 40;
     end if;
   end if;

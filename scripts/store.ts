@@ -1,17 +1,20 @@
 // @peculiar/x509 より先に読み込む
 import 'reflect-metadata'
 import * as x509 from '@peculiar/x509'
-import { createPrivateKey, randomUUID, sign } from 'node:crypto'
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// 手元だけで使う App Store の代役。試験用の認証局は npm run server が毎回作り、git に入らない場所に置く
+// 手元だけで使う Apple の代役。試験用の認証局と鍵は npm run server が毎回作り、git に入らない場所に置く
 const pkiFile = resolve(dirname(fileURLToPath(import.meta.url)), '../supabase/.temp/apple-test.json')
 
 export const KeyUsageFlags = x509.KeyUsageFlags
 export const BUNDLE_ID = 'app.kurupoka'
+const TEAM_ID = 'TESTTEAM01'
+const KEY_ID = 'TESTKEY001'
+const PORT = 8787
 export const LEAF_MARK = '1.2.840.113635.100.6.11.1'
 export const INTERMEDIATE_MARK = '1.2.840.113635.100.6.2.1'
 
@@ -81,11 +84,15 @@ export async function createTestPki() {
     notBefore: new Date(Date.now() - 2 * day),
     notAfter: new Date(Date.now() - day),
   })
+  // Sign in with Apple の秘密鍵。Apple が渡す物と同じ PEM
+  const signInKey = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    .privateKey.export({ format: 'pem', type: 'pkcs8' })
+    .toString()
   mkdirSync(dirname(pkiFile), { recursive: true })
-  writeFileSync(pkiFile, JSON.stringify({ root, intermediate, leaf, expiredRoot }), { mode: 0o600 })
+  writeFileSync(pkiFile, JSON.stringify({ root, intermediate, leaf, expiredRoot, signInKey }), { mode: 0o600 })
 }
 
-export const testPki = (): Record<'root' | 'intermediate' | 'leaf' | 'expiredRoot', Issued> =>
+export const testPki = (): Record<'root' | 'intermediate' | 'leaf' | 'expiredRoot', Issued> & { signInKey: string } =>
   JSON.parse(readFileSync(pkiFile, 'utf8'))
 
 export function testChain(): Chain {
@@ -95,8 +102,17 @@ export function testChain(): Chain {
 
 /** 手元の Edge Function に渡す Apple の設定 */
 export function appleEnv() {
-  const { root, expiredRoot } = testPki()
-  return { APPLE_ROOT_CERTS: `${root.cert},${expiredRoot.cert}`, APPLE_BUNDLE_ID: BUNDLE_ID }
+  const { root, expiredRoot, signInKey } = testPki()
+  return {
+    APPLE_ROOT_CERTS: `${root.cert},${expiredRoot.cert}`,
+    APPLE_BUNDLE_ID: BUNDLE_ID,
+    APPLE_TEAM_ID: TEAM_ID,
+    APPLE_KEY_ID: KEY_ID,
+    // 設定ファイルでは、改行を含む値を引用符で囲んで \n と書く
+    APPLE_PRIVATE_KEY: JSON.stringify(signInKey),
+    // Edge Function のコンテナから、この代役に届く宛先
+    APPLE_ID_URL: `http://host.docker.internal:${PORT}`,
+  }
 }
 
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -136,31 +152,76 @@ export function notificationPayload(
   }
 }
 
+// Apple の認可の受け口に届く client_secret を確かめる
+function checkClient(form: URLSearchParams) {
+  const [header, claims, signature] = (form.get('client_secret') ?? '').split('.')
+  const decode = (part: string) => JSON.parse(Buffer.from(part, 'base64url').toString())
+  const key = { key: createPublicKey(testPki().signInKey), dsaEncoding: 'ieee-p1363' as const }
+  if (!signature || !verify('sha256', Buffer.from(`${header}.${claims}`), key, Buffer.from(signature, 'base64url'))) {
+    throw new Refused('client_secret の署名')
+  }
+  const { iss, sub, aud, exp } = decode(claims)
+  const valid =
+    decode(header).kid === KEY_ID &&
+    iss === TEAM_ID &&
+    sub === BUNDLE_ID &&
+    form.get('client_id') === BUNDLE_ID &&
+    aud === 'https://appleid.apple.com' &&
+    exp * 1000 > Date.now()
+  if (!valid) throw new Refused('client_secret の中身')
+}
+
+class Refused extends Error {}
+
+const revoked: string[] = []
+
 // POST /transaction { productId, appAccountToken } → { transaction }
 // POST /notification { notificationType, transaction } → { signedPayload }
-const routes: Record<string, (body: any) => object> = {
-  '/transaction': ({ productId, appAccountToken }) => ({
-    transaction: signJws(transactionPayload({ productId, appAccountToken })),
-  }),
-  '/notification': ({ notificationType, transaction }) => ({
-    signedPayload: signJws(notificationPayload(notificationType, transaction)),
-  }),
+// POST /auth/token、/auth/revoke は Apple と同じ形。認可コードに [交換失敗] か [取消失敗] があれば、そこで断る
+// GET /auth/revoked → 取り消したトークン
+const routes: Record<string, (body: string) => object> = {
+  'POST /transaction': (body) => {
+    const { productId, appAccountToken } = JSON.parse(body)
+    return { transaction: signJws(transactionPayload({ productId, appAccountToken })) }
+  },
+  'POST /notification': (body) => {
+    const { notificationType, transaction } = JSON.parse(body)
+    return { signedPayload: signJws(notificationPayload(notificationType, transaction)) }
+  },
+  'POST /auth/token': (body) => {
+    const form = new URLSearchParams(body)
+    checkClient(form)
+    const code = form.get('code')
+    if (form.get('grant_type') !== 'authorization_code' || !code || code.includes('[交換失敗]')) {
+      throw new Refused('invalid_grant')
+    }
+    return { refresh_token: `refresh:${code}` }
+  },
+  'POST /auth/revoke': (body) => {
+    const form = new URLSearchParams(body)
+    checkClient(form)
+    const token = form.get('token')
+    if (!token || token.includes('[取消失敗]')) throw new Refused('invalid_request')
+    revoked.push(token)
+    return {}
+  },
+  'GET /auth/revoked': () => revoked,
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // Edge Function のコンテナからも届くように、全部の接続元で待つ
   createServer(async (request, response) => {
     response.setHeader('Access-Control-Allow-Origin', '*')
     response.setHeader('Access-Control-Allow-Headers', 'content-type')
     if (request.method === 'OPTIONS') return void response.end()
-    const route = request.method === 'POST' ? routes[request.url!] : undefined
+    const route = routes[`${request.method} ${request.url}`]
     if (!route) return void response.writeHead(404).end()
     try {
-      const chunks = await request.toArray()
-      const result = route(JSON.parse(Buffer.concat(chunks).toString()))
+      const result = route(Buffer.concat(await request.toArray()).toString())
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
     } catch (error) {
       console.error(error)
-      response.writeHead(500).end(String(error))
+      response.writeHead(error instanceof Refused ? 400 : 500).end(String(error))
     }
-  }).listen(8787, '127.0.0.1', () => console.log('App Store の代役: http://127.0.0.1:8787'))
+  }).listen(PORT, () => console.log(`Apple の代役: http://127.0.0.1:${PORT}`))
 }

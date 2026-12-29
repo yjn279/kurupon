@@ -3,14 +3,20 @@ import { test } from 'node:test'
 import { anonymousUser, execute, newClient, registeredUser, sql } from './helpers.ts'
 
 const callable = [
+  'accept_trade',
+  'adopt_anonymous',
   'block_creator',
   'cancel_purchase',
+  'cancel_trade',
   'list_capsules',
   'list_machines',
+  'list_trades',
   'my_state',
+  'offer_trade',
   'open_capsule',
   'remove_item',
   'report_machine',
+  'request_payout',
   'roll',
   'save_set',
   'start_purchase',
@@ -45,6 +51,7 @@ test('G10 どの表とビューにも権限が無い', () => {
 test('G10 表とビューの読み書きは、実際の呼び出しでも拒まれる', async () => {
   const clients = [newClient(), (await anonymousUser()).client, (await registeredUser()).client]
   const names = relations()
+  const views = new Set(sql<{ name: string }>(`select viewname as name from pg_views where schemaname = 'public'`).map((v) => v.name))
   assert.ok(names.length > 0)
   for (const client of clients) {
     for (const name of names) {
@@ -58,7 +65,10 @@ test('G10 表とビューの読み書きは、実際の呼び出しでも拒ま�
         client.from(name).update({ [column]: null }).not(column, 'is', null),
         client.from(name).delete().not(column, 'is', null),
       ])
-      for (const { error } of results) assert.equal(error?.code, '42501', name)
+      // 集計のビューへの書き込みは、権限を調べる前に「書けないビュー」(55000) で拒まれる
+      const [read, ...writes] = results.map((r) => r.error?.code)
+      assert.equal(read, '42501', name)
+      for (const code of writes) assert.ok(code === '42501' || (views.has(name) && code === '55000'), name)
     }
   }
 })
