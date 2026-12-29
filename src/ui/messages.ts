@@ -17,7 +17,7 @@ export const messages: Record<ApiError['code'], string> = {
   words_refused: 'その言葉では作れませんでした。\n別の言い方でどうぞ。',
   make_failed: '作りかけで転がっていきました。\nもう一度どうぞ。',
   make_limit: 'このセットで作れる回数を、使い切りました。',
-  trade_unavailable: 'ひと足ちがいで、交換は終わっていました。',
+  trade_unavailable: 'ひと足ちがいで、\n交換は終わっていました。',
   payout_too_small: '申請できるのは3,000円から。\nもう少しです。',
   network: '電波が、どこかで詰まっています。',
   unexpected: 'なにかが、引っかかりました。',

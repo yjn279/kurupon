@@ -42,7 +42,9 @@ export const motion = {
   split: 280,
   reveal: 410,
   touch: 540,
+  press: 160,
   coast: 460,
+  swap: 720,
   quick: 90,
 }
 

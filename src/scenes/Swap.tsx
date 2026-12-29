@@ -1,0 +1,134 @@
+import { useEffect, useRef } from 'react'
+import type { SceneItem } from '@/ui/scene'
+import { color, motion, size, space } from '@/ui/theme'
+import type { useLive } from './live'
+import { ItemPicture, PICTURE } from './Picture'
+
+export type SwapView = {
+  give: SceneItem
+  get: SceneItem
+  title: string
+  note: string
+  /** 下の大きなボタンと、その下のボタンの言葉 */
+  action: string
+  back?: string
+  busy: boolean
+  /** 入れ替わった後。もらった品だけが残る */
+  done: boolean
+}
+
+type Props = SwapView & {
+  fontScale: number
+  reduceMotion: boolean
+  feel: ReturnType<typeof useLive>['feel']
+  onAction: () => void
+  onBack: () => void
+}
+
+/** 品を並べる画面に共通の見た目 */
+export const listCss = `
+@keyframes appear { from { opacity:0 } }
+.play h1 { margin:0; word-break:keep-all; font-weight:800; line-height:1.3; letter-spacing:-1px }
+.play p { margin:0; word-break:keep-all; padding:${space.small}px ${space.side}px; white-space:pre-line }
+.play .top { width:100%; padding:0 ${space.side}px; text-align:left }
+.play .top p { padding:${space.small}px 0 0 }
+.pair { display:grid; grid-template-columns:1fr ${size.button}px 1fr; align-items:center; width:100%; padding:0 ${space.small}px; line-height:1.35 }
+.side { min-width:0; align-self:start }
+.side .photo { display:block; aspect-ratio:1; max-width:${PICTURE}px; margin:0 auto }
+.side img { display:block; width:100%; animation:appear ${motion.appear}ms }
+.side small { display:block; color:${color.quiet}; font-size:.88em }
+.play .arrows { position:static; width:${size.button}px; height:${size.button}px; border-radius:50% }
+.stage { position:relative; overflow:hidden }
+.swap { position:absolute; inset:0; z-index:9; display:flex; flex-direction:column; background:${color.ground}; font-family:-apple-system, system-ui, sans-serif; animation:appear ${motion.appear}ms }
+.swap .scroll { flex:1 1 0; min-height:0; overflow-y:auto; display:flex; flex-direction:column; align-items:center; padding-top:${space.large}px }
+.swap .pair { margin:auto 0 }
+.swap .fixed { padding:0 0 ${space.medium}px }
+@media (prefers-reduced-motion) { .play * { transition:none !important; animation:none !important } }
+`
+
+/** 行き違う2本の矢印。押せる所だけ、青い丸に載せる */
+export function Arrows({
+  live,
+  stroke = live ? color.onPress : color.line,
+  className = '',
+}: {
+  live?: boolean
+  stroke?: string
+  className?: string
+}) {
+  return (
+    <svg
+      className={'arrows ' + className}
+      viewBox="0 0 56 56"
+      fill="none"
+      stroke={stroke}
+      strokeWidth="4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ background: live ? color.press : 'none' }}
+      aria-hidden="true"
+    >
+      <path d="M16 23H40L33 16M40 34H16L23 41" />
+    </svg>
+  )
+}
+
+export function Side({ item, note }: { item: SceneItem; note?: string }) {
+  return (
+    <span className="side">
+      {note && <small>{note}</small>}
+      <span className="photo">
+        <ItemPicture item={item} />
+      </span>
+      {item.label}
+      <small>{item.sub}</small>
+    </span>
+  )
+}
+
+/** 出す物ともらう物を見せて、確かめる。済んだら、その場で行き違う */
+export function Swap(props: Props) {
+  const { give, get, title, note, action, back, busy, done, fontScale, reduceMotion, feel } = props
+  const pair = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!done) return
+    feel('pop')
+    const [left, , right] = pair.current!.children
+    const timing = {
+      duration: reduceMotion ? motion.quick : motion.swap,
+      easing: 'ease-in-out',
+      fill: 'forwards',
+    } as const
+    const middle = pair.current!.clientWidth / 2
+    const box = right.getBoundingClientRect()
+    left.animate([{}, { transform: 'translateX(70%) scale(.7)', opacity: 0 }], timing)
+    right.animate([{}, { transform: `translateX(${middle - (box.left + box.width / 2)}px) scale(1.3)` }], timing)
+  }, [done])
+  return (
+    <div className="play swap" role="dialog" aria-label={title}>
+      <div className="scroll">
+        <h1 aria-live="polite" style={{ fontSize: size.title * fontScale }}>
+          {title}
+        </h1>
+        <div ref={pair} className="pair" style={{ fontSize: size.body * fontScale }}>
+          <Side item={give} note="出す品" />
+          <span style={{ visibility: done ? 'hidden' : 'visible' }}>
+            <Arrows stroke={color.ink} />
+          </span>
+          <Side item={get} note={done ? 'きょうから、うちの子' : 'もらう品'} />
+        </div>
+      </div>
+      <div className="fixed" style={{ fontSize: size.machine * fontScale }}>
+        <p>{note}</p>
+        <button className="main" style={{ fontSize: size.body * fontScale }} disabled={busy} onClick={props.onAction}>
+          {action}
+        </button>
+        {back && (
+          <button style={{ fontSize: size.body * fontScale }} disabled={busy} onClick={props.onBack}>
+            {back}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,8 +1,7 @@
-import { useFocusEffect } from 'expo-router'
+import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { listCapsules, type ApiError } from '@/lib'
 import { Shop } from './Shop'
-import { Unopened } from './Unopened'
 import { Button } from './Controls'
 import { messages } from './messages'
 import { Pressable, Image, StyleSheet, Text, View } from 'react-native'
@@ -12,7 +11,6 @@ import { color, size } from './theme'
 /** 手持ちのコインの枚数 */
 export function CoinCount({ machine = false, locked = false }: { machine?: boolean; locked?: boolean }) {
   const [shop, setShop] = useState(false)
-  const [shelf, setShelf] = useState(false)
   const [count, setCount] = useState(0)
   const [error, setError] = useState<ApiError>()
   useFocusEffect(
@@ -30,9 +28,8 @@ export function CoinCount({ machine = false, locked = false }: { machine?: boole
   return (
     <View style={[styles.row, { flexWrap: 'wrap', alignContent: 'center' }]}>
       {!machine && (count > 0 || error) && (
-        <Button label={error ? messages[error.code] : `未開封 ${count}`} onPress={() => setShelf(true)} />
+        <Button label={error ? messages[error.code] : `未開封 ${count}`} onPress={() => router.navigate('/shelf')} />
       )}
-      {shelf && <Unopened close={() => setShelf(false)} />}
       {shop && <Shop close={() => setShop(false)} />}
       <Pressable
         accessibilityRole="button"

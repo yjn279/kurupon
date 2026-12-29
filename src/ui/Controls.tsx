@@ -56,17 +56,24 @@ export function Sheet({
   )
 }
 
-export function Screen({ title, tools, children }: { title: string; tools?: ReactNode; children: ReactNode }) {
+const leave = () => (router.canGoBack() ? router.back() : router.replace('/'))
+
+export function Screen({
+  title,
+  tools,
+  onBack = leave,
+  children,
+}: {
+  title: string
+  tools?: ReactNode
+  onBack?: () => void
+  children: ReactNode
+}) {
   const { bottom, top } = useSafeAreaInsets()
   return (
     <View style={{ flex: 1, paddingTop: Math.max(space.side, top), paddingBottom: Math.max(38, bottom) }}>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="もどる"
-          style={styles.back}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-        >
+        <Pressable accessibilityRole="button" accessibilityLabel="もどる" style={styles.back} onPress={onBack}>
           <View style={styles.chevron} />
         </Pressable>
         <Text style={styles.name} accessibilityRole="header">

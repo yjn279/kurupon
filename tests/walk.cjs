@@ -23,39 +23,51 @@ async function machines(page, shoot) {
   await shoot('machines')
 }
 
+/** 新しい利用者が開いた画面 */
+async function visitor(browser, errors) {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+  })
+  page.setDefaultTimeout(DRAWING)
+  page.on('pageerror', (error) => {
+    console.error(error)
+    errors.push(String(error))
+  })
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      console.error(message.text())
+      errors.push(message.text())
+    }
+  })
+  return page
+}
+
 async function main() {
   mkdirSync(shots, { recursive: true })
   const browser = await chromium.launch()
   try {
-    const page = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      deviceScaleFactor: 2,
-      hasTouch: true,
-      isMobile: true,
-    })
-    page.setDefaultTimeout(DRAWING)
     const errors = []
+    const page = await visitor(browser, errors)
     let before = true
     page.on('response', async (response) => {
       if (before && response.url().endsWith('/list_machines') && (await response.text()).includes('おうさまの休日'))
         errors.push('シークレットの名前')
       if (response.url().endsWith('/open_capsule')) before = false
     })
-    page.on('pageerror', (error) => {
-      console.error(error)
-      errors.push(String(error))
-    })
-    page.on('console', (message) => {
-      if (message.type() === 'error') {
-        console.error(message.text())
-        errors.push(message.text())
-      }
-    })
-    const shoot = async (name) => {
-      await page.screenshot({ path: join(shots, `${name}.png`) })
+    const shoot = async (name, of = page) => {
+      await of.screenshot({ path: join(shots, `${name}.png`) })
       console.log('撮影', name)
     }
-    for (const step of [machines, byHand, shop, resume, moderation, reduced]) {
+    for (const step of [machines, emptyShelf, byHand, shop, resume, look]) {
+      await step(page, shoot)
+      console.log(step.name)
+    }
+    await trade(page, await visitor(browser, errors), shoot, errors)
+    console.log('trade')
+    for (const step of [moderation, reduced]) {
       await step(page, shoot)
       console.log(step.name)
     }
@@ -73,7 +85,27 @@ main().catch((error) => {
 const button = (page, name) => page.getByRole('button', { name, exact: true, disabled: false })
 const tap = (page, name) => button(page, name).tap({ timeout: DRAWING })
 const wait = (page, name) => button(page, name).waitFor({ timeout: DRAWING })
+const tab = (page, name) => page.getByRole('tab', { name }).tap()
+/** 見えている品の絵がそろうまで待つ */
+const drawn = (page, places) =>
+  page.waitForFunction(
+    (places) => {
+      const all = [...document.querySelectorAll(places)].filter((place) => place.offsetParent)
+      const still = document.getAnimations().every(({ playState }) => playState === 'finished')
+      return still && all.length > 0 && all.every((place) => place.querySelector('img')?.complete)
+    },
+    places,
+    { timeout: DRAWING },
+  )
 const reading = (page, words) => page.getByText(words, { exact: false }).first().waitFor({ timeout: DRAWING })
+
+async function emptyShelf(page, shoot) {
+  await tab(page, 'たな')
+  await reading(page, 'まだ、からっぽ')
+  await drawn(page, '.toy')
+  await shoot('shelf-empty')
+  await tap(page, 'まわしにいく')
+}
 
 async function byHand(page, shoot) {
   const cdp = await page.context().newCDPSession(page)
@@ -197,15 +229,17 @@ async function resume(page, shoot) {
   await tap(page, 'もどる')
   await tap(page, '未開封 1')
   await reading(page, 'あけてないカプセル')
+  await drawn(page, '.toy')
   await shoot('unopened')
-  await tap(page, 'いろいろなカエル をあける')
+  await tap(page, 'いろいろなカエルのカプセルをあける')
   await tap(page, 'ひねってあける')
   await wait(page, 'さわる')
   await tap(page, 'たなへ')
-  await reading(page, '×')
+  await reading(page, 'ぜんぶで2個')
+  await page.getByText('あけてないカプセル').waitFor({ state: 'hidden' })
+  await drawn(page, '.toy')
   await shoot('shelf')
-  await tap(page, '閉じる')
-  await tap(page, 'もどる')
+  await tab(page, 'まわす')
   await tap(page, 'コイン 9枚')
   await page.evaluate(() => localStorage.setItem('web-store', 'pending'))
   for (let n = 7; n >= 0; n--) {
@@ -218,6 +252,119 @@ async function resume(page, shoot) {
   await reading(page, '今月はここまで')
   await shoot('limit')
   await tap(page, '閉じる')
+}
+
+/** 棚の品を手に取り、向きを変え、触る */
+async function look(page, shoot) {
+  await tab(page, 'たな')
+  await page.locator('.toy:not(.away)').first().tap()
+  await wait(page, 'さわる')
+  await page.waitForFunction(() => document.getAnimations().length === 0)
+  await shoot('item')
+  const [before, turned] = [await picture(page), await swipe(page, 90).then(() => picture(page))]
+  assert.notEqual(turned, before)
+  await shoot('item-turned')
+  await tap(page, 'さわる')
+  await page.waitForTimeout(1500)
+}
+
+const picture = (page) => page.evaluate(() => [...document.querySelectorAll('.inHand canvas')].at(-1).toDataURL())
+
+async function swipe(page, dx) {
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, x) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: 380 }] })
+  await touch('touchStart', 195)
+  for (let i = 1; i <= 4; i++) await touch('touchMove', 195 + (dx * i) / 4)
+  await touch('touchEnd')
+  await page.waitForTimeout(3000)
+}
+
+/** 眺めている品の名前。持っていない人には、シークレットの名前は見えない */
+async function named(page) {
+  const [first, second] = (await page.locator('.question').innerText()).split(/\s*\n\s*/)
+  return second ? { name: second, seen: '？？？' } : { name: first, seen: first }
+}
+
+/** 1人目が出し、2人目が応じて、両方の棚で入れ替わる */
+async function trade(page, other, shoot, errors) {
+  // 2人目が、無料の1回で別の機械の品を手に入れる
+  await other.emulateMedia({ reducedMotion: 'reduce' })
+  await other.goto(URL)
+  await tap(other, 'ちいさな食品サンプル')
+  await tap(other, '無料コインを入れる')
+  await tap(other, '取っ手をまわす')
+  await tap(other, 'カプセルを取り出す')
+  await tap(other, 'ひねってあける')
+  await wait(other, 'さわる')
+  const theirs = await named(other)
+  await tap(other, 'たなへ')
+  await tab(other, 'こうかん')
+
+  const mine = await named(page)
+  const row = `${theirs.name}を出して、${mine.seen}をもらう`
+  async function offer() {
+    await tap(page, '交換に出す')
+    await reading(page, 'なにが、ほしい？')
+    const foods = page.locator('.group', { hasText: 'ちいさな食品サンプル' })
+    await foods.getByRole('button', { name: theirs.seen }).tap()
+    await reading(page, 'これで、いい？')
+    await drawn(page, '.swap .side')
+    await shoot('offer')
+    await page.locator('.swap .main').tap()
+    await reading(page, 'お相手を待っています')
+    await drawn(page, '.side')
+  }
+  async function reload(of) {
+    await tab(of, 'たな')
+    await tab(of, 'こうかん')
+  }
+  await offer()
+  await shoot('offered')
+
+  // 取り消された後に応じると、専用の言葉が出て、一覧が新しくなる
+  await reload(other)
+  await tap(other, row)
+  await reading(other, 'とりかえますか？')
+  await tap(page, `${mine.name}と${theirs.seen}の交換を取り消す`)
+  await page.getByText('お相手を待っています').waitFor({ state: 'hidden' })
+  await tap(other, 'とりかえる')
+  await tap(other, 'Appleでサインイン')
+  await tap(other, 'とりかえる')
+  await reading(other, 'ひと足ちがい')
+  await button(other, row).waitFor({ state: 'hidden' })
+  // 断られた通信は、ブラウザーのエラーに1件だけ残る
+  assert.match(errors.pop(), /400/)
+  await shoot('too-late', other)
+  await other.getByRole('alert').tap()
+
+  await tab(page, 'たな')
+  await page.getByRole('button', { name: mine.name }).tap()
+  await wait(page, 'さわる')
+  await offer()
+  await reload(other)
+  await tap(other, row)
+  await drawn(other, '.swap .side')
+  await shoot('ask', other)
+  await tap(other, 'とりかえる')
+  await reading(other, '入れ替わりました')
+  await other.waitForTimeout(1000)
+  await shoot('swapped', other)
+  await tap(other, 'さわってみる')
+  await wait(other, 'さわる')
+  assert.equal((await named(other)).name, mine.name)
+  await tap(other, 'もどる')
+  await tab(other, 'たな')
+  const owned = (of, name) => of.locator('.toy:not(.away)').and(of.getByRole('button', { name })).waitFor()
+  await owned(other, mine.name)
+  await drawn(other, '.toy')
+  await shoot('shelf-other', other)
+  await other.close()
+  await tab(page, 'たな')
+  await owned(page, theirs.name)
+  await drawn(page, '.toy')
+  await shoot('shelf-traded')
+  await tab(page, 'まわす')
 }
 
 async function moderation(page, shoot) {

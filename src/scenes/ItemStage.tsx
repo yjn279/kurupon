@@ -183,26 +183,46 @@ export default function ItemStage(props: Props) {
     const view = direction.current
     view.yaw -= dx
     view.pitch = Math.max(-85, Math.min(85, view.pitch + dy))
+    toy.current!.model.react(0)
     toy.current!.turn(view.yaw, view.pitch)
     toy.current!.draw(!still)
   }
+  /** 反応の途中の姿。0.5 で押し切り、0 と 1 で元に戻る */
+  function pose(progress: number, still = progress === 1) {
+    toy.current!.model.react(progress)
+    toy.current!.draw(!still)
+  }
   function react() {
-    const touch = item!.recipe.touch
-    feel(touch === 'press' ? 'tick' : 'soft', touch === 'press' ? 'press' : 'soft')
+    const { touch } = item!.recipe
+    if (touch === 'press') feel('tick', 'press')
+    else feel(touch === 'flash' ? 'pop' : 'soft')
     if (reduceMotion) {
       if (touch === 'rock' || touch === 'hop') return
-      toy.current!.model.react(0.5)
-      toy.current!.draw(true)
+      pose(0.5)
     }
-    setBusy(true)
+    let swings = 0
     animate(
       motion.touch,
       (t) => {
-        toy.current!.model.react(t)
-        toy.current!.draw(t !== 1)
+        pose(t)
+        // 揺れて足元に戻るたびに、床が鳴る
+        const passed = Math.floor(3.5 * t + 0.5)
+        if (touch === 'rock' && passed > swings && t < 1) feel('soft')
+        swings = passed
       },
-      () => setBusy(false),
+      () => {
+        if (touch === 'hop') feel('pop', 'tick')
+      },
     )
+  }
+  /** 押せる品は、指を置いている間だけ押し込まれる */
+  function press() {
+    feel('tick', 'press')
+    animate(motion.quick, (t) => pose(t / 2, t === 1))
+  }
+  function release() {
+    feel('soft', 'tick')
+    animate(motion.press, (t) => pose(0.5 + t / 2))
   }
   function turnByHand(e: PointerEvent) {
     if (locked || !e.isPrimary) return
@@ -213,11 +233,18 @@ export default function ItemStage(props: Props) {
       vx = 0,
       vy = 0,
       at = performance.now(),
-      moved = false
+      moved = false,
+      held = false
+    const hold = setTimeout(() => {
+      if (item!.recipe.touch !== 'press') return
+      held = true
+      press()
+    }, motion.press)
     drag(
       e,
       (dx, dy) => {
-        if (!moved && Math.hypot(dx, dy) < 5) return
+        if (held || (!moved && Math.hypot(dx, dy) < 5)) return
+        clearTimeout(hold)
         moved = true
         const now = performance.now()
         const scale = Math.min(2, 24 / Math.max(1, now - at))
@@ -229,7 +256,12 @@ export default function ItemStage(props: Props) {
         at = now
       },
       (cancel) => {
+        clearTimeout(hold)
         setDragging(false)
+        if (held) {
+          release()
+          return
+        }
         if (!moved && !cancel) {
           react()
           return
@@ -262,7 +294,12 @@ export default function ItemStage(props: Props) {
           {revealed && secret && <span className="rare">シークレット</span>}
           {revealed ? item?.label : making ? 'ただいま成形中…' : waiting ? 'なにが出る？' : ''}
         </div>
-        <div className="inHand" aria-hidden="true">
+        {/* 低い画面では、下のボタンが見えるところまで縮める */}
+        <div
+          className="inHand"
+          aria-hidden="true"
+          style={{ maxWidth: capsuleColor ? undefined : props.height - 110 * fontScale }}
+        >
           <canvas ref={shell} style={{ visibility: revealed && (!busy || reduceMotion) ? 'hidden' : 'visible' }} />
           <canvas ref={prize} style={{ visibility: revealed ? 'visible' : 'hidden' }} />
           {waiting && loaded && !busy && !dragging && (

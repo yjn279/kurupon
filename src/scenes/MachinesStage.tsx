@@ -1,10 +1,11 @@
 'use dom'
 
 import type { DOMProps } from 'expo/dom'
-import { Component, Suspense, use, type ReactNode } from 'react'
+import { Suspense } from 'react'
 import type { Recipe } from '@/lib'
 import { machinePhoto } from '@/recipe/photos'
 import { color, motion, size, space } from '@/ui/theme'
+import { Picture, Watch } from './Picture'
 
 /** 絵の1辺。まわりに影の余白を含む */
 const PICTURE = 172
@@ -50,25 +51,4 @@ export default function MachinesStage({ machines, fontScale, onPick, onError }: 
       </ul>
     </Watch>
   )
-}
-
-function Picture({ url }: { url: Promise<string> }) {
-  return <img alt="" src={use(url)} />
-}
-
-/** 描けなかったことを、画面の側へ知らせる */
-class Watch extends Component<{ onError: Props['onError']; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false }
-
-  static getDerivedStateFromError() {
-    return { failed: true }
-  }
-
-  componentDidCatch(error: unknown) {
-    void this.props.onError(String(error))
-  }
-
-  render() {
-    return !this.state.failed && this.props.children
-  }
 }

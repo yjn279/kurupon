@@ -6,7 +6,6 @@ import ItemStage from '@/scenes/ItemStage'
 import { Screen } from '@/ui/Controls'
 import { useScene } from '@/ui/scene'
 import { Trouble } from '@/ui/Trouble'
-import { Unopened } from '@/ui/Unopened'
 
 export default function CapsuleScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -14,7 +13,6 @@ export default function CapsuleScreen() {
   const [item, setItem] = useState<Item>()
   const [error, setError] = useState<ApiError>()
   const [height, setHeight] = useState(0)
-  const [shelf, setShelf] = useState(false)
   const scene = useScene(setError)
   const load = useCallback(async () => {
     setError(undefined)
@@ -64,12 +62,11 @@ export default function CapsuleScreen() {
               secret={item?.secret}
               onTwisted={open}
               onAgain={async () => router.replace({ pathname: '/machine/[id]', params: { id: capsule.machineId } })}
-              onShelf={async () => setShelf(true)}
+              onShelf={async () => router.dismissTo('/shelf')}
             />
           )
         )}
       </View>
-      {shelf && <Unopened close={() => setShelf(false)} />}
     </Screen>
   )
 }

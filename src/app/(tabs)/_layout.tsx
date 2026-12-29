@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router/js-tabs'
-import { Image, type ColorValue, type ImageSourcePropType } from 'react-native'
+import { Image, useWindowDimensions, type ColorValue, type ImageSourcePropType } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { color, size, space } from '@/ui/theme'
 
@@ -7,8 +7,12 @@ const icon =
   (source: ImageSourcePropType) =>
   ({ color: tint }: { color: ColorValue }) => <Image source={source} style={{ width: 24, height: 24, tintColor: tint }} />
 
+/** 下の移動の文字の大きさ */
+const LABEL = 12
+
 export default function TabsLayout() {
   const { bottom } = useSafeAreaInsets()
+  const { fontScale } = useWindowDimensions()
   return (
     <Tabs
       screenOptions={{
@@ -17,15 +21,18 @@ export default function TabsLayout() {
         tabBarActiveTintColor: color.press,
         tabBarInactiveTintColor: color.quiet,
         tabBarStyle: {
-          height: size.tabBar + bottom,
+          // 文字を大きくする設定では、増えた1行ぶんだけ高くする
+          height: size.tabBar + bottom + LABEL * 1.5 * (fontScale - 1),
           paddingTop: space.small,
           backgroundColor: color.ground,
           borderTopColor: color.line,
         },
-        tabBarLabelStyle: { fontSize: 12, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: LABEL, fontWeight: '700' },
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'まわす', tabBarIcon: icon(require('@/ui/images/roll.png')) }} />
+      <Tabs.Screen name="shelf" options={{ title: 'たな', tabBarIcon: icon(require('@/ui/images/shelf.png')) }} />
+      <Tabs.Screen name="trade" options={{ title: 'こうかん', tabBarIcon: icon(require('@/ui/images/trade.png')) }} />
     </Tabs>
   )
 }
