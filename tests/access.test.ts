@@ -53,12 +53,14 @@ test('G10 表とビューの読み書きは、実際の呼び出しでも拒ま�
   const names = relations()
   const views = new Set(sql<{ name: string }>(`select viewname as name from pg_views where schemaname = 'public'`).map((v) => v.name))
   assert.ok(names.length > 0)
+  const columns = new Map(
+    sql<{ table_name: string; column_name: string }>(
+      `select table_name, column_name from information_schema.columns where table_schema = 'public'`,
+    ).map((c) => [c.table_name, c.column_name]),
+  )
   for (const client of clients) {
     for (const name of names) {
-      const column = sql<{ column_name: string }>(
-        `select column_name from information_schema.columns
-         where table_schema = 'public' and table_name = '${name}' limit 1`,
-      )[0].column_name
+      const column = columns.get(name)!
       const results = await Promise.all([
         client.from(name).select('*'),
         client.from(name).insert({ [column]: null }),

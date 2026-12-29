@@ -1,0 +1,172 @@
+import Anthropic from '@anthropic-ai/sdk'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import { anthropicEnv, SAMPLE_RECIPE } from '../scripts/store.ts'
+import { makeRecipe, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
+import { ANSWER_SCHEMA } from '../supabase/functions/_shared/recipe/request.ts'
+import {
+  admin,
+  anonymousUser,
+  apiUrl,
+  call,
+  giveItem,
+  placeSet,
+  registeredUser,
+  type User,
+} from './helpers.ts'
+
+const storeUrl = 'http://127.0.0.1:8787'
+
+/** 呼び出しごとに違う言葉。代役に届いた依頼を見分ける */
+const words = (mark = '') => `ねるカエル${mark}${randomUUID().slice(0, 8)}`
+
+const asked = async (said: string): Promise<any[]> =>
+  (await (await fetch(`${storeUrl}/v1/messages`)).json()).filter((body: any) => body.messages[0].content === said)
+
+async function makeItem(user: User, body: object) {
+  const { data } = await user.client.auth.getSession()
+  const response = await fetch(`${apiUrl}/functions/v1/make-item`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${data.session!.access_token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const text = await response.text()
+  assert.ok(!text.includes(anthropicEnv().ANTHROPIC_API_KEY), '鍵が応答に出ない')
+  return { status: response.status, body: JSON.parse(text) }
+}
+
+async function draft() {
+  const user = await registeredUser()
+  return { user, set: await placeSet({ creator: user, status: 'draft' }) }
+}
+
+const machine = async (user: User, id: string) =>
+  (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
+
+test('言葉から品ができ、同じ品を作り直せる', async () => {
+  const { user, set } = await draft()
+  const said = words()
+  const made = await makeItem(user, { machineId: set.id, words: said })
+  assert.equal(made.status, 200)
+  assert.equal(made.body.name, 'ねぼけガエル')
+  assert.equal(made.body.words, said)
+  assert.deepEqual(made.body.recipe, SAMPLE_RECIPE)
+
+  const again = await makeItem(user, { machineId: set.id, words: words(), itemId: made.body.id })
+  assert.equal(again.body.id, made.body.id)
+  const after = await machine(user, set.id)
+  assert.equal(after.items.length, 5)
+  assert.equal(after.makesLeft, 18)
+
+  const [sent, ...rest] = await asked(said)
+  assert.equal(rest.length, 0)
+  assert.equal(sent.model, 'claude-sonnet-5-6')
+  assert.equal(sent.max_tokens, 8000)
+  assert.equal(sent.output_config.effort, 'medium')
+  assert.deepEqual(sent.output_config.format, { type: 'json_schema', schema: ANSWER_SCHEMA })
+  // 固定の指示だけをキャッシュし、利用者の言葉はその後ろに置く
+  assert.deepEqual(sent.system[0].cache_control, { type: 'ephemeral' })
+  assert.ok(sent.system[0].text.includes('# 設計図の書き方'))
+  assert.ok(!sent.system[0].text.includes(said))
+  assert.deepEqual(sent.messages, [{ role: 'user', content: said }])
+  assert.ok(!('fallbacks' in sent) && !('thinking' in sent))
+})
+
+const results: [mark: string, error: 'words_refused' | 'make_failed'][] = [
+  ['[断る]', 'words_refused'],
+  ['[refusal]', 'words_refused'],
+  ['[max_tokens]', 'make_failed'],
+  ['[context]', 'make_failed'],
+  ['[schema]', 'make_failed'],
+  ['[pause]', 'make_failed'],
+  ['[形式]', 'make_failed'],
+  ['[長い名前]', 'make_failed'],
+  ['[混雑]', 'make_failed'],
+  ['[切断]', 'make_failed'],
+]
+
+test('G23 作れなかった結果は、表のとおりのエラーと回数になり、保存されない', async () => {
+  const { user, set } = await draft()
+  const before = (await machine(user, set.id)).items
+  let left = 20
+  for (const [mark, error] of results) {
+    const said = words(mark)
+    const made = await makeItem(user, { machineId: set.id, words: said, itemId: set.items[0].id })
+    assert.deepEqual(made.body, { error }, mark)
+    assert.equal(made.status, error === 'words_refused' ? 400 : 502, mark)
+    if (error === 'words_refused') left--
+    const after = await machine(user, set.id)
+    assert.equal(after.makesLeft, left, mark)
+    assert.deepEqual(after.items, before, mark)
+    // 自動で頼み直さない
+    assert.equal((await asked(said)).length, 1, mark)
+  }
+})
+
+test('時間切れは、答えを待たずに打ち切る', async () => {
+  assert.ok(TIMEOUT_MS < 120_000)
+  const client = new Anthropic({ apiKey: anthropicEnv().ANTHROPIC_API_KEY, baseURL: storeUrl })
+  const said = words('[無応答]')
+  const started = Date.now()
+  await assert.rejects(makeRecipe(client, said, '', 500), Anthropic.APIUserAbortError)
+  assert.ok(Date.now() - started < 5000)
+  assert.equal((await asked(said)).length, 1)
+})
+
+test('G22 18回済んだセットに同時に5回頼むと、成功は2回で、API に届くのも2回', async () => {
+  const { user, set } = await draft()
+  const done_at = new Date().toISOString()
+  assert.ifError((await admin.from('makes').insert(Array.from({ length: 18 }, () => ({ set_id: set.id, done_at })))).error)
+  const said = words()
+  const made = await Promise.all(Array.from({ length: 5 }, () => makeItem(user, { machineId: set.id, words: said })))
+  assert.equal(made.filter((r) => r.status === 200).length, 2)
+  assert.deepEqual(
+    made.filter((r) => r.status !== 200).map((r) => r.body),
+    Array(3).fill({ error: 'make_limit' }),
+  )
+  assert.equal((await asked(said)).length, 2)
+})
+
+test('G5 直せないセットには作れず、API を呼ばない', async () => {
+  const { user, set } = await draft()
+  const pulled = await placeSet({ creator: user, status: 'returned' })
+  await giveItem(await registeredUser(), pulled.items[0].id)
+  const others = (await draft()).set
+  const locked = await Promise.all(['pending', 'live', 'closed'].map((status) => placeSet({ creator: user, status })))
+  const said = words()
+  for (const target of [...locked, others, pulled]) {
+    const made = await makeItem(user, { machineId: target.id, words: said })
+    assert.deepEqual(made.body, { error: 'invalid_set' })
+  }
+  // 他人の品の番号と、言葉の長さ
+  for (const body of [
+    { machineId: set.id, words: said, itemId: others.items[0].id },
+    { machineId: set.id, words: '' },
+    { machineId: set.id, words: said.padEnd(61, 'あ') },
+    { machineId: set.id },
+  ]) {
+    assert.deepEqual((await makeItem(user, body)).body, { error: 'invalid_set' })
+  }
+  assert.equal((await asked(said)).length, 0)
+  assert.equal((await asked('')).length, 0)
+  assert.equal((await asked(said.padEnd(61, 'あ'))).length, 0)
+})
+
+test('G21 make-item に設計図を混ぜて送っても、保存されるのは API の答え', async () => {
+  const { user, set } = await draft()
+  const forged = { ...SAMPLE_RECIPE, touch: 'rock' }
+  const made = await makeItem(user, { machineId: set.id, words: words(), recipe: forged, name: 'すりかえ' })
+  assert.deepEqual(made.body.recipe, SAMPLE_RECIPE)
+  assert.equal(made.body.name, 'ねぼけガエル')
+})
+
+test('匿名の利用者は作れない', async () => {
+  const user = await anonymousUser()
+  const set = await placeSet({ creator: user, status: 'draft' })
+  const said = words()
+  const made = await makeItem(user, { machineId: set.id, words: said })
+  assert.equal(made.status, 401)
+  assert.deepEqual(made.body, { error: 'sign_in_required' })
+  assert.equal((await asked(said)).length, 0)
+})

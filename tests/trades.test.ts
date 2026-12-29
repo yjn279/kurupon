@@ -10,7 +10,6 @@ import {
   race,
   registeredUser,
   rejects,
-  sql,
   type PlacedSet,
   type User,
 } from './helpers.ts'
@@ -25,21 +24,26 @@ const itemOf = async (user: User, set: PlacedSet, itemId: string) =>
 /** user の募集で、want が欲しい物の番号 */
 const tradeWanting = async (viewer: User, want: string) => (await trades(viewer)).find((t) => t.want.id === want)?.id
 
+const capsulesOf = async (set: PlacedSet) => {
+  const { data, error } = await admin
+    .from('capsules')
+    .select('owner_id, item_id')
+    .in('item_id', set.items.map((i) => i.id))
+  assert.ifError(error)
+  return data!
+}
 /** 持ち主ごと、品ごとの個数 */
-const holdings = (users: User[], set: PlacedSet) =>
-  users.map((user) =>
-    set.items.map(
-      (item) =>
-        sql<{ count: number }>(
-          `select count(*)::int as count from public.capsules where owner_id = '${user.id}' and item_id = '${item.id}'`,
-        )[0].count,
-    ),
+const holdings = async (users: User[], set: PlacedSet) => {
+  const capsules = await capsulesOf(set)
+  return users.map((user) =>
+    set.items.map((item) => capsules.filter((c) => c.owner_id === user.id && c.item_id === item.id).length),
   )
-const total = (set: PlacedSet) =>
-  sql(
-    `select item_id, count(*)::int as count from public.capsules
-     where item_id in (select id from public.items where set_id = '${set.id}') group by item_id order by item_id`,
-  )
+}
+/** 品ごとの総数 */
+const total = async (set: PlacedSet) => {
+  const capsules = await capsulesOf(set)
+  return set.items.map((item) => capsules.filter((c) => c.item_id === item.id).length)
+}
 
 async function traders(count = 2) {
   const set = await placeSet({ creator: await registeredUser() })
@@ -69,7 +73,7 @@ test('出す、応じる、入れ替わる。一覧は募集中だけで、応�
   assert.equal((await trades(b)).find((t) => t.id === mine.id).canAccept, true)
   await call(b, 'accept_trade', { id: mine.id })
 
-  assert.deepEqual(holdings([a, b], set), [
+  assert.deepEqual(await holdings([a, b], set), [
     [0, 1, 0, 0],
     [1, 0, 0, 0],
   ])
@@ -105,7 +109,7 @@ test('G17 1件に同時に10人が応じても、成立は1回だけ', async () 
   await Promise.all(others.map((user) => giveItem(user, y)))
   await offer(owner, x, y)
   const id = await tradeWanting(owner, y)
-  const before = total(set)
+  const before = await total(set)
 
   await Promise.all(others.map((user) => user.client.rpc('my_state')))
   const results = await Promise.all(others.map((user) => user.client.rpc('accept_trade', { id })))
@@ -114,8 +118,8 @@ test('G17 1件に同時に10人が応じても、成立は1回だけ', async () 
     results.flatMap((r) => (r.error ? [r.error.message] : [])),
     times(9, 'trade_unavailable'),
   )
-  assert.deepEqual(total(set), before)
-  assert.deepEqual(holdings([owner], set), [[0, 1, 0, 0]])
+  assert.deepEqual(await total(set), before)
+  assert.deepEqual(await holdings([owner], set), [[0, 1, 0, 0]])
 })
 
 test('G17 応じると取り消すが重なっても、結果はどちらか一方', async () => {
@@ -128,7 +132,7 @@ test('G17 応じると取り消すが重なっても、結果はどちらか一�
   await giveItem(a, x)
   await giveItem(b, y)
   for (let round = 0; round < 10; round++) {
-    const [aGives, bGives] = holdings([a], set)[0][0] === 1 ? [x, y] : [y, x]
+    const [aGives, bGives] = (await holdings([a], set))[0][0] === 1 ? [x, y] : [y, x]
     await offer(a, aGives, bGives)
     const id = await tradeWanting(a, bGives)
     const [accepted, cancelled] = await Promise.all([
@@ -137,7 +141,7 @@ test('G17 応じると取り消すが重なっても、結果はどちらか一�
     ])
     assert.equal([accepted, cancelled].filter((r) => !r.error).length, 1)
     assert.equal((accepted.error ?? cancelled.error)!.message, 'trade_unavailable')
-    const moved = holdings([a], set)[0][set.items.findIndex((i) => i.id === bGives)] === 1
+    const moved = (await holdings([a], set))[0][set.items.findIndex((i) => i.id === bGives)] === 1
     assert.equal(moved, !accepted.error)
   }
 })
@@ -244,7 +248,7 @@ test('2人が互いに出し合い、同時に応じ合うことを50回繰り�
   } = await traders()
   for (const item of [x, x]) await giveItem(a, item)
   for (const item of [y, y]) await giveItem(b, item)
-  const before = total(set)
+  const before = await total(set)
   let [aItem, bItem] = [x, y]
 
   for (let round = 0; round < 50; round++) {
@@ -257,8 +261,8 @@ test('2人が互いに出し合い、同時に応じ合うことを50回繰り�
     for (const { error } of results) assert.equal(error, null)
     ;[aItem, bItem] = [bItem, aItem]
   }
-  assert.deepEqual(total(set), before)
-  assert.deepEqual(holdings([a, b], set), [
+  assert.deepEqual(await total(set), before)
+  assert.deepEqual(await holdings([a, b], set), [
     [2, 0, 0, 0],
     [0, 2, 0, 0],
   ])

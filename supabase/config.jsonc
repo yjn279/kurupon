@@ -6,7 +6,9 @@
   },
   // Apple からの通知にはログイン情報が無い。送り主は署名で確かめる
   "functions": {
-    "apple-notifications": { "verify_jwt": false }
+    "apple-notifications": { "verify_jwt": false },
+    // 読み込む文章は、関数と一緒に配る
+    "make-item": { "static_files": ["./functions/_shared/recipe/recipe.md"] }
   },
   "auth": {
     "enable_anonymous_sign_ins": true,

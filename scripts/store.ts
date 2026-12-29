@@ -3,11 +3,12 @@ import 'reflect-metadata'
 import * as x509 from '@peculiar/x509'
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage } from 'node:http'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
 
-// 手元だけで使う Apple の代役。試験用の認証局と鍵は npm run server が毎回作り、git に入らない場所に置く
+// 手元だけで使う Apple と Claude API の代役。試験用の認証局と鍵は npm run server が毎回作り、git に入らない場所に置く
 const pkiFile = resolve(dirname(fileURLToPath(import.meta.url)), '../supabase/.temp/apple-test.json')
 
 export const KeyUsageFlags = x509.KeyUsageFlags
@@ -15,6 +16,9 @@ export const BUNDLE_ID = 'app.kurupoka'
 const TEAM_ID = 'TESTTEAM01'
 const KEY_ID = 'TESTKEY001'
 const PORT = 8787
+// Edge Function のコンテナから、この代役に届く宛先
+const CONTAINER_URL = `http://host.docker.internal:${PORT}`
+const ANTHROPIC_KEY = 'test-anthropic-key'
 export const LEAF_MARK = '1.2.840.113635.100.6.11.1'
 export const INTERMEDIATE_MARK = '1.2.840.113635.100.6.2.1'
 
@@ -110,9 +114,13 @@ export function appleEnv() {
     APPLE_KEY_ID: KEY_ID,
     // 設定ファイルでは、改行を含む値を引用符で囲んで \n と書く
     APPLE_PRIVATE_KEY: JSON.stringify(signInKey),
-    // Edge Function のコンテナから、この代役に届く宛先
-    APPLE_ID_URL: `http://host.docker.internal:${PORT}`,
+    APPLE_ID_URL: CONTAINER_URL,
   }
+}
+
+/** 手元の Edge Function に渡す Claude API の設定 */
+export function anthropicEnv() {
+  return { ANTHROPIC_API_KEY: ANTHROPIC_KEY, ANTHROPIC_BASE_URL: CONTAINER_URL }
 }
 
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -171,15 +179,88 @@ function checkClient(form: URLSearchParams) {
   if (!valid) throw new Refused('client_secret の中身')
 }
 
-class Refused extends Error {}
+class Refused extends Error {
+  status: number
+  constructor(message: string, status = 400) {
+    super(message)
+    this.status = status
+  }
+}
 
 const revoked: string[] = []
+
+/** 代役の Claude API が作る、決まった設計図 */
+export const SAMPLE_RECIPE: Recipe = {
+  v: 2,
+  touch: 'hop',
+  paint: [
+    { id: 'body', ink: 'lime' },
+    { id: 'eye', ink: 'ink' },
+  ],
+  groups: [],
+  parts: [
+    { k: 'ball', c: 'body', d: [70, 46, 56], p: [0, 23, 0] },
+    { k: 'ball', c: 'eye', d: [9, 4, 3], p: [13, 32, 26], rep: [0] },
+  ],
+}
+
+// 言葉の印と、その stop_reason
+const STOP_REASONS = {
+  '[refusal]': 'refusal',
+  '[max_tokens]': 'max_tokens',
+  '[context]': 'model_context_window_exceeded',
+  '[schema]': 'schema_enforcement_failed',
+  '[pause]': 'pause_turn',
+}
+
+/** 受け取った依頼の本文 */
+const asked: unknown[] = []
+
+// 公式の /v1/messages と同じ形で答える
+async function messages(body: string, request: IncomingMessage) {
+  if (![request.headers['x-api-key'], request.headers.authorization].some((v) => v?.includes(ANTHROPIC_KEY))) {
+    throw new Refused('invalid x-api-key', 401)
+  }
+  const sent = JSON.parse(body)
+  asked.push(sent)
+  const words: string = sent.messages.at(-1).content
+  const has = (mark: string) => words.includes(mark)
+  if (has('[混雑]')) throw new Refused('overloaded_error', 529)
+  if (has('[切断]')) request.socket.destroy()
+  if (has('[無応答]')) await new Promise(() => {})
+
+  const answer = has('[断る]')
+    ? { refused: true }
+    : {
+        refused: false,
+        name: has('[長い名前]') ? 'あ'.repeat(21) : 'ねぼけガエル',
+        recipe: has('[形式]') ? { ...SAMPLE_RECIPE, parts: [] } : SAMPLE_RECIPE,
+      }
+  const stop = Object.entries(STOP_REASONS).find(([mark]) => has(mark))?.[1]
+  return {
+    id: `msg_${randomUUID()}`,
+    type: 'message',
+    role: 'assistant',
+    model: sent.model,
+    content: [
+      { type: 'thinking', thinking: '', signature: 'test' },
+      { type: 'text', text: JSON.stringify(answer) },
+    ],
+    stop_reason: stop ?? 'end_turn',
+    usage: { input_tokens: 1, output_tokens: 1 },
+  }
+}
 
 // POST /transaction { productId, appAccountToken } → { transaction }
 // POST /notification { notificationType, transaction } → { signedPayload }
 // POST /auth/token、/auth/revoke は Apple と同じ形。認可コードに [交換失敗] か [取消失敗] があれば、そこで断る
 // GET /auth/revoked → 取り消したトークン
-const routes: Record<string, (body: string) => object> = {
+// POST /v1/messages は Claude API と同じ形。言葉に [断る] があれば AI が断る印、[形式] があれば決まりに合わない設計図、
+// [長い名前] があれば長すぎる品名、STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えない
+// GET /v1/messages → 受け取った依頼の本文
+const routes: Record<string, (body: string, request: IncomingMessage) => object | Promise<object>> = {
+  'POST /v1/messages': messages,
+  'GET /v1/messages': () => asked,
   'POST /transaction': (body) => {
     const { productId, appAccountToken } = JSON.parse(body)
     return { transaction: signJws(transactionPayload({ productId, appAccountToken })) }
@@ -217,11 +298,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const route = routes[`${request.method} ${request.url}`]
     if (!route) return void response.writeHead(404).end()
     try {
-      const result = route(Buffer.concat(await request.toArray()).toString())
+      const result = await route(Buffer.concat(await request.toArray()).toString(), request)
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
     } catch (error) {
       console.error(error)
-      response.writeHead(error instanceof Refused ? 400 : 500).end(String(error))
+      response.writeHead(error instanceof Refused ? error.status : 500).end(String(error))
     }
-  }).listen(PORT, () => console.log(`Apple の代役: http://127.0.0.1:${PORT}`))
+  }).listen(PORT, () => console.log(`代役: http://127.0.0.1:${PORT}`))
 }

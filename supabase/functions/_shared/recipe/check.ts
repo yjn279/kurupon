@@ -1,0 +1,208 @@
+// 設計図が描ける物かを確かめる。外の部品は使わない
+import { LIMITS, matches, RECIPE_SCHEMA, type Group, type Part, type Recipe } from './format.ts'
+
+type Point = number[]
+
+function fail(reason: string): never {
+  throw new Error(`設計図 / ${reason}`)
+}
+
+const within = (value: number, [min, max]: readonly [number, number]) => value >= min && value <= max
+
+const isId = (id: string) => /^[a-z][a-z0-9]*$/.test(id) && id.length <= LIMITS.idLength
+
+const chunks = (values: number[], size: number) =>
+  Array.from({ length: values.length / size }, (_, i) => values.slice(i * size, i * size + size))
+
+const vector = (values: number[] | undefined, max: number) =>
+  values === undefined || (values.length === 3 && values.every((v) => Math.abs(v) <= max))
+
+/** 位置、角度、繰り返しを確かめて、元を含む個数を返す */
+function copies({ p, r, rep }: Group | Part): number {
+  if (!vector(p, LIMITS.coordinate) || !vector(r, LIMITS.angle)) fail('位置か角度')
+  if (rep === undefined) return 1
+  if (rep.length === 1 && rep[0] === 0) return 2
+  const [count, ...step] = rep
+  const stepped = rep.length === 4 && step.some(Boolean) && step.every((v) => Math.abs(v) <= LIMITS.coordinate)
+  if ((rep.length === 1 || stepped) && Number.isInteger(count) && within(count, LIMITS.copies)) return count
+  fail('繰り返し')
+}
+
+function rotate([x, y, z]: Point, degrees: Point = [0, 0, 0]): Point {
+  const [a, b, c] = degrees.map((d) => (d * Math.PI) / 180)
+  const { cos, sin } = Math
+  const X = cos(c) * x - sin(c) * y
+  const Y = sin(c) * x + cos(c) * y
+  const Z = cos(b) * z - sin(b) * X
+  return [cos(b) * X + sin(b) * z, cos(a) * Y - sin(a) * Z, sin(a) * Y + cos(a) * Z]
+}
+
+/** 部品か組の座標系の点を、繰り返しの i 番目の親の座標へ移す */
+function place({ p, r, rep }: { p?: number[]; r?: number[]; rep?: number[] }, point: Point, i: number) {
+  const q = rotate(point, r).map((v, axis) => v + (p?.[axis] ?? 0))
+  if (!i || !rep) return q
+  if (!rep[0]) return [-q[0], q[1], q[2]]
+  if (rep.length === 1) return rotate(q, [0, (360 * i) / rep[0], 0])
+  return q.map((v, axis) => v + i * rep[axis + 1])
+}
+
+function checkPolygon(points: Point[]) {
+  const n = points.length
+  const orient = ([x, y]: Point, [u, v]: Point, [a, b]: Point) => (u - x) * (b - y) - (v - y) * (a - x)
+  if (new Set(points.map((p) => p.join())).size !== n) fail('輪郭の頂点が重複しています')
+  if (Math.abs(points.reduce((sum, p, i) => sum + orient([0, 0], p, points[(i + 1) % n]), 0)) < 1e-7) {
+    fail('輪郭に面積がありません')
+  }
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue
+      const a = points[i]
+      const b = points[i + 1]
+      const c = points[j]
+      const d = points[(j + 1) % n]
+      const overlap = [0, 1].every(
+        (k) => Math.max(a[k], b[k]) >= Math.min(c[k], d[k]) && Math.max(c[k], d[k]) >= Math.min(a[k], b[k]),
+      )
+      if (overlap && orient(a, b, c) * orient(a, b, d) <= 0 && orient(c, d, a) * orient(c, d, b) <= 0) {
+        fail('輪郭が交差しています')
+      }
+    }
+  }
+}
+
+/** 部品の寸法と点列を確かめて、部品の座標系での外接箱（中心と半分の幅）を返す */
+function bounds({ k, d, text }: Part): [center: Point, half: Point] {
+  if (d.length === 0 || d.some((v) => Math.abs(v) > LIMITS.angle)) fail('寸法')
+  if (k !== 'text' && text !== undefined) fail('文字はtextだけ')
+  const [x, y, z, t, f] = d
+  // 寸法の数が count 個で、先頭の lengths 個が長さ
+  const sized = (count: number, lengths: number) =>
+    d.length === count && d.slice(0, lengths).every((v) => within(v, LIMITS.length))
+  const centered = (...size: number[]): [Point, Point] => [[0, 0, 0], size.map((v) => v / 2)]
+
+  if (k === 'box' && sized(5, 3) && t >= 0 && t <= Math.min(x, y) / 2 && f >= 0 && f <= Math.min(t, z / 2)) {
+    return centered(x, y, z)
+  }
+  if (k === 'ball' && (sized(3, 3) || (sized(4, 3) && within(t, LIMITS.ballRoundness)))) return centered(x, y, z)
+  if (k === 'pill' && sized(2, 2) && x <= y) return centered(x, y, x)
+  if (k === 'cone' && sized(4, 3) && t >= 0 && t <= Math.min(x, y, z / 2)) {
+    return centered(2 * Math.max(x, y), z, 2 * Math.max(x, y))
+  }
+  if (k === 'hoop' && x > y && (sized(2, 2) || (sized(3, 2) && within(z, LIMITS.hoopArc)))) {
+    return centered(2 * (x + y), 2 * y, 2 * (x + y))
+  }
+  const printable = text !== undefined && /^[^\s\x00-\x1f]+$/u.test(text) && [...text].length <= LIMITS.textLength
+  if (k === 'text' && sized(2, 2) && printable) return centered(x, y, 0)
+
+  if (d.some((v) => Math.abs(v) > LIMITS.coordinate)) fail('点の範囲')
+  let path: Point[] | undefined
+  if (k === 'tube' && x > 0 && d.length % 3 === 1 && within((d.length - 1) / 3, LIMITS.tubePoints)) {
+    path = chunks(d.slice(1), 3)
+  }
+  if (k === 'turn' && d.length % 2 === 0 && within(d.length / 2, LIMITS.turnPoints)) {
+    path = chunks(d, 2)
+    if (path.some(([r]) => r < 0) || !path.some(([r]) => r > 0) || path.every(([, h]) => h === y)) fail('回転断面')
+  }
+  if (k === 'cut' && d.length % 2 === 0 && within((d.length - 2) / 2, LIMITS.cutPoints) && y >= 0 && x > 2 * y) {
+    path = chunks(d.slice(2), 2)
+    checkPolygon(path)
+  }
+  if (!path || path.some((p, i) => i > 0 && p.every((v, axis) => v === path[i - 1][axis]))) {
+    fail(`${k} の寸法か点列`)
+  }
+
+  const center: Point = []
+  const half: Point = []
+  for (let axis = 0; axis < 3; axis++) {
+    const values = path.map((p) => p[axis] ?? 0)
+    let min = Math.min(...values)
+    let max = Math.max(...values)
+    // 回転体の横幅は、半径の最大値
+    if (k === 'turn' && axis !== 1) {
+      max = Math.max(...path.map(([r]) => r))
+      min = -max
+    }
+    const margin = k === 'tube' ? x : k === 'cut' ? (axis === 2 ? x / 2 : y) : 0
+    center.push((min + max) / 2)
+    half.push((max - min) / 2 + margin)
+  }
+  return [center, half]
+}
+
+export function checkRecipe(data: unknown): asserts data is Recipe {
+  if (!matches(RECIPE_SCHEMA, data)) fail('形式')
+  const recipe = data as Recipe
+  const { paint, groups, parts } = recipe
+  if (
+    !within(paint.length, LIMITS.paint) ||
+    !within(parts.length, LIMITS.parts) ||
+    !within(groups.length, LIMITS.groups)
+  ) {
+    fail('色・部品・組の数')
+  }
+  if (new TextEncoder().encode(JSON.stringify(recipe)).length > LIMITS.bytes) fail('大きさ')
+
+  const colors = new Set<string>()
+  for (const { id } of paint) {
+    if (!isId(id) || colors.has(id)) fail('色')
+    colors.add(id)
+  }
+  const byId = new Map<string, Group>()
+  for (const group of groups) {
+    copies(group)
+    if (!isId(group.id) || byId.has(group.id)) fail('組')
+    byId.set(group.id, group)
+  }
+
+  const used = new Set<Group>()
+  const reactions = new Set<string>()
+  const min = [Infinity, Infinity, Infinity]
+  const max = [-Infinity, -Infinity, -Infinity]
+  let expanded = 0
+  let solid = false
+  for (const part of parts) {
+    const group = part.g === undefined ? undefined : byId.get(part.g)
+    if (!colors.has(part.c) || (part.g !== undefined && !group)) fail('色・組の参照')
+    if (group) used.add(group)
+    const own = copies(part)
+    const shared = group ? copies(group) : 1
+    expanded += own * shared
+    if (expanded > LIMITS.expanded) fail('展開後の部品の数')
+    for (const go of [part.go, group?.go]) if (go) reactions.add(go)
+    if (part.k !== 'text' && part.role !== 'print') solid = true
+
+    const [center, half] = bounds(part)
+    for (let i = 0; i < own; i++) {
+      for (let j = 0; j < shared; j++) {
+        for (let corner = 0; corner < 8; corner++) {
+          const point = center.map((v, axis) => v + ((corner >> axis) & 1 ? 1 : -1) * half[axis])
+          place(group ?? {}, place(part, point, i), j).forEach((v, axis) => {
+            min[axis] = Math.min(min[axis], v)
+            max[axis] = Math.max(max[axis], v)
+          })
+        }
+      }
+    }
+  }
+
+  const pushes = reactions.has('push') || reactions.has('both')
+  const lights = reactions.has('light') || reactions.has('both')
+  if (
+    used.size !== byId.size ||
+    !solid ||
+    (recipe.touch === 'press' && !pushes) ||
+    (recipe.touch === 'flash' && !lights)
+  ) {
+    fail('未使用の組・本体か反応の不足')
+  }
+  // 回転の計算の誤差を見込む
+  const tolerance = 0.001
+  const size = Math.max(...max.map((v, axis) => v - min[axis]))
+  if (
+    size < LIMITS.size[0] ||
+    size > LIMITS.size[1] + tolerance ||
+    [...min, ...max].some((v) => Math.abs(v) > LIMITS.extent + tolerance)
+  ) {
+    fail('外接寸法')
+  }
+}

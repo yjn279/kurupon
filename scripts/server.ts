@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { appleEnv, createTestPki } from './store.ts'
+import { anthropicEnv, appleEnv, createTestPki } from './store.ts'
 
 const supabase = (...args: string[]) => execFileSync('supabase', args, { stdio: 'inherit' })
 
@@ -10,7 +10,7 @@ supabase('stop', '--no-backup')
 
 const functions = resolve('supabase/functions')
 await createTestPki()
-const env = Object.entries(appleEnv()).map(([name, value]) => `${name}=${value}`)
+const env = Object.entries({ ...appleEnv(), ...anthropicEnv() }).map(([name, value]) => `${name}=${value}`)
 
 // 独自の認証局を使う環境では、Edge Function の通信にもその証明書が要る。
 // コンテナから読めるのは functions フォルダーの中だけなので写して渡す
