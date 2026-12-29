@@ -185,6 +185,9 @@ export function checkRecipe(data: unknown): asserts data is Recipe {
     }
   }
 
+  if (recipe.stroke !== undefined && (recipe.touch !== 'press' || recipe.stroke <= 0 || recipe.stroke > LIMITS.stroke))
+    fail('押し込み量')
+  if (recipe.touch !== 'rock' && reactions.has('fixed')) fail('固定')
   const pushes = reactions.has('push') || reactions.has('both')
   const lights = reactions.has('light') || reactions.has('both')
   if (

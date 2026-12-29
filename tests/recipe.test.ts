@@ -107,6 +107,17 @@ test('説明の見本は、そのまま通る', () => {
   for (const [, json] of samples) checkRecipe(JSON.parse(json))
 })
 
+test('押し込み量は press だけ、水面などの固定は rock だけに使える', () => {
+  const key = recipe({ touch: 'press', parts: [ball({ go: 'both' })] })
+  checkRecipe(key)
+  checkRecipe({ ...key, stroke: 24 })
+  for (const stroke of [0, -1, 24.01, Infinity]) assert.throws(() => checkRecipe({ ...key, stroke }), /設計図/)
+  assert.throws(() => checkRecipe(recipe({ stroke: 5 })), /設計図/)
+  const parts = [ball({ go: 'fixed' }), ball({ p: [0, 8, 0] })]
+  checkRecipe(recipe({ touch: 'rock', parts }))
+  assert.throws(() => checkRecipe(recipe({ parts })), /設計図/)
+})
+
 test('仕上げは、どれも通る', () => {
   for (const finish of FINISHES) checkRecipe(recipe({ paint: [{ id: 'body', ink: 'ice', finish }] }))
 })

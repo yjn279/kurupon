@@ -93,6 +93,7 @@ export function toPieces(recipe: Recipe): T.Group {
       if (p) node.position.set(p[0], p[1], p[2])
       if (r) node.rotation.set(r[0] * RADIAN, r[1] * RADIAN, r[2] * RADIAN)
       if (go === 'push' || go === 'both') node.userData.live = 'push'
+      if (go === 'fixed') node.userData.live = 'fixed'
       if (go === 'light' || go === 'both') node.userData.light = true
       parent.add(copy.add(node))
     }
@@ -306,14 +307,23 @@ export type Toy = Model & { react: (progress: number) => void }
 export function buildToy(recipe: Recipe, options?: { silhouette?: boolean }): Toy {
   const model = assemble(toPieces(recipe), options)
   const { object, size, live, glow } = model
+  // 台座があるときは、残りの部品だけを床の中心で揺らす
+  const fixed = live.fixed
+  const rocker = fixed ? new T.Group() : object
+  if (fixed) {
+    for (const part of [...object.children]) {
+      if (!fixed.some((base) => base === part)) rocker.add(part)
+    }
+    object.add(rocker)
+  }
   function react(progress: number) {
     const t = Math.max(0, Math.min(1, progress))
     const strength = t < 1 ? Math.sin(t * Math.PI) : 0
-    if (recipe.touch === 'rock') object.rotation.z = 0.16 * Math.cos(3.5 * Math.PI * t) * strength
+    if (recipe.touch === 'rock') rocker.rotation.z = 0.16 * Math.cos(3.5 * Math.PI * t) * strength
     if (recipe.touch === 'hop') object.position.y = 0.17 * size * 4 * t * (1 - t)
     if (recipe.touch === 'press') {
       for (const { position, userData } of live.push) {
-        position.copy(userData.home).addScaledVector(userData.back, 1.6 * strength)
+        position.copy(userData.home).addScaledVector(userData.back, (recipe.stroke ?? 1.6) * strength)
       }
     }
     if (recipe.touch === 'press' || recipe.touch === 'flash') glow.value = strength

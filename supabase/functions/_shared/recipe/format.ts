@@ -54,6 +54,8 @@ export const LIMITS = {
   coordinate: 150,
   /** 回転の各成分の絶対値（度） */
   angle: 360,
+  /** 押し込む距離の上限 */
+  stroke: 24,
   /** 部品の寸法 d のうち長さを表す値 */
   length: [0.01, 150],
   /** 元を含む繰り返しの個数 */
@@ -87,13 +89,14 @@ const transform = {
   p: list(number),
   r: list(number),
   rep: list(number),
-  go: oneOf('string', ['push', 'light', 'both']),
+  go: oneOf('string', ['push', 'light', 'both', 'fixed']),
 }
 
 export const RECIPE_SCHEMA = object(
   {
     v: oneOf('integer', [3]),
     touch: oneOf('string', ['rock', 'hop', 'press', 'flash']),
+    stroke: number,
     paint: list(
       object(
         {
