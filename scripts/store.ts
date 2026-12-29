@@ -266,6 +266,7 @@ async function messages(body: string, request: IncomingMessage) {
   if (has('[混雑]')) throw new Refused('overloaded_error', 529)
   if (has('[切断]')) request.socket.destroy()
   if (has('[無応答]')) await new Promise(() => {})
+  if (has('[遅い]')) await new Promise((resolve) => setTimeout(resolve, 1500))
 
   const made = answerFor(words)
   const answer = has('[断る]')
@@ -295,7 +296,7 @@ async function messages(body: string, request: IncomingMessage) {
 // POST /auth/token、/auth/revoke は Apple と同じ形。認可コードに [交換失敗] か [取消失敗] があれば、そこで断る
 // GET /auth/revoked → 取り消したトークン
 // POST /v1/messages は Claude API と同じ形。言葉に [断る] があれば AI が断る印、[形式] があれば決まりに合わない設計図、
-// [長い名前] があれば長すぎる品名、STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えない
+// [長い名前] があれば長すぎる品名、STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
 // GET /v1/messages → 受け取った依頼の本文
 const routes: Record<string, (body: string, request: IncomingMessage) => object | Promise<object>> = {
   'POST /v1/messages': messages,

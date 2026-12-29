@@ -1,4 +1,4 @@
-// 言葉から設計図と品名を作る。答えを使えないときは投げる
+// 言葉から設計図と品名を作る
 import { checkRecipe } from './recipe/check.ts'
 import { matches, type Recipe } from './recipe/format.ts'
 import { ANSWER_SCHEMA, instructions, NAME_MAX } from './recipe/request.ts'
@@ -14,14 +14,9 @@ type Message = { stop_reason: string | null; content: { type: string; text?: str
 // 公式の部品（@anthropic-ai/sdk）の、ここで使う所
 type Client = { messages: { create: (body: any, options: any) => PromiseLike<Message> } }
 
-/** 断られた題材は null */
-export async function makeRecipe(
-  client: Client,
-  words: string,
-  guide: string,
-  timeoutMs = TIMEOUT_MS,
-): Promise<{ name: string; recipe: Recipe } | null> {
-  const message = await client.messages.create(
+/** AI の答えを受け取る。投げたら、答えは返っていない */
+export function ask(client: Client, words: string, guide: string, timeoutMs = TIMEOUT_MS): PromiseLike<Message> {
+  return client.messages.create(
     {
       model: MODEL,
       max_tokens: MAX_TOKENS,
@@ -32,6 +27,10 @@ export async function makeRecipe(
     // signal は、答えの本文を読み終えるまでを打ち切る
     { maxRetries: 0, signal: AbortSignal.timeout(timeoutMs) },
   )
+}
+
+/** 答えから品を取り出す。断られた題材は null。使えない答えは投げる */
+export function read(message: Message): { name: string; recipe: Recipe } | null {
   if (message.stop_reason === 'refusal') return null
   if (message.stop_reason !== 'end_turn') throw new Error(`stop_reason: ${message.stop_reason}`)
 

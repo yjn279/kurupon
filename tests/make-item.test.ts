@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { anthropicEnv, answerFor } from '../scripts/store.ts'
-import { makeRecipe, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
+import { ask, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
 import { ANSWER_SCHEMA } from '../supabase/functions/_shared/recipe/request.ts'
 import {
   admin,
@@ -95,7 +95,8 @@ test('G23 作れなかった結果は、表のとおりのエラーと回数に�
     const made = await makeItem(user, { machineId: set.id, words: said, itemId: set.items[0].id })
     assert.deepEqual(made.body, { error }, mark)
     assert.equal(made.status, error === 'words_refused' ? 400 : 502, mark)
-    if (error === 'words_refused') left--
+    // 答えが返った回は数える。混雑と切断は、答えが返っていない
+    if (mark !== '[混雑]' && mark !== '[切断]') left--
     const after = await machine(user, set.id)
     assert.equal(after.makesLeft, left, mark)
     assert.deepEqual(after.items, before, mark)
@@ -104,12 +105,22 @@ test('G23 作れなかった結果は、表のとおりのエラーと回数に�
   }
 })
 
+test('G22 答えを待つ間に作り直す品を消しても、回数は減る', async () => {
+  const { user, set } = await draft()
+  const said = words('[遅い]')
+  const making = makeItem(user, { machineId: set.id, words: said, itemId: set.items[0].id })
+  while ((await asked(said)).length === 0) await new Promise((resolve) => setTimeout(resolve, 100))
+  await call(user, 'remove_item', { item_id: set.items[0].id })
+  assert.deepEqual((await making).body, { error: 'invalid_set' })
+  assert.equal((await machine(user, set.id)).makesLeft, 19)
+})
+
 test('時間切れは、答えを待たずに打ち切る', async () => {
   assert.ok(TIMEOUT_MS < 50_000)
   const client = new Anthropic({ apiKey: anthropicEnv().ANTHROPIC_API_KEY, baseURL: storeUrl })
   const said = words('[無応答]')
   const started = Date.now()
-  await assert.rejects(makeRecipe(client, said, '', 500), Anthropic.APIUserAbortError)
+  await assert.rejects(ask(client, said, '', 500) as Promise<unknown>, Anthropic.APIUserAbortError)
   assert.ok(Date.now() - started < 5000)
   assert.equal((await asked(said)).length, 1)
 })

@@ -1,5 +1,5 @@
 -- 言葉からの作成。サーバーだけが呼べる。
--- 始める前に1回分を押さえ、できた回と断られた回は数え、失敗した回は数えない
+-- 始める前に1回分を押さえ、AI から答えが返った回は数え、返らなかった回は数えない
 
 create function public.begin_make(user_id uuid, machine_id uuid, words text, item_id uuid default null) returns uuid
 language plpgsql set search_path = ''
@@ -62,7 +62,7 @@ begin
 end
 $$;
 
--- 保存せずに回を終える。counted は、断られた回のように回数に数えるかどうか
+-- 保存せずに回を終える。counted は回数に数えるかどうかで、AI から答えが返った回は数える
 create function public.drop_make(make_id uuid, counted boolean) returns void
 language plpgsql set search_path = ''
 as $$

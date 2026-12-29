@@ -1,7 +1,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0'
 import { cors } from '../_shared/cors.ts'
 import { requireEnv } from '../_shared/env.ts'
-import { makeRecipe } from '../_shared/make.ts'
+import { ask, read } from '../_shared/make.ts'
 import { db } from '../_shared/server.ts'
 
 // 鍵と送り先は、公式の部品が設定から読む
@@ -47,12 +47,21 @@ async function make(request: Request) {
     if (error) throw error
   }
 
-  let made
+  // 答えが返った回は、費用がかかるので、保存できなくても数える
+  let message
   try {
-    made = await makeRecipe(anthropic, words, guide)
+    message = await ask(anthropic, words, guide)
   } catch (error) {
     console.error(error)
     await drop(false)
+    return refuse('make_failed')
+  }
+  let made
+  try {
+    made = read(message)
+  } catch (error) {
+    console.error(error)
+    await drop(true)
     return refuse('make_failed')
   }
   if (!made) {
@@ -62,7 +71,7 @@ async function make(request: Request) {
 
   const finished = await db.rpc('finish_make', { make_id: begun.data, words, item_id: itemId, ...made })
   if (finished.error) {
-    await drop(false)
+    await drop(true)
     return failure(finished.error)
   }
   return reply(200, finished.data)

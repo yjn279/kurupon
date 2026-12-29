@@ -44,10 +44,11 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 | 印 | 画面に届くエラー | 作れる回数 |
 |---|---|---|
 | `[断る]`、`[refusal]` | `words_refused` | 減る |
-| `[max_tokens]`、`[context]`、`[schema]`、`[pause]` | `make_failed` | 減らない |
-| `[形式]`、`[長い名前]` | `make_failed` | 減らない |
+| `[max_tokens]`、`[context]`、`[schema]`、`[pause]` | `make_failed` | 減る |
+| `[形式]`、`[長い名前]` | `make_failed` | 減る |
 | `[混雑]`、`[切断]` | `make_failed` | 減らない |
 | `[無応答]` | `make_failed`（約45秒後） | 減らない |
+| `[遅い]` | なし（1.5秒後に答える） | 減る |
 
 ## 本番の設定
 
@@ -97,7 +98,7 @@ npx supabase functions deploy
 
 - 消耗型の商品を2つ登録する：`app.kurupon.coin1`（100円）、`app.kurupon.coin10`（1,000円）。
 - App Store Server Notifications（バージョン2）の送り先に、本番と Sandbox の両方で `https://<プロジェクトの ID>.supabase.co/functions/v1/apple-notifications` を登録する。
-- Claude Console で、月の費用の上限を決める。失敗した作成は回数に数えないので、費用はこの上限で止める。
+- Claude Console で、月の費用の上限を決める。AI が答えなかった作成は回数に数えないので、費用はこの上限で止める。
 
 ## 運営の手順
 
