@@ -10,6 +10,7 @@ import {
   race,
   registeredUser,
   rejects,
+  sql,
   type PlacedSet,
   type User,
 } from './helpers.ts'
@@ -17,8 +18,8 @@ import {
 const times = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value)
 
 const trades = (user: User) => call<any[]>(user, 'list_trades')
-const offer = (user: User, give: string, want: string) =>
-  call(user, 'offer_trade', { give_item_id: give, want_item_id: want })
+const offer = (user: User, give: string, want: string, id: string = randomUUID()) =>
+  call(user, 'offer_trade', { id, give_item_id: give, want_item_id: want })
 const itemOf = async (user: User, set: PlacedSet, itemId: string) =>
   (await call<any[]>(user, 'list_machines')).find((m) => m.id === set.id)?.items.find((i: any) => i.id === itemId)
 /** user の募集で、want が欲しい物の番号 */
@@ -78,6 +79,10 @@ test('出す、応じる、入れ替わる。一覧は募集中だけで、応�
     [1, 0, 0, 0],
   ])
   assert.equal((await itemOf(a, set, x)).offered, 0)
+  // 成立は、見たことにするまで出した人に残り、応じた人の一覧からは消える
+  assert.equal((await trades(a)).find((t) => t.id === mine.id).done, true)
+  assert.ok((await trades(b)).every((t) => t.id !== mine.id))
+  await call(a, 'see_trade', { id: mine.id })
   assert.ok((await trades(a)).every((t) => t.id !== mine.id))
   await rejects(a, 'cancel_trade', { id: mine.id }, 'trade_unavailable')
   await rejects(await registeredUser(), 'accept_trade', { id: mine.id }, 'trade_unavailable')
@@ -89,7 +94,7 @@ test('自分の募集は、ほかの募集が100件を超えても全部返る',
   await offer(a, x, y)
   const mine = await tradeWanting(a, y)
   const ids = await Promise.all(Array.from({ length: 101 }, () => giveItem(b, x)))
-  assert.ifError((await admin.from('trades').insert(ids.map((capsule_id) => ({ capsule_id, want_item_id: y })))).error)
+  assert.ifError((await admin.from('trades').insert(ids.map((capsule_id) => ({ id: randomUUID(), capsule_id, want_item_id: y, offered_by: b.id })))).error)
   const listed = await trades(a)
   assert.deepEqual(listed.filter((t) => t.mine).map((t) => t.id), [mine])
   assert.equal(listed.filter((t) => !t.mine).length, 100)
@@ -101,7 +106,7 @@ test('ブロックした人が作った品を含む募集は出せない', async
   const { set, users: [a], x, y } = await traders()
   await giveItem(a, x)
   await call(a, 'block_creator', { machine_id: set.id })
-  await rejects(a, 'offer_trade', { give_item_id: x, want_item_id: y }, 'trade_unavailable')
+  await rejects(a, 'offer_trade', { id: randomUUID(), give_item_id: x, want_item_id: y }, 'trade_unavailable')
 })
 
 test('G8 シークレットは、手放すと名前が見えなくなる', async () => {
@@ -176,8 +181,10 @@ test('G18 同じ1個は二重に出せず、出している1個ではほかの�
   } = await traders()
   const z = set.items[2].id
   await giveItem(a, x)
-  const args = [x, x, y, z].slice(1).map((want) => ['offer_trade', { give_item_id: x, want_item_id: want }])
-  const result = await race(a, times(3, args).flat() as [string, Record<string, unknown>][])
+  const calls = times(3, [y, y, z]).flat().map(
+    (want): [string, Record<string, unknown>] => ['offer_trade', { id: randomUUID(), give_item_id: x, want_item_id: want }],
+  )
+  const result = await race(a, calls)
   assert.equal(result.succeeded, 1)
 
   await giveItem(b, y)
@@ -186,7 +193,7 @@ test('G18 同じ1個は二重に出せず、出している1個ではほかの�
   assert.equal(id.canAccept, false)
   await rejects(a, 'accept_trade', { id: id.id }, 'not_owned')
 
-  await call(a, 'cancel_trade', { id: (await trades(a)).find((t) => t.mine).id })
+  await call(a, 'cancel_trade', { id: (await trades(a)).find((t) => t.mine && !t.done).id })
   await call(a, 'accept_trade', { id: id.id })
 })
 
@@ -197,7 +204,7 @@ test('未開封の品、持っていない品、同じ品、並んでいない�
     y,
   } = await traders()
   const closed = await placeSet({ creator: await registeredUser(), status: 'closed' })
-  const args = (give: string, want: string) => ({ give_item_id: give, want_item_id: want })
+  const args = (give: string, want: string) => ({ id: randomUUID(), give_item_id: give, want_item_id: want })
 
   await rejects(a, 'offer_trade', args(x, y), 'not_owned')
   await giveItem(a, x, { opened: false })
@@ -208,7 +215,6 @@ test('未開封の品、持っていない品、同じ品、並んでいない�
   await rejects(a, 'offer_trade', args(x, randomUUID()), 'trade_unavailable')
   await giveItem(a, closed.items[0].id)
   await rejects(a, 'offer_trade', args(closed.items[0].id, y), 'trade_unavailable')
-  await rejects(b, 'cancel_trade', { id: randomUUID() }, 'trade_unavailable')
 })
 
 test('下げた機械の品を含む募集は、出した本人にだけ返り、応じられない', async () => {
@@ -293,7 +299,131 @@ test('匿名の利用者は、一覧は見られるが交換できない', async
   const user = await anonymousUser()
   await trades(user)
   const id = randomUUID()
-  await rejects(user, 'offer_trade', { give_item_id: id, want_item_id: id }, 'sign_in_required')
+  await rejects(user, 'offer_trade', { id, give_item_id: id, want_item_id: id }, 'sign_in_required')
+  await rejects(user, 'see_trade', { id }, 'sign_in_required')
   await rejects(user, 'accept_trade', { id }, 'sign_in_required')
   await rejects(user, 'cancel_trade', { id }, 'sign_in_required')
+})
+
+/** 一覧にある id の募集の [mine, done, 出した品, もらう品] */
+const listed = async (user: User, id: string) =>
+  (await trades(user)).filter((t) => t.id === id).map((t) => [t.mine, t.done, t.give.id, t.want.id])
+const rows = (id: string) => sql<{ done: boolean }>(`select completed_at is not null as done from public.trades where id = '${id}'`)
+/** 同時に10回送り直して、全部成功する */
+const resend = async (user: User, fn: string, args: Record<string, unknown>) =>
+  assert.deepEqual(await race(user, times(10, [fn, args] as [string, Record<string, unknown>])), { succeeded: 10, errors: [] })
+
+test('G17 同じ番号で出し直しても、募集は1件', async () => {
+  const { set, users: [a, b], x, y } = await traders()
+  await giveItem(a, x)
+  await giveItem(a, x)
+  await giveItem(b, y)
+  const id = randomUUID()
+  const args = { id, give_item_id: x, want_item_id: y }
+  await resend(a, 'offer_trade', args)
+  await offer(a, x, y, id)
+  assert.equal(rows(id).length, 1)
+  assert.equal((await itemOf(a, set, x)).offered, 1)
+  await rejects(b, 'offer_trade', { id, give_item_id: y, want_item_id: x }, 'trade_unavailable')
+
+  // 成立した後に届いても、次の1個を出さない
+  await call(b, 'accept_trade', { id })
+  await resend(a, 'offer_trade', args)
+  assert.deepEqual(rows(id), [{ done: true }])
+  assert.equal((await itemOf(a, set, x)).offered, 0)
+
+  // 取り消した募集の番号は残らないので、送り直すと改めて出る
+  const next = randomUUID()
+  await offer(a, x, y, next)
+  await call(a, 'cancel_trade', { id: next })
+  await offer(a, x, y, next)
+  assert.deepEqual(rows(next), [{ done: false }])
+})
+
+test('G17 応じる、取り消すを送り直すと、最初と同じ結果になる', async () => {
+  const { set, users: [a, b, c], x, y } = await traders(3)
+  await giveItem(a, x)
+  await giveItem(a, x)
+  for (const user of [b, b, c]) await giveItem(user, y)
+  const [id, open] = [randomUUID(), randomUUID()]
+  await offer(a, x, y, id)
+  await resend(b, 'accept_trade', { id })
+  await call(b, 'accept_trade', { id })
+  assert.deepEqual(await holdings([a, b], set), [
+    [1, 1, 0, 0],
+    [1, 1, 0, 0],
+  ])
+  await rejects(c, 'accept_trade', { id }, 'trade_unavailable')
+  await rejects(a, 'accept_trade', { id }, 'trade_unavailable')
+  for (const user of [a, b]) await rejects(user, 'cancel_trade', { id }, 'trade_unavailable')
+
+  await offer(a, x, y, open)
+  await rejects(b, 'cancel_trade', { id: open }, 'trade_unavailable')
+  await resend(a, 'cancel_trade', { id: open })
+  await call(a, 'cancel_trade', { id: open })
+  await call(a, 'cancel_trade', { id: randomUUID() })
+  await rejects(c, 'accept_trade', { id: open }, 'trade_unavailable')
+  assert.deepEqual(rows(open), [])
+})
+
+test('G17 別の募集が同じ品で成立しても、募集ごとの結果は混ざらない', async () => {
+  const { set, users: [a, b], x, y } = await traders()
+  await giveItem(a, x)
+  await giveItem(a, x)
+  await giveItem(b, y)
+  const [first, second] = [randomUUID(), randomUUID()]
+  await offer(a, x, y, first)
+  await offer(a, x, y, second)
+  await call(b, 'accept_trade', { id: first })
+  assert.equal((await itemOf(a, set, x)).offered, 1)
+  await offer(a, x, y, second)
+  assert.deepEqual(await listed(a, first), [[true, true, x, y]])
+  assert.deepEqual(await listed(a, second), [[true, false, x, y]])
+  await call(a, 'cancel_trade', { id: second })
+})
+
+test('成立は、出した人の一覧に、見たことにするまで出る', async () => {
+  const { users: [a, b, c], x, y } = await traders(3)
+  const z = (await placeSet({ creator: await registeredUser() })).items[0].id
+  await giveItem(a, x)
+  await giveItem(b, y)
+  const id = randomUUID()
+  await offer(a, x, y, id)
+  await rejects(a, 'see_trade', { id }, 'trade_unavailable')
+  await call(b, 'accept_trade', { id })
+
+  assert.deepEqual(await listed(a, id), [[true, true, x, y]])
+  assert.deepEqual(await listed(b, id), [])
+  assert.deepEqual(await listed(c, id), [])
+  // もらった品をまた出しても、お知らせは変わらない
+  await offer(a, y, z)
+  assert.deepEqual(await listed(a, id), [[true, true, x, y]])
+
+  await rejects(b, 'see_trade', { id }, 'trade_unavailable')
+  await call(a, 'see_trade', { id })
+  await call(a, 'see_trade', { id })
+  assert.deepEqual(await listed(a, id), [])
+  await call(b, 'accept_trade', { id })
+})
+
+test('片方が退会しても、もう片方のお知らせと記録は残る', async () => {
+  const { users: [a, b, c, d], x, y } = await traders(4)
+  await giveItem(a, x)
+  await giveItem(b, y)
+  await giveItem(c, x)
+  await giveItem(d, y)
+  const [accepterLeaves, offererLeaves] = [randomUUID(), randomUUID()]
+  await offer(a, x, y, accepterLeaves)
+  await call(b, 'accept_trade', { id: accepterLeaves })
+  await offer(c, x, y, offererLeaves)
+  await call(d, 'accept_trade', { id: offererLeaves })
+
+  for (const user of [b, c]) {
+    assert.ifError((await admin.rpc('delete_account_data', { user_id: user.id })).error)
+  }
+  assert.deepEqual(await listed(a, accepterLeaves), [[true, true, x, y]])
+  await call(a, 'see_trade', { id: accepterLeaves })
+  await call(d, 'accept_trade', { id: offererLeaves })
+  assert.deepEqual(await listed(d, offererLeaves), [])
+  assert.deepEqual([...rows(accepterLeaves), ...rows(offererLeaves)], [{ done: true }, { done: true }])
 })

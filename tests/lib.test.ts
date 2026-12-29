@@ -97,18 +97,28 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   const [give, want] = other.items
   const { error } = await admin.from('capsules').insert({ item_id: give.id, owner_id: me, opened_at: new Date().toISOString() })
   assert.ifError(error)
-  await lib.offerTrade(give.id, want.id)
+  const id = platform.newId()
+  await lib.offerTrade(id, give.id, want.id)
+  await lib.offerTrade(id, give.id, want.id)
   const [offered] = (await lib.listTrades()).filter((t) => t.mine)
   assert.equal(offered.give.id, give.id)
   await lib.cancelTrade(offered.id)
-  await fails(lib.cancelTrade(offered.id), 'trade_unavailable')
+  await lib.cancelTrade(offered.id)
 
   await giveItem(partner, want.id)
-  await call(partner, 'offer_trade', { give_item_id: want.id, want_item_id: give.id })
+  await call(partner, 'offer_trade', { id: randomUUID(), give_item_id: want.id, want_item_id: give.id })
   const theirs = (await lib.listTrades()).find((t) => !t.mine && t.give.id === want.id)!
   assert.equal(theirs.canAccept, true)
   await lib.acceptTrade(theirs.id)
-  await fails(lib.acceptTrade(theirs.id), 'trade_unavailable')
+  await lib.acceptTrade(theirs.id)
+
+  // 自分の募集が成立すると、見たことにするまで一覧に出る
+  const sent = platform.newId()
+  await lib.offerTrade(sent, want.id, give.id)
+  await call(partner, 'accept_trade', { id: sent })
+  assert.equal((await lib.listTrades()).find((t) => t.id === sent)!.done, true)
+  await lib.seeTrade(sent)
+  assert.ok((await lib.listTrades()).every((t) => t.id !== sent))
 
   await fails(lib.requestPayout('a@example.com'), 'payout_too_small')
   await lib.reportMachine(other.id)

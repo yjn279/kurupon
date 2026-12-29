@@ -19,6 +19,7 @@ const callable = [
   'request_payout',
   'roll',
   'save_set',
+  'see_trade',
   'start_purchase',
   'start_set',
   'submit_set',

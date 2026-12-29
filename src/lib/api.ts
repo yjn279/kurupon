@@ -23,6 +23,8 @@ export type AppleAccount = {
 }
 
 export type Platform = {
+  /** 送り直しても同じ物と分かる番号（UUID）を作る */
+  newId: () => string
   apple: () => Promise<AppleAccount>
   product: (productId: string) => Promise<{ price?: number | null; currency: string } | undefined>
   /** 支払いの画面を出し、済んだ取引を返す。purchase_cancelled、purchase_pending */
@@ -189,11 +191,12 @@ export function createApi(platform: Platform) {
     reportMachine: guard((id: string) => rpc('report_machine', { machine_id: id })),
     blockCreator: guard((id: string) => rpc('block_creator', { machine_id: id })),
     listTrades: guard(() => rpc<Trade[]>('list_trades')),
-    offerTrade: guard((giveItemId: string, wantItemId: string) =>
-      rpc('offer_trade', { give_item_id: giveItemId, want_item_id: wantItemId }),
+    offerTrade: guard((id: string, giveItemId: string, wantItemId: string) =>
+      rpc('offer_trade', { id, give_item_id: giveItemId, want_item_id: wantItemId }),
     ),
     acceptTrade: guard((id: string) => rpc('accept_trade', { id })),
     cancelTrade: guard((id: string) => rpc('cancel_trade', { id })),
+    seeTrade: guard((id: string) => rpc('see_trade', { id })),
     requestPayout: guard((email: string) => rpc('request_payout', { email })),
   }
 }

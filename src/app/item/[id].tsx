@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import { Text, View } from 'react-native'
-import { ApiError, listMachines, offerTrade, type Item, type Machine } from '@/lib'
+import { ApiError, listMachines, newId, offerTrade, type Item, type Machine } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
 import ItemStage from '@/scenes/ItemStage'
 import { Button, Screen, words as text } from '@/ui/Controls'
@@ -76,7 +76,7 @@ export default function ItemScreen() {
     setStep('busy')
     if (step === 'unsure') return settle(give)
     try {
-      await offerTrade(give.id, want!.id)
+      await offerTrade(newId(), give.id, want!.id)
       offered()
     } catch (e) {
       const { code } = e as ApiError

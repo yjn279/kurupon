@@ -81,14 +81,20 @@ create table public.blocks (
   primary key (user_id, creator_id)
 );
 
--- 交換の募集。出す1個と欲しい品を持つ。募集した人は、出すカプセルの持ち主
+-- 交換の募集。出す1個と欲しい品を持つ。番号はアプリが決め、送り直しを同じ募集として扱う。
+-- カプセルは成立後に持ち主が変わるので、出した人と応じた人はここに残す
 create table public.trades (
-  id uuid primary key default gen_random_uuid(),
+  id uuid primary key,
   capsule_id uuid not null references public.capsules,
   want_item_id uuid not null references public.items on delete cascade,
   created_at timestamptz not null default now(),
-  completed_at timestamptz
+  completed_at timestamptz,
+  offered_by uuid references auth.users on delete set null,
+  accepted_by uuid references auth.users on delete set null,
+  -- 出した人が、成立を見た日時
+  seen_at timestamptz
 );
+create index on public.trades (offered_by);
 -- 同じ1個は、同時に1件にしか出せない
 create unique index on public.trades (capsule_id) where completed_at is null;
 create index on public.trades (want_item_id);

@@ -197,10 +197,10 @@ test('G20 退会すると、渡した品は残り、並んだ機械は下がり�
   await giveItem(leaver, x)
   await giveItem(leaver, x)
   await giveItem(friend, y)
-  await call(leaver, 'offer_trade', { give_item_id: x, want_item_id: y })
+  await call(leaver, 'offer_trade', { id: randomUUID(), give_item_id: x, want_item_id: y })
   const traded = (await call<any[]>(friend, 'list_trades')).find((t) => t.give.id === x).id
   await call(friend, 'accept_trade', { id: traded })
-  await call(leaver, 'offer_trade', { give_item_id: x, want_item_id: z })
+  await call(leaver, 'offer_trade', { id: randomUUID(), give_item_id: x, want_item_id: z })
   await giveCoins(leaver, 1)
   await earn(listed, 75)
   await call(leaver, 'request_payout', { email: 'leaver@example.com' })
@@ -251,7 +251,7 @@ test('退会と同時に交換に出し続けても、持ち主の無い募集�
     for (const item of set.items) for (let i = 0; i < 25; i++) await giveItem(user, item.id)
     let leaving = true
     const offering = set.items.map(async (item) => {
-      while (leaving) await user.client.rpc('offer_trade', { give_item_id: item.id, want_item_id: wanted.items[0].id })
+      while (leaving) await user.client.rpc('offer_trade', { id: randomUUID(), give_item_id: item.id, want_item_id: wanted.items[0].id })
     })
     const code = `${user.id}#${randomUUID()}`
     assert.equal((await deleteAccount(user, { authorizationCode: code })).status, 200)

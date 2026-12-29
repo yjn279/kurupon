@@ -30,6 +30,8 @@ const words = {
   done: { title: '入れ替わりました', note: '', action: 'さわってみる', back: 'もどる' },
 }
 
+const listOpen = async () => (await listTrades()).filter(({ done }) => !done)
+
 /** 交換の一覧。左があなたの出す品、右がもらう品 */
 export default function Trades() {
   const { top } = useSafeAreaInsets()
@@ -44,7 +46,7 @@ export default function Trades() {
   const scene = useScene(setError)
   const load = useCallback(async () => {
     setError(undefined)
-    await listTrades().then(setTrades).catch(setError)
+    await listOpen().then(setTrades).catch(setError)
   }, [])
   useFocusEffect(
     useCallback(() => {
@@ -55,7 +57,7 @@ export default function Trades() {
   /** 返事が届かなかったとき、手元の数で、入れ替わったかを確かめる */
   async function settle({ id, give }: Trade) {
     try {
-      const [open, machines] = await Promise.all([listTrades(), listMachines()])
+      const [open, machines] = await Promise.all([listOpen(), listMachines()])
       const now = machines.flatMap(({ items }) => items).find((item) => item.id === give.id)
       setTrades(open)
       if (now && now.owned > give.owned) return setStep('done')
@@ -91,7 +93,7 @@ export default function Trades() {
     let failure: ApiError | undefined
     await cancelTrade(id).catch((e) => (failure = e))
     try {
-      const open = await listTrades()
+      const open = await listOpen()
       setTrades(open)
       // 返事だけが届かず、一覧から消えていれば、取り消せている
       if (failure?.code === 'trade_unavailable' || open.some((trade) => trade.id === id)) setNotice(failure)

@@ -38,6 +38,7 @@ const toTransaction = (jws: string): Transaction => ({
 })
 
 export const platform: Platform = {
+  newId: () => crypto.randomUUID(),
   apple,
   async product(productId) {
     return { price: Number(productId.replace('app.kurupon.coin', '')) * COIN_YEN, currency: 'JPY' }

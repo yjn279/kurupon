@@ -25,8 +25,10 @@ export const {
   offerTrade,
   acceptTrade,
   cancelTrade,
+  seeTrade,
   requestPayout,
 } = createApi(platform)
+export const { newId } = platform
 
 export { ApiError } from './errors.ts'
 export * from './model.ts'

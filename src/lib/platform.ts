@@ -1,5 +1,6 @@
 // iPhone の Apple でサインインと App Store
 import 'expo-sqlite/localStorage/install'
+import { uuid } from 'expo'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import {
   ErrorCode,
@@ -77,6 +78,7 @@ const connect = () =>
   }))
 
 export const platform: Platform = {
+  newId: () => uuid.v4(),
   apple,
   async product(productId) {
     await connect()

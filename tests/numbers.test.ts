@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { admin, placeSet, registeredUser, sql, type User } from './helpers.ts'
 
@@ -59,7 +60,14 @@ test('日ごとの数字が、手計算と一致する', async () => {
   }
   const trade = await admin
     .from('trades')
-    .insert({ capsule_id: capsules.data![0].id, want_item_id: set.items[1].id, completed_at: at(2) })
+    .insert({
+      id: randomUUID(),
+      capsule_id: capsules.data![0].id,
+      want_item_id: set.items[1].id,
+      offered_by: a.id,
+      accepted_by: b.id,
+      completed_at: at(2),
+    })
     .select('id')
     .single()
   assert.ifError(trade.error)

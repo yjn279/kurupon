@@ -38,7 +38,7 @@ begin
   perform public.lock_trades();
   delete from public.trades t
   using public.capsules c
-  where c.id = t.capsule_id and c.owner_id = new.user_id and t.completed_at is null
+  where c.id = t.capsule_id and t.offered_by = new.user_id and t.completed_at is null
     and public.involves_creator(c.item_id, t.want_item_id, new.creator_id);
   return new;
 end
@@ -46,7 +46,7 @@ $$;
 create trigger cancel_blocked_trades after insert on public.blocks
 for each row execute function public.cancel_blocked_trades();
 
--- 自分の募集は、取り消せるように全部返す。
+-- 自分の募集は、取り消せるように全部返す。成立した物も、見たことにするまで返す。
 -- ほかの人の募集は100件まで。下げた機械の品を含む物（応じられない）と、ブロックした人の品を含む物は返さない
 create function public.list_trades() returns jsonb
 language sql stable security definer set search_path = ''
@@ -57,21 +57,23 @@ as $$
       'mine', l.mine,
       'give', public.item_json(l.give_item_id, auth.uid()),
       'want', public.item_json(l.want_item_id, auth.uid()),
+      'done', l.done,
       'canAccept', not l.mine and public.spare_capsule(auth.uid(), l.want_item_id) is not null
     )
     order by l.created_at desc, l.id
   ), '[]')
   from (
-    select t.id, t.created_at, t.want_item_id, c.item_id as give_item_id, true as mine
+    select t.id, t.created_at, t.want_item_id, c.item_id as give_item_id, true as mine,
+      t.completed_at is not null as done
     from public.trades t
     join public.capsules c on c.id = t.capsule_id
-    where t.completed_at is null and c.owner_id = auth.uid()
+    where t.offered_by = auth.uid() and (t.completed_at is null or t.seen_at is null)
     union all
     (
-      select t.id, t.created_at, t.want_item_id, c.item_id, false
+      select t.id, t.created_at, t.want_item_id, c.item_id, false, false
       from public.trades t
       join public.capsules c on c.id = t.capsule_id
-      where t.completed_at is null and c.owner_id <> auth.uid()
+      where t.completed_at is null and t.offered_by <> auth.uid()
         and public.tradable(c.item_id) and public.tradable(t.want_item_id)
         and not exists (
           select from public.blocks b
@@ -83,16 +85,26 @@ as $$
   ) l
 $$;
 
-create function public.offer_trade(give_item_id uuid, want_item_id uuid) returns void
+-- 出す、応じる、取り消す、見たことにするは、返事が届かず送り直しても、1回分だけ起きて同じ結果を返す
+create function public.offer_trade(id uuid, give_item_id uuid, want_item_id uuid) returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare
   capsule uuid;
+  offerer uuid;
 begin
   if (auth.jwt() ->> 'is_anonymous')::boolean then
     raise exception 'sign_in_required';
   end if;
   perform public.lock_trades();
+
+  select t.offered_by into offerer from public.trades t where t.id = offer_trade.id;
+  if found then
+    if offerer is distinct from auth.uid() then
+      raise exception 'trade_unavailable';
+    end if;
+    return;
+  end if;
 
   capsule := public.spare_capsule(auth.uid(), give_item_id);
   if capsule is null then
@@ -107,7 +119,8 @@ begin
   then
     raise exception 'trade_unavailable';
   end if;
-  insert into public.trades (capsule_id, want_item_id) values (capsule, offer_trade.want_item_id);
+  insert into public.trades (id, capsule_id, want_item_id, offered_by)
+  values (offer_trade.id, capsule, offer_trade.want_item_id, auth.uid());
 end
 $$;
 
@@ -124,11 +137,14 @@ begin
   end if;
   perform public.lock_trades();
 
-  select t.capsule_id, t.want_item_id, c.item_id as give_item_id, c.owner_id into offered
+  if exists (select from public.trades t where t.id = accept_trade.id and t.accepted_by = uid) then
+    return;
+  end if;
+  select t.capsule_id, t.want_item_id, c.item_id as give_item_id, t.offered_by into offered
   from public.trades t
   join public.capsules c on c.id = t.capsule_id
   where t.id = accept_trade.id and t.completed_at is null;
-  if not found or offered.owner_id = uid
+  if not found or offered.offered_by = uid
     or not public.tradable(offered.give_item_id) or not public.tradable(offered.want_item_id)
   then
     raise exception 'trade_unavailable';
@@ -139,9 +155,9 @@ begin
   end if;
 
   update public.capsules c
-  set owner_id = case when c.id = capsule then offered.owner_id else uid end
+  set owner_id = case when c.id = capsule then offered.offered_by else uid end
   where c.id in (capsule, offered.capsule_id);
-  update public.trades t set completed_at = now() where t.id = accept_trade.id;
+  update public.trades t set completed_at = now(), accepted_by = uid where t.id = accept_trade.id;
 end
 $$;
 
@@ -155,8 +171,23 @@ begin
   perform public.lock_trades();
 
   delete from public.trades t
-  using public.capsules c
-  where t.id = cancel_trade.id and t.completed_at is null and c.id = t.capsule_id and c.owner_id = auth.uid();
+  where t.id = cancel_trade.id and t.offered_by = auth.uid() and t.completed_at is null;
+  -- 残っているのは、成立した物と、ほかの人の募集
+  if exists (select from public.trades t where t.id = cancel_trade.id) then
+    raise exception 'trade_unavailable';
+  end if;
+end
+$$;
+
+create function public.see_trade(id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if (auth.jwt() ->> 'is_anonymous')::boolean then
+    raise exception 'sign_in_required';
+  end if;
+  update public.trades t set seen_at = coalesce(t.seen_at, now())
+  where t.id = see_trade.id and t.offered_by = auth.uid() and t.completed_at is not null;
   if not found then
     raise exception 'trade_unavailable';
   end if;
@@ -236,9 +267,7 @@ language plpgsql security definer set search_path = ''
 as $$
 begin
   perform public.lock_trades();
-  delete from public.trades t
-  using public.capsules c
-  where c.id = t.capsule_id and c.owner_id = delete_account_data.user_id and t.completed_at is null;
+  delete from public.trades t where t.offered_by = delete_account_data.user_id and t.completed_at is null;
 
   -- 並んだ機械は、持っている人の棚に残るので下げる。並ばなかったセットは消す
   update public.sets s set status = 'closed'
@@ -292,9 +321,10 @@ from days d;
 
 grant execute on function
   public.list_trades(),
-  public.offer_trade(uuid, uuid),
+  public.offer_trade(uuid, uuid, uuid),
   public.accept_trade(uuid),
   public.cancel_trade(uuid),
+  public.see_trade(uuid),
   public.request_payout(text),
   public.adopt_anonymous(uuid)
 to authenticated;

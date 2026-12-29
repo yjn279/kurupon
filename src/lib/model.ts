@@ -44,7 +44,8 @@ export type Machine = {
 
 export type Capsule = { id: string; machineId: string; machineName: string; color: string; createdAt: string }
 
-export type Trade = { id: string; mine: boolean; give: Item; want: Item; canAccept: boolean }
+/** done は、自分が出して成立し、まだ見ていない物 */
+export type Trade = { id: string; mine: boolean; give: Item; want: Item; canAccept: boolean; done: boolean }
 
 export type Me = {
   anonymous: boolean

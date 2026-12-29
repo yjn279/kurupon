@@ -76,7 +76,11 @@ for (const [give, want] of [
       .insert({ item_id: items[give].id, owner_id: creator, opened_at: new Date().toISOString() })
       .select('id'),
   )
-  const { error } = await seller.rpc('offer_trade', { give_item_id: items[give].id, want_item_id: items[want].id })
+  const { error } = await seller.rpc('offer_trade', {
+    id: randomUUID(),
+    give_item_id: items[give].id,
+    want_item_id: items[want].id,
+  })
   if (error) throw error
 }
 console.log('確認用の機械1台、審査待ち1つ、交換2件を入れました')
