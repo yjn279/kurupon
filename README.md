@@ -1,4 +1,4 @@
-# くるぽか
+# くるポン
 
 コインを入れて、回して、開けて、集める。自分でも作って売れる、カプセルトイの iPhone アプリ。
 Expo（iPhone）と Supabase でできている。画面は `src/lib` の型つき関数だけでサーバーを呼ぶ。
@@ -72,7 +72,7 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 |---|---|
 | `ANTHROPIC_API_KEY` | Claude API の鍵。`ANTHROPIC_BASE_URL` は設定しない |
 | `APPLE_ROOT_CERTS` | Apple のルート証明書（Apple Root CA - G3）の DER を base64 にした値。複数はカンマ区切り |
-| `APPLE_BUNDLE_ID` | `app.kurupoka` |
+| `APPLE_BUNDLE_ID` | `app.kurupon` |
 | `APPLE_TEAM_ID` | Apple Developer の Team ID |
 | `APPLE_KEY_ID` | Sign in with Apple の鍵の ID |
 | `APPLE_PRIVATE_KEY` | その鍵の `.p8` の中身。1行にして、改行を `\n`、全体を `"` で囲む |
@@ -89,13 +89,13 @@ npx supabase functions deploy
 認証の設定（管理画面）：
 
 - 匿名のサインインと、手動の口座の結びつけ（manual linking）を有効にする。
-- Apple を有効にし、Client ID に `app.kurupoka` を入れる。
+- Apple を有効にし、Client ID に `app.kurupon` を入れる。
 - メールでの新規登録を無効にする。本登録は Apple だけ。
 - 匿名のサインインの上限（同じ回線から1時間30人）を引き上げる。携帯の回線は多くの人で共有される。
 
 ### App Store Connect と Claude Console
 
-- 消耗型の商品を2つ登録する：`app.kurupoka.coin1`（100円）、`app.kurupoka.coin10`（1,000円）。
+- 消耗型の商品を2つ登録する：`app.kurupon.coin1`（100円）、`app.kurupon.coin10`（1,000円）。
 - App Store Server Notifications（バージョン2）の送り先に、本番と Sandbox の両方で `https://<プロジェクトの ID>.supabase.co/functions/v1/apple-notifications` を登録する。
 - Claude Console で、月の費用の上限を決める。失敗した作成は回数に数えないので、費用はこの上限で止める。
 

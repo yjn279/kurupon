@@ -37,7 +37,7 @@ const toTransaction = (jws: string): Transaction => ({
 export const platform: Platform = {
   apple,
   async product(productId) {
-    return { price: Number(productId.replace('app.kurupoka.coin', '')) * COIN_YEN, currency: 'JPY' }
+    return { price: Number(productId.replace('app.kurupon.coin', '')) * COIN_YEN, currency: 'JPY' }
   },
   async purchase(productId, appAccountToken) {
     const outcome = localStorage.getItem('web-store')

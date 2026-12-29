@@ -19,8 +19,8 @@ const LEAF_MARK = '1.2.840.113635.100.6.11.1'
 const INTERMEDIATE_MARK = '1.2.840.113635.100.6.2.1'
 
 const COINS = new Map([
-  ['app.kurupoka.coin1', 1],
-  ['app.kurupoka.coin10', 10],
+  ['app.kurupon.coin1', 1],
+  ['app.kurupon.coin10', 10],
 ])
 
 export class PurchaseInvalid extends Error {}

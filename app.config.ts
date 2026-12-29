@@ -15,14 +15,14 @@ if (process.env.APP_ENV === 'production') {
 }
 
 const config: ExpoConfig = {
-  name: 'くるぽか',
-  slug: 'kurupoka',
+  name: 'くるポン',
+  slug: 'kurupon',
   version: '1.0.0',
-  scheme: 'kurupoka',
+  scheme: 'kurupon',
   platforms: ['ios', 'web'],
   orientation: 'portrait',
   ios: {
-    bundleIdentifier: 'app.kurupoka',
+    bundleIdentifier: 'app.kurupon',
     supportsTablet: false,
     usesAppleSignIn: true,
     config: { usesNonExemptEncryption: false },

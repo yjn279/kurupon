@@ -1,6 +1,6 @@
 {
   "$schema": "https://supabase.com/schemas/config/v1.json",
-  "project_id": "kurupoka",
+  "project_id": "kurupon",
   "db": {
     "seed": { "enabled": false }
   },

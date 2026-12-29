@@ -95,7 +95,7 @@ export function createApi(platform: Platform) {
     }
     // 引き継ぎが済むまで匿名のログインを残し、失敗してもやり直せるようにする
     const other = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false, storageKey: 'kurupoka-adopt' },
+      auth: { persistSession: false, autoRefreshToken: false, storageKey: 'kurupon-adopt' },
     })
     await apple.signIn(other)
     const claims = anonymous.access_token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')
@@ -128,7 +128,7 @@ export function createApi(platform: Platform) {
   }
 
   async function buyCoins(coins: 1 | 10) {
-    const productId = `app.kurupoka.coin${coins}`
+    const productId = `app.kurupon.coin${coins}`
     const product = await platform.product(productId)
     // 画面に出す値段と違う額は払わせない
     if (product?.currency !== 'JPY' || product.price !== coins * COIN_YEN) throw new ApiError('store_unavailable')

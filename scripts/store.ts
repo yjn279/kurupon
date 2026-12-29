@@ -12,7 +12,7 @@ import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
 const pkiFile = resolve(dirname(fileURLToPath(import.meta.url)), '../supabase/.temp/apple-test.json')
 
 export const KeyUsageFlags = x509.KeyUsageFlags
-export const BUNDLE_ID = 'app.kurupoka'
+export const BUNDLE_ID = 'app.kurupon'
 const TEAM_ID = 'TESTTEAM01'
 const KEY_ID = 'TESTKEY001'
 const PORT = 8787
@@ -48,7 +48,7 @@ export async function issue(name: string, options: CertificateOptions = {}): Pro
     'sign',
     'verify',
   ])
-  const subject = `CN=Kurupoka Test ${name}`
+  const subject = `CN=Kurupon Test ${name}`
   const signingKey = issuer
     ? await crypto.subtle.importKey(
         'pkcs8',
