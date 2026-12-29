@@ -7,7 +7,8 @@
     "typecheck": "tsc",
     "test": "node --test --test-concurrency=12 \"tests/*.test.ts\"",
     "server": "node scripts/server.ts",
-    "store": "node scripts/store.ts"
+    "store": "node scripts/store.ts",
+    "demo": "node scripts/demo.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",

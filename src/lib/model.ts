@@ -1,0 +1,65 @@
+// 画面が受け取るデータの形と、値の決まり
+import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+
+export type { Recipe }
+
+export const COIN_YEN = 100
+export const MONTHLY_LIMIT_YEN = 10000
+export const CREATOR_YEN = 40
+export const PAYOUT_MIN_YEN = 3000
+export const WORDS_MAX = 60
+
+export type Item = {
+  id: string
+  machineId: string
+  machineName: string
+  /** 見せてはいけないシークレットは null */
+  name: string | null
+  recipe: Recipe
+  /** 自分の機械の品のときだけ */
+  words: string | null
+  secret: boolean
+  /** 0〜1 */
+  rate: number
+  /** 開けて持っている数 */
+  owned: number
+  /** そのうち交換に出している数 */
+  offered: number
+}
+
+export type Machine = {
+  id: string
+  name: string
+  color: string
+  official: boolean
+  mine: boolean
+  status: 'draft' | 'pending' | 'live' | 'returned' | 'closed'
+  /** 自分の機械のときだけ */
+  note: string | null
+  /** 自分の機械のときだけ。言葉から作れる残りの回数 */
+  makesLeft: number | null
+  /** 定番、シークレットの順 */
+  items: Item[]
+}
+
+export type Capsule = { id: string; machineId: string; machineName: string; color: string; createdAt: string }
+
+export type Trade = { id: string; mine: boolean; give: Item; want: Item; canAccept: boolean }
+
+export type Me = {
+  anonymous: boolean
+  /** マイナスもある */
+  coins: number
+  /** きょうの無料が残っているか */
+  freeRoll: boolean
+  /** 今月あと何円分のコインを買えるか */
+  coinYenLeft: number
+  /** 次に新しく作るセットに要る枚数 */
+  nextSetCoins: 0 | 1
+  /** 収益の合計 */
+  earnedYen: number
+  /** まだ申請していない額 */
+  payableYen: number
+}
+
+export type SetDraft = { name: string; color: string; items: { id: string; name: string; secret: boolean }[] }

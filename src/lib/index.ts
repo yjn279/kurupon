@@ -1,0 +1,33 @@
+// 画面はここからだけ読み込む
+import { createApi } from './api.ts'
+// 拡張子を付けないことで、Web では platform.web.ts になる
+import { platform } from './platform'
+
+export const {
+  startSession,
+  signInWithApple,
+  deleteAccount,
+  getMe,
+  listMachines,
+  roll,
+  listCapsules,
+  openCapsule,
+  buyCoins,
+  watchPurchases,
+  startSet,
+  makeItem,
+  saveSet,
+  removeItem,
+  submitSet,
+  reportMachine,
+  blockCreator,
+  listTrades,
+  offerTrade,
+  acceptTrade,
+  cancelTrade,
+  requestPayout,
+} = createApi(platform)
+
+export { ApiError } from './errors.ts'
+export * from './model.ts'
+export { operator } from './operator.ts'

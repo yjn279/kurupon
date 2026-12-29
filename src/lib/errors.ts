@@ -1,0 +1,37 @@
+const CODES = [
+  'sign_in_cancelled',
+  'sign_in_required',
+  'free_roll_used',
+  'not_enough_coins',
+  'machine_unavailable',
+  'not_owned',
+  'monthly_limit',
+  'purchase_cancelled',
+  'purchase_pending',
+  'purchase_invalid',
+  'store_unavailable',
+  'invalid_set',
+  'words_refused',
+  'make_failed',
+  'make_limit',
+  'trade_unavailable',
+  'payout_too_small',
+  'network',
+  'unexpected',
+] as const
+
+type Code = (typeof CODES)[number]
+
+export class ApiError extends Error {
+  readonly code: Code
+
+  constructor(code: Code, options?: ErrorOptions) {
+    super(code, options)
+    this.name = 'ApiError'
+    this.code = code
+  }
+}
+
+/** サーバーが返すエラーの名前を ApiError にする。知らない名前は unexpected */
+export const serverError = (name: unknown, cause: unknown) =>
+  new ApiError(CODES.find((code) => code === name) ?? 'unexpected', { cause })

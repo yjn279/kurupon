@@ -1,15 +1,25 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { SAMPLE_RECIPE } from '../scripts/store.ts'
 import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
 import type { Group, Part, Recipe } from '../supabase/functions/_shared/recipe/format.ts'
 import { ANSWER_SCHEMA, instructions } from '../supabase/functions/_shared/recipe/request.ts'
 
 const guide = readFileSync('supabase/functions/_shared/recipe/recipe.md', 'utf8')
 
+const BASE: Recipe = {
+  v: 2,
+  touch: 'hop',
+  paint: [
+    { id: 'body', ink: 'lime' },
+    { id: 'eye', ink: 'ink' },
+  ],
+  groups: [],
+  parts: [],
+}
+
 const ball = (extra: Partial<Part> = {}): Part => ({ k: 'ball', c: 'body', d: [10, 10, 10], ...extra })
-const recipe = (extra: Partial<Recipe> = {}): Recipe => ({ ...SAMPLE_RECIPE, parts: [ball()], ...extra })
+const recipe = (extra: Partial<Recipe> = {}): Recipe => ({ ...BASE, parts: [ball()], ...extra })
 const balls = (count: number, extra: Partial<Part> = {}) => Array.from({ length: count }, () => ball(extra))
 const groups = (count: number): Group[] => Array.from({ length: count }, (_, i) => ({ id: `g${i}` }))
 const grouped = (count: number) =>

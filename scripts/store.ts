@@ -1,7 +1,7 @@
 // @peculiar/x509 より先に読み込む
 import 'reflect-metadata'
 import * as x509 from '@peculiar/x509'
-import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage } from 'node:http'
 import { dirname, resolve } from 'node:path'
@@ -189,19 +189,57 @@ class Refused extends Error {
 
 const revoked: string[] = []
 
-/** 代役の Claude API が作る、決まった設計図 */
-export const SAMPLE_RECIPE: Recipe = {
-  v: 2,
-  touch: 'hop',
-  paint: [
-    { id: 'body', ink: 'lime' },
-    { id: 'eye', ink: 'ink' },
-  ],
-  groups: [],
-  parts: [
-    { k: 'ball', c: 'body', d: [70, 46, 56], p: [0, 23, 0] },
-    { k: 'ball', c: 'eye', d: [9, 4, 3], p: [13, 32, 26], rep: [0] },
-  ],
+// 代役の Claude API が作る品。言葉に合う題材が無ければ、言葉ごとに題材と色を選ぶ
+export const DESIGNS: { word: string; name: string; recipe: Recipe }[] = [
+  {
+    word: 'たこ',
+    name: 'たこ舟',
+    recipe: JSON.parse(
+      '{"v":2,"touch":"rock","paint":[{"id":"wood","ink":"clay"},{"id":"dough","ink":"orange"},{"id":"k","ink":"ink"},{"id":"g","ink":"lime"}],"groups":[{"id":"fall","p":[42,15,12],"r":[8,0,-32]}],"parts":[{"k":"box","d":[90,6,52,3,1.5],"c":"wood","p":[-3,3,0]},{"k":"box","d":[90,11,5,4,1.5],"c":"wood","p":[-3,9,24]},{"k":"box","d":[90,15,5,4,1.5],"c":"wood","p":[-3,11,-24]},{"k":"box","d":[5,13,48,2,1.5],"c":"wood","p":[-46,10,0]},{"k":"cut","d":[5,1,-2,0,2,0,3,10,-1,12],"c":"wood","p":[40,5,-18]},{"k":"ball","d":[25,23,25],"c":"dough","p":[-31,17,10],"role":"fit"},{"k":"ball","d":[25,23,25],"c":"dough","p":[-5,17,10],"role":"fit"},{"k":"ball","d":[25,23,25],"c":"dough","p":[21,17,10],"role":"fit"},{"k":"ball","d":[25,23,25],"c":"dough","p":[-31,17,-12],"role":"fit"},{"k":"ball","d":[25,23,25],"c":"dough","p":[-5,17,-12],"role":"fit"},{"k":"ball","d":[25,23,25],"c":"dough","p":[21,17,-12],"role":"fit"},{"k":"tube","d":[2.6,-40,26,10,-34,29,13,-30,27,8,-24,29,12,-21,26,9],"c":"k","role":"relief"},{"k":"tube","d":[2.6,-14,26,10,-8,29,13,-4,27,8,2,29,12,5,26,9],"c":"k","role":"relief"},{"k":"tube","d":[2.6,12,26,10,18,29,13,22,27,8,28,29,12,31,26,9],"c":"k","role":"relief"},{"k":"tube","d":[2.6,-40,26,-12,-33,29,-9,-28,27,-14,-21,27,-11],"c":"k","role":"relief"},{"k":"tube","d":[2.6,-14,26,-12,-7,29,-9,-2,27,-14,5,27,-11],"c":"k","role":"relief"},{"k":"tube","d":[2.6,12,26,-12,19,29,-9,24,27,-14,31,27,-11],"c":"k","role":"relief"},{"k":"box","d":[3,1.5,3,0.5,0.3],"c":"g","p":[-33,30,8],"r":[0,20,0],"role":"relief"},{"k":"box","d":[3,1.5,3,0.5,0.3],"c":"g","p":[-2,30,12],"r":[0,50,0],"role":"relief"},{"k":"box","d":[3,1.5,3,0.5,0.3],"c":"g","p":[20,30,6],"r":[0,35,0],"role":"relief"},{"k":"box","d":[3,1.5,3,0.5,0.3],"c":"g","p":[-8,30,-13],"role":"relief"},{"k":"box","d":[3,1.5,3,0.5,0.3],"c":"g","p":[24,30,-9],"r":[0,60,0],"role":"relief"},{"k":"ball","d":[24,22,24],"c":"dough","g":"fall"},{"k":"tube","d":[2.5,-7,8,9,-1,12,7,3,9,10,8,9,6],"c":"k","role":"relief","g":"fall"},{"k":"box","d":[3,1.5,3,0.5,0.3],"c":"g","p":[0,12,3],"r":[0,30,0],"role":"relief","g":"fall"},{"k":"tube","d":[1.6,-44,16,4,-22,48,4],"c":"wood","role":"fit"}]}',
+    ),
+  },
+  {
+    word: '扇風',
+    name: '首ふり扇風機',
+    recipe: JSON.parse(
+      '{"v":2,"touch":"rock","paint":[{"id":"body","ink":"mint"},{"id":"w","ink":"snow"},{"id":"s","ink":"steel"},{"id":"k","ink":"ink"}],"groups":[{"id":"head","p":[0,68,4],"r":[8,-18,7]}],"parts":[{"k":"turn","d":[0,0,27,0,29,3,27,9,18,13,8,15,0,15],"c":"body"},{"k":"cone","d":[4,4,4,1],"c":"w","p":[-10,11,22],"r":[65,0,0],"role":"fit"},{"k":"cone","d":[4,4,4,1],"c":"w","p":[0,11,24],"r":[65,0,0],"role":"fit"},{"k":"cone","d":[4,4,4,1],"c":"k","p":[10,11,22],"r":[65,0,0],"role":"fit"},{"k":"cone","d":[6,4.5,40,1],"c":"body","p":[0,33,-2]},{"k":"cone","d":[7,7,5,1.5],"c":"s","p":[0,49,-2],"role":"fit"},{"k":"ball","d":[24,24,30],"c":"body","g":"head","p":[0,0,-8]},{"k":"cone","d":[4,4,8,2],"c":"s","g":"head","p":[0,13,-10],"role":"fit"},{"k":"ball","d":[14,28,4],"c":"w","g":"head","p":[0,13,11],"role":"fit"},{"k":"ball","d":[14,28,4],"c":"w","g":"head","p":[11.3,-6.5,11],"r":[0,0,-120],"role":"fit"},{"k":"ball","d":[14,28,4],"c":"w","g":"head","p":[-11.3,-6.5,11],"r":[0,0,120],"role":"fit"},{"k":"hoop","d":[32,1.8],"c":"s","g":"head","p":[0,0,17],"r":[90,0,0]},{"k":"hoop","d":[21,1],"c":"s","g":"head","p":[0,0,21],"r":[90,0,0]},{"k":"hoop","d":[32,1.8],"c":"s","g":"head","p":[0,0,6],"r":[90,0,0]},{"k":"tube","d":[1,0,7,23,0,20,21.5,0,32,17],"c":"s","g":"head"},{"k":"tube","d":[1,6,3.5,23,17,10,21.5,28,16,17],"c":"s","g":"head"},{"k":"tube","d":[1,6,-3.5,23,17,-10,21.5,28,-16,17],"c":"s","g":"head"},{"k":"tube","d":[1,0,-7,23,0,-20,21.5,0,-32,17],"c":"s","g":"head"},{"k":"tube","d":[1,-6,-3.5,23,-17,-10,21.5,-28,-16,17],"c":"s","g":"head"},{"k":"tube","d":[1,-6,3.5,23,-17,10,21.5,-28,16,17],"c":"s","g":"head"},{"k":"tube","d":[1.2,0,32,17,0,33,12,0,32,6],"c":"s","g":"head","rep":[0]},{"k":"cone","d":[8,8,4,1.5],"c":"body","g":"head","p":[0,0,23],"r":[90,0,0],"role":"fit"},{"k":"tube","d":[1.6,-14,6,-22,-35,2,-18,-46,1.6,4,-34,1.6,26,-12,1.6,34],"c":"k"},{"k":"box","d":[9,7,11,2,1],"c":"k","p":[-7,3.5,35],"r":[0,20,0]},{"k":"tube","d":[1,-3,3,40,0,3,45],"c":"s","p":[0,0,0]}]}',
+    ),
+  },
+  {
+    word: 'ラッコ',
+    name: '昼寝ラッコ',
+    recipe: JSON.parse(
+      '{"v":2,"touch":"rock","paint":[{"id":"fur","ink":"clay"},{"id":"w","ink":"snow"},{"id":"k","ink":"ink"},{"id":"sea","ink":"tide"}],"groups":[{"id":"head","p":[-29,37,3],"r":[0,14,10]}],"parts":[{"k":"box","d":[108,10,66,5,4],"c":"sea","p":[0,5,0]},{"k":"hoop","d":[9,1.3,200],"c":"w","p":[-36,10.5,21],"role":"relief"},{"k":"hoop","d":[7,1.3,200],"c":"w","p":[38,10.5,22],"r":[0,160,0],"role":"relief"},{"k":"ball","d":[76,30,40],"c":"fur","p":[5,22,0]},{"k":"ball","d":[46,14,28],"c":"w","p":[6,33,5],"role":"fit"},{"k":"tube","d":[7,36,20,-2,48,17,0,52,24,4],"c":"fur"},{"k":"ball","d":[12,21,20],"c":"k","p":[50,30,9],"r":[0,0,-35],"role":"fit"},{"k":"ball","d":[12,21,20],"c":"k","p":[47,29,-9],"r":[0,0,-20],"role":"fit"},{"k":"ball","d":[41,36,36],"c":"fur","g":"head"},{"k":"ball","d":[32,27,16],"c":"w","g":"head","p":[0,-2,13],"role":"fit"},{"k":"ball","d":[9,9,7],"c":"fur","g":"head","p":[-16,13,0],"rep":[2,32,0,0],"role":"fit"},{"k":"ball","d":[5,3,3],"c":"k","g":"head","p":[-8,4,20.5],"role":"print"},{"k":"ball","d":[5,3,3],"c":"k","g":"head","p":[8,3,20.5],"role":"print"},{"k":"ball","d":[8,6,5],"c":"k","g":"head","p":[0,-2,21.5]},{"k":"tube","d":[0.8,-5,-9,20,-2,-7,21,0,-5,22,2,-7,21,5,-9,20],"c":"k","g":"head","role":"print"},{"k":"tube","d":[6,-16,33,13,-8,32,24,-2,42,24],"c":"fur"},{"k":"tube","d":[6,14,31,14,14,44,22,9,52,23],"c":"fur"},{"k":"ball","d":[24,9,18],"c":"w","p":[3,39,23],"role":"fit"},{"k":"tube","d":[0.8,-6,42,29,3,44,32,12,41,29],"c":"k","role":"print"},{"k":"ball","d":[15,11,11],"c":"k","p":[7,57,23],"r":[0,0,28]},{"k":"tube","d":[0.8,1,56,28,6,60,29,12,59,28],"c":"w","role":"relief"}]}',
+    ),
+  },
+  {
+    word: 'ポスト',
+    name: '赤いポスト',
+    recipe: JSON.parse(
+      '{"v":2,"touch":"press","paint":[{"id":"r","ink":"red"},{"id":"k","ink":"ink"},{"id":"w","ink":"snow"}],"groups":[{"id":"mail","p":[10,66,35],"r":[0,0,-14],"go":"push"}],"parts":[{"k":"cone","d":[24,23,8,2],"c":"k","p":[0,4,0]},{"k":"cone","d":[15,14,18,2],"c":"r","p":[0,16,0]},{"k":"box","d":[52,62,40,12,4],"c":"r","p":[0,55,0]},{"k":"box","d":[60,11,48,5,3],"c":"r","p":[0,90,0]},{"k":"box","d":[52,7,40,3,3],"c":"r","p":[0,98,0]},{"k":"box","d":[38,11,4,4,1],"c":"r","p":[0,73,21],"role":"fit"},{"k":"box","d":[29,4,2,2,0.5],"c":"k","p":[0,72,23],"role":"print"},{"k":"box","d":[42,4,9,2,1],"c":"r","p":[0,80,23],"r":[12,0,0],"role":"fit"},{"k":"box","d":[34,30,3,5,1],"c":"r","p":[0,45,20.5],"role":"fit"},{"k":"box","d":[20,11,1,2,0.3],"c":"w","p":[-2,49,22.5],"role":"print"},{"k":"text","text":"〒","d":[9,9],"c":"r","p":[-2,49,23.2],"role":"print"},{"k":"ball","d":[5,5,4],"c":"k","p":[11,37,22]},{"k":"tube","d":[0.6,-10,39,22.5,8,39,22.5],"c":"k","role":"print"},{"k":"box","d":[24,16,2.5,1.5,0.5],"c":"w","g":"mail","p":[0,8,-1]},{"k":"tube","d":[0.7,-11,15,0.8,0,7,0.8,11,15,0.8],"c":"k","g":"mail","role":"print"},{"k":"box","d":[5,5,1,1,0.2],"c":"r","g":"mail","p":[0,6,1],"role":"print","go":"light"}]}',
+    ),
+  },
+]
+
+/** 品ごとの色の候補。白と黒は、顔と細部に使うので変えない */
+const COLORS = ['blue', 'mint', 'lime', 'red', 'lemon', 'tide', 'clay', 'orange', 'pink'] as const
+
+/** いちばん大きい色を替えた品 */
+export const recolor = (recipe: Recipe, ink: (typeof COLORS)[number]): Recipe => ({
+  ...recipe,
+  paint: recipe.paint.map((paint, i) => (i ? paint : { id: paint.id, ink })),
+})
+
+/** 同じ言葉には同じ品。印は品名と題材の選び方に使わない */
+export function answerFor(words: string): { name: string; recipe: Recipe } {
+  const subject = words.replace(/\[[^\]]*\]/g, '').trim()
+  const digest = createHash('sha256').update(subject).digest()
+  const matched = DESIGNS.find((design) => subject.includes(design.word))
+  const design = matched ?? DESIGNS[digest[0] % DESIGNS.length]
+  // 題材を言い当てた言葉は元の色のまま。ほかは、いちばん大きい色を使っていない色に替える
+  const unused = COLORS.filter((ink) => design.recipe.paint.every((paint) => paint.ink !== ink))
+  const recipe = matched ? design.recipe : recolor(design.recipe, unused[digest[1] % unused.length])
+  return { name: [...subject].slice(0, 20).join('') || design.name, recipe }
 }
 
 // 言葉の印と、その stop_reason
@@ -229,12 +267,13 @@ async function messages(body: string, request: IncomingMessage) {
   if (has('[切断]')) request.socket.destroy()
   if (has('[無応答]')) await new Promise(() => {})
 
+  const made = answerFor(words)
   const answer = has('[断る]')
     ? { refused: true }
     : {
         refused: false,
-        name: has('[長い名前]') ? 'あ'.repeat(21) : 'ねぼけガエル',
-        recipe: has('[形式]') ? { ...SAMPLE_RECIPE, parts: [] } : SAMPLE_RECIPE,
+        name: has('[長い名前]') ? 'あ'.repeat(21) : made.name,
+        recipe: has('[形式]') ? { ...made.recipe, parts: [] } : made.recipe,
       }
   const stop = Object.entries(STOP_REASONS).find(([mark]) => has(mark))?.[1]
   return {

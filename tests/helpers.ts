@@ -13,6 +13,7 @@ const supabase = (...args: string[]) =>
 const status = JSON.parse(supabase('status', '-o', 'json'))
 
 export const apiUrl: string = status.API_URL
+export const publishableKey: string = status.PUBLISHABLE_KEY
 
 export const sql = <Row = Record<string, unknown>>(query: string): Row[] =>
   JSON.parse(supabase('db', 'query', '-o', 'json', query))

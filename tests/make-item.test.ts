@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { anthropicEnv, SAMPLE_RECIPE } from '../scripts/store.ts'
+import { anthropicEnv, answerFor } from '../scripts/store.ts'
 import { makeRecipe, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
 import { ANSWER_SCHEMA } from '../supabase/functions/_shared/recipe/request.ts'
 import {
@@ -49,9 +49,9 @@ test('言葉から品ができ、同じ品を作り直せる', async () => {
   const said = words()
   const made = await makeItem(user, { machineId: set.id, words: said })
   assert.equal(made.status, 200)
-  assert.equal(made.body.name, 'ねぼけガエル')
+  assert.equal(made.body.name, answerFor(said).name)
   assert.equal(made.body.words, said)
-  assert.deepEqual(made.body.recipe, SAMPLE_RECIPE)
+  assert.deepEqual(made.body.recipe, answerFor(said).recipe)
 
   const again = await makeItem(user, { machineId: set.id, words: words(), itemId: made.body.id })
   assert.equal(again.body.id, made.body.id)
@@ -155,10 +155,11 @@ test('G5 直せないセットには作れず、API を呼ばない', async () =
 
 test('G21 make-item に設計図を混ぜて送っても、保存されるのは API の答え', async () => {
   const { user, set } = await draft()
-  const forged = { ...SAMPLE_RECIPE, touch: 'rock' }
-  const made = await makeItem(user, { machineId: set.id, words: words(), recipe: forged, name: 'すりかえ' })
-  assert.deepEqual(made.body.recipe, SAMPLE_RECIPE)
-  assert.equal(made.body.name, 'ねぼけガエル')
+  const said = words()
+  const forged = { ...answerFor(said).recipe, paint: [] }
+  const made = await makeItem(user, { machineId: set.id, words: said, recipe: forged, name: 'すりかえ' })
+  assert.deepEqual(made.body.recipe, answerFor(said).recipe)
+  assert.equal(made.body.name, answerFor(said).name)
 })
 
 test('匿名の利用者は作れない', async () => {

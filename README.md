@@ -1,1 +1,169 @@
-# kurupon
+# くるぽか
+
+コインを入れて、回して、開けて、集める。自分でも作って売れる、カプセルトイの iPhone アプリ。
+Expo（iPhone）と Supabase でできている。画面は `src/lib` の型つき関数だけでサーバーを呼ぶ。
+
+## 起動
+
+Node 22 と Docker が要る。
+
+```sh
+npm install
+npm run server   # 手元の Supabase を空の状態から起動する（データは毎回消える）
+npm run store    # Apple と Claude API の代役（http://127.0.0.1:8787）。起動したままにする
+npm run demo     # 確認用の機械1台、審査待ち1つ、交換2件を入れる
+```
+
+`.env.example` を `.env` に写し、`EXPO_PUBLIC_SUPABASE_URL` と `EXPO_PUBLIC_SUPABASE_KEY` に `npx supabase status` の API URL と Publishable key を入れてから、確認用の Web 版を開く。
+
+```sh
+npx expo start --web
+```
+
+止めるときは `npx supabase stop --no-backup`。
+
+## 試験
+
+`npm run server` と `npm run store` を動かした状態で実行する。
+
+```sh
+npm run typecheck
+npm test
+npx expo export --platform ios
+```
+
+## 確認用の代役
+
+Web 版は iPhone の機能を代役に置き換える。Web 版は公開しない。
+
+- Apple でサインイン：手元のサーバーのメール登録。`localStorage` の `web-apple-id` が同じなら同じ口座、無ければ新しい口座になる。
+- コインの購入：代役が署名した取引を `confirm-purchase` に送る。`localStorage` の `web-store` を `cancel` にすると購入をやめた結果、`pending` にすると承認待ちになる。
+
+言葉からの作成では、代役が言葉ごとに題材と色を選んで品を返す。「たこ」「扇風」「ラッコ」「ポスト」を含む言葉は、その題材になる。言葉に次の印を入れると、失敗を試せる。
+
+| 印 | 画面に届くエラー | 作れる回数 |
+|---|---|---|
+| `[断る]`、`[refusal]` | `words_refused` | 減る |
+| `[max_tokens]`、`[context]`、`[schema]`、`[pause]` | `make_failed` | 減らない |
+| `[形式]`、`[長い名前]` | `make_failed` | 減らない |
+| `[混雑]`、`[切断]` | `make_failed` | 減らない |
+| `[無応答]` | `make_failed`（約110秒後） | 減らない |
+
+## 本番の設定
+
+### アプリ
+
+ビルドの環境に入れる。`APP_ENV=production`（`eas.json` の production）では、欠けているとビルドが失敗する。
+
+| 名前 | 値 |
+|---|---|
+| `EXPO_PUBLIC_SUPABASE_URL` | Supabase の接続先 |
+| `EXPO_PUBLIC_SUPABASE_KEY` | Supabase の Publishable key |
+| `EXPO_PUBLIC_OPERATOR_NAME` | 運営者の氏名 |
+| `EXPO_PUBLIC_OPERATOR_ADDRESS` | 運営者の住所 |
+| `EXPO_PUBLIC_OPERATOR_PHONE` | 運営者の電話番号 |
+| `EXPO_PUBLIC_OPERATOR_EMAIL` | 問い合わせ先のメール |
+
+### Edge Function
+
+`supabase secrets set --env-file <ファイル>` で入れる。ファイルは git に入れない。
+
+| 名前 | 値 |
+|---|---|
+| `ANTHROPIC_API_KEY` | Claude API の鍵。`ANTHROPIC_BASE_URL` は設定しない |
+| `APPLE_ROOT_CERTS` | Apple のルート証明書（Apple Root CA - G3）の DER を base64 にした値。複数はカンマ区切り |
+| `APPLE_BUNDLE_ID` | `app.kurupoka` |
+| `APPLE_TEAM_ID` | Apple Developer の Team ID |
+| `APPLE_KEY_ID` | Sign in with Apple の鍵の ID |
+| `APPLE_PRIVATE_KEY` | その鍵の `.p8` の中身。1行にして、改行を `\n`、全体を `"` で囲む |
+| `APPLE_ID_URL` | `https://appleid.apple.com` |
+
+### Supabase
+
+```sh
+npx supabase link --project-ref <プロジェクトの ID>
+npx supabase db push
+npx supabase functions deploy
+```
+
+認証の設定（管理画面）：
+
+- 匿名のサインインと、手動の口座の結びつけ（manual linking）を有効にする。
+- Apple を有効にし、Client ID に `app.kurupoka` を入れる。
+- メールでの新規登録を無効にする。本登録は Apple だけ。
+- 匿名のサインインの上限（同じ回線から1時間30人）を引き上げる。携帯の回線は多くの人で共有される。
+
+### App Store Connect と Claude Console
+
+- 消耗型の商品を2つ登録する：`app.kurupoka.coin1`（100円）、`app.kurupoka.coin10`（1,000円）。
+- App Store Server Notifications（バージョン2）の送り先に、本番と Sandbox の両方で `https://<プロジェクトの ID>.supabase.co/functions/v1/apple-notifications` を登録する。
+- Claude Console で、月の費用の上限を決める。失敗した作成は回数に数えないので、費用はこの上限で止める。
+
+## 運営の手順
+
+専用の管理画面は無い。Supabase の管理画面の SQL Editor で行う。
+
+### 審査
+
+審査待ちの品名と言葉を読む。
+
+```sql
+select s.id, s.name as set_name, i.name, i.words, i.secret
+from sets s join items i on i.set_id = s.id
+where s.status = 'pending'
+order by s.created_at, s.id, i.secret, i.position;
+```
+
+```sql
+-- 承認して並べる
+update sets set status = 'live' where id = '<機械の番号>' and status = 'pending';
+-- 理由を書いて戻す（作った人が直して送り直せる）
+update sets set status = 'returned', note = '<理由>' where id = '<機械の番号>' and status = 'pending';
+-- 並んだ機械を下げる（回せず、交換できない。持っている人の棚には残る）
+update sets set status = 'closed' where id = '<機械の番号>' and status = 'live';
+```
+
+### 通報
+
+```sql
+select s.id, s.name, s.status, count(*) as reports, max(r.created_at) as latest
+from reports r join sets s on s.id = r.set_id
+group by s.id
+order by latest desc;
+```
+
+### 振り込み
+
+申請を読み、振り込みは手で行う。振り込んだ申請は手元で記録する。
+
+```sql
+select id, user_id, yen, email, created_at from payouts order by created_at;
+```
+
+振り込みの前に、返金された購入を持つ人が、申請者の機械を回していないかを確かめる。返金されても作った人の収益は残る。
+
+```sql
+select c.pulled_by as buyer, count(*) as rolls, sum(c.creator_yen) as yen
+from capsules c
+join items i on i.id = c.item_id
+join sets s on s.id = i.set_id
+where s.creator_id = '<申請者の user_id>' and c.creator_yen > 0
+  and exists (select from purchases p where p.user_id = c.pulled_by and p.refunded_at is not null)
+group by c.pulled_by;
+```
+
+### 数字
+
+```sql
+select * from daily_numbers order by day desc;
+```
+
+| 列 | 数える物 |
+|---|---|
+| `day` | 日本の日付 |
+| `rollers` | 回した人 |
+| `returned` | その日に回し、翌日も回した人 |
+| `payers`、`paid_rolls` | コインで回した人と回数 |
+| `sets_created` | その日に作り始め、審査に出したことのあるセット |
+| `trades_completed` | 成立した交換 |
+| `unused_coins` | その日の終わりの未使用コイン |

@@ -1,0 +1,201 @@
+// 画面が呼ぶ関数（src/lib）を、確認用の Web の代役で通す。npm run server と npm run store を使う
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import { createApi, type Platform } from '../src/lib/api.ts'
+import { ApiError } from '../src/lib/errors.ts'
+import { platform } from '../src/lib/platform.web.ts'
+import { answerFor } from '../scripts/store.ts'
+import { admin, apiUrl, call, giveItem, placeSet, publishableKey, registeredUser } from './helpers.ts'
+
+const stored = new Map<string, string>()
+globalThis.localStorage = {
+  getItem: (key: string) => stored.get(key) ?? null,
+  setItem: (key: string, value: string) => void stored.set(key, value),
+  removeItem: (key: string) => void stored.delete(key),
+} as Storage
+
+process.env.EXPO_PUBLIC_SUPABASE_URL = apiUrl
+process.env.EXPO_PUBLIC_SUPABASE_KEY = publishableKey
+const lib = createApi(platform)
+
+const fails = (run: Promise<unknown>, code: ApiError['code']) =>
+  assert.rejects(run, (error) => error instanceof ApiError && error.code === code, code)
+
+/** 別の端末として、ログインの無い状態にする。Apple の口座は引き継ぐ */
+function newDevice() {
+  const appleId = stored.get('web-apple-id')!
+  stored.clear()
+  stored.set('web-apple-id', appleId)
+}
+
+async function userId() {
+  const machine = await lib.startSet('印', '#ffffff')
+  const { data } = await admin.from('sets').select('creator_id').eq('id', machine).single()
+  return { id: data!.creator_id as string, machine }
+}
+
+test('匿名の無料の1回から、本登録、購入、作る、交換、退会までを通す', async () => {
+  const other = await placeSet({ creator: await registeredUser() })
+  await lib.startSession()
+  assert.equal((await lib.getMe()).anonymous, true)
+
+  const free = await lib.roll(other.id, 'free')
+  assert.deepEqual(await lib.listCapsules(), [free])
+  const item = await lib.openCapsule(free.id)
+  assert.equal(item.machineId, other.id)
+  assert.equal(item.owned, 1)
+  await fails(lib.roll(other.id, 'free'), 'free_roll_used')
+  await fails(lib.roll(other.id, 'coin'), 'sign_in_required')
+  await fails(lib.startSet('机', '#193fff'), 'sign_in_required')
+  await fails(lib.makeItem(other.id, 'たこ焼き'), 'sign_in_required')
+  await fails(lib.buyCoins(1), 'sign_in_required')
+  await fails(lib.roll(randomUUID(), 'free'), 'machine_unavailable')
+
+  assert.deepEqual(await lib.signInWithApple(), { leftBehind: 0 })
+  assert.equal((await lib.getMe()).anonymous, false)
+  assert.equal((await lib.listMachines()).find((m) => m.id === other.id)!.items.reduce((n, i) => n + i.owned, 0), 1)
+  await fails(lib.roll(other.id, 'coin'), 'not_enough_coins')
+
+  await lib.buyCoins(10)
+  assert.equal((await lib.getMe()).coins, 10)
+  await lib.openCapsule((await lib.roll(other.id, 'coin')).id)
+  assert.equal((await lib.getMe()).coins, 9)
+  await fails(lib.openCapsule(randomUUID()), 'not_owned')
+
+  const set = await lib.startSet('屋台', '#193fff')
+  const words = ['たこ焼き', '扇風機', 'ラッコ', 'ポスト', '余り']
+  const made = []
+  for (const word of words) made.push(await lib.makeItem(set, word))
+  assert.deepEqual(made[0].recipe, answerFor('たこ焼き').recipe)
+  assert.notDeepEqual(made[0].recipe, made[1].recipe)
+  const remade = await lib.makeItem(set, '扇風機', made[0].id)
+  assert.equal(remade.id, made[0].id)
+  await fails(lib.makeItem(set, 'ねこ[断る]'), 'words_refused')
+  await fails(lib.makeItem(set, 'ねこ[混雑]'), 'make_failed')
+  await fails(lib.submitSet(randomUUID()), 'invalid_set')
+
+  await lib.removeItem(made[4].id)
+  await lib.saveSet(set, {
+    name: '夜の屋台',
+    color: '#ff2145',
+    items: made.slice(0, 4).map((i) => ({ id: i.id, name: i.name!, secret: false })),
+  })
+  await lib.submitSet(set)
+  const mine = (await lib.listMachines()).find((m) => m.id === set)!
+  assert.equal(mine.status, 'pending')
+  assert.equal(mine.name, '夜の屋台')
+  assert.equal(mine.items.length, 4)
+
+  const spent = await lib.startSet('二台目', '#193fff')
+  await admin.from('makes').insert(Array.from({ length: 20 }, () => ({ set_id: spent, done_at: new Date().toISOString() })))
+  await fails(lib.makeItem(spent, 'たこ焼き'), 'make_limit')
+
+  // 交換: 持っている品を出して取り消し、相手の募集に応じる
+  const partner = await registeredUser()
+  const { id: me } = await userId()
+  const [give, want] = other.items
+  const { error } = await admin.from('capsules').insert({ item_id: give.id, owner_id: me, opened_at: new Date().toISOString() })
+  assert.ifError(error)
+  await lib.offerTrade(give.id, want.id)
+  const [offered] = (await lib.listTrades()).filter((t) => t.mine)
+  assert.equal(offered.give.id, give.id)
+  await lib.cancelTrade(offered.id)
+  await fails(lib.cancelTrade(offered.id), 'trade_unavailable')
+
+  await giveItem(partner, want.id)
+  await call(partner, 'offer_trade', { give_item_id: want.id, want_item_id: give.id })
+  const theirs = (await lib.listTrades()).find((t) => !t.mine && t.give.id === want.id)!
+  assert.equal(theirs.canAccept, true)
+  await lib.acceptTrade(theirs.id)
+  await fails(lib.acceptTrade(theirs.id), 'trade_unavailable')
+
+  await fails(lib.requestPayout('a@example.com'), 'payout_too_small')
+  await lib.reportMachine(other.id)
+  await lib.blockCreator(other.id)
+
+  await lib.deleteAccount()
+  const after = await lib.getMe()
+  assert.equal(after.anonymous, true)
+  assert.equal(after.coins, 0)
+  assert.deepEqual(await lib.listCapsules(), [])
+})
+
+test('使用中の口座でサインインすると、匿名の持ち物を引き継ぐ', async () => {
+  const machine = await placeSet()
+  stored.clear()
+  await lib.startSession()
+  await lib.openCapsule((await lib.roll(machine.id, 'free')).id)
+  await lib.signInWithApple()
+  const { id } = await userId()
+
+  newDevice()
+  await lib.startSession()
+  await lib.roll(machine.id, 'free')
+  // 同じ日の無料が重なった1個は引き継がない
+  assert.deepEqual(await lib.signInWithApple(), { leftBehind: 1 })
+  assert.equal((await lib.getMe()).anonymous, false)
+  const { count } = await admin.from('capsules').select('*', { count: 'exact', head: true }).eq('owner_id', id)
+  assert.equal(count, 1)
+})
+
+test('購入の失敗は名前で分かれ、確認に失敗した取引は次の watchPurchases で残高に入る', async () => {
+  stored.clear()
+  await lib.startSession()
+  await lib.signInWithApple()
+
+  for (const [outcome, code] of [
+    ['cancel', 'purchase_cancelled'],
+    ['pending', 'purchase_pending'],
+  ] as const) {
+    stored.set('web-store', outcome)
+    await fails(lib.buyCoins(1), code)
+  }
+  stored.delete('web-store')
+
+  const wrongPrice: Platform = { ...platform, product: async () => ({ price: 120, currency: 'JPY' }) }
+  await fails(createApi(wrongPrice).buyCoins(1), 'store_unavailable')
+
+  const real = globalThis.fetch
+  globalThis.fetch = (input, init) =>
+    String(input).endsWith('/confirm-purchase') ? Promise.reject(new TypeError('offline')) : real(input, init)
+  try {
+    await fails(lib.buyCoins(1), 'network')
+  } finally {
+    globalThis.fetch = real
+  }
+  assert.equal((await lib.getMe()).coins, 0)
+  assert.equal((await platform.unfinished()).length, 1)
+
+  await new Promise<void>((resolve, reject) => {
+    const stop = lib.watchPurchases(() => (stop(), resolve()), reject)
+  })
+  assert.equal((await lib.getMe()).coins, 1)
+  assert.equal((await platform.unfinished()).length, 0)
+
+  stored.set('web-unfinished', JSON.stringify(['偽の取引']))
+  const error = await new Promise<ApiError>((resolve) => {
+    const stop = lib.watchPurchases(() => {}, (error) => (stop(), resolve(error)))
+  })
+  assert.equal(error.code, 'purchase_invalid')
+  assert.equal((await platform.unfinished()).length, 1)
+
+  const { id } = await userId()
+  const paid_at = new Date().toISOString()
+  await admin.from('purchases').insert(Array.from({ length: 10 }, () => ({ user_id: id, coins: 10, paid_at })))
+  await fails(lib.buyCoins(1), 'monthly_limit')
+})
+
+test('サーバーに届かなければ network', async () => {
+  stored.clear()
+  await lib.startSession()
+  // 接続先の名前が同じなので、保存したログインは読める
+  process.env.EXPO_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:1'
+  const offline = createApi(platform)
+  process.env.EXPO_PUBLIC_SUPABASE_URL = apiUrl
+  await offline.startSession()
+  await fails(offline.getMe(), 'network')
+  await fails(offline.makeItem(randomUUID(), 'たこ焼き'), 'network')
+  stored.clear()
+  await fails(offline.startSession(), 'network')
+})
