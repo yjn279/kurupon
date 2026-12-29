@@ -2,107 +2,170 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import {
-  admin, anonymousUser, call, giveCoins, giveItem, newClient, placeSet, race, registeredUser, rejects, uploadPhoto,
+  admin, anonymousUser, call, giveCoins, giveItem, makeItem, placeSet, race, registeredUser, rejects,
   type User,
 } from './helpers.ts'
 
-async function draftFor(user: User, { standard = 4, secret = 0, name = `せっと${randomUUID().slice(0, 8)}` } = {}) {
-  const photoPath = await uploadPhoto(user.client, user.id)
-  return {
-    name,
-    color: '#22aa88',
-    items: Array.from({ length: standard + secret }, (_, i) => ({
-      name: `しな${i}`,
-      shape: i % 2 ? 'keychain' : 'badge',
-      photoPath,
-      secret: i >= standard,
-    })),
-  }
-}
 const coins = async (user: User) => (await call(user, 'my_state')).coins
 const setsOf = async (user: User) => {
   const { data, error } = await admin.from('sets').select('id, name, status, note').eq('creator_id', user.id)
   assert.ifError(error)
   return data!
 }
-const approve = (id: string, status = 'live') => admin.from('sets').update({ status }).eq('id', id)
-
-test('定番4〜8種、シークレット0〜2種のセットを送ると審査待ちになる', async () => {
-  const user = await registeredUser()
-  await giveCoins(user, 1)
-  await call(user, 'submit_set', { draft: await draftFor(user, { name: 'あ'.repeat(20) }) })
-  await call(user, 'submit_set', { draft: await draftFor(user, { standard: 8, secret: 2 }) })
-  assert.deepEqual((await setsOf(user)).map((s) => s.status), ['pending', 'pending'])
+const machine = async (user: User, id: string) =>
+  (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
+const setStatus = async (id: string, status: string) =>
+  assert.ifError((await admin.from('sets').update({ status }).eq('id', id)).error)
+const start = (user: User, name = `せっと${randomUUID().slice(0, 8)}`) =>
+  call<string>(user, 'start_set', { name, color: '#22aa88' })
+/** 保存する内容。品は渡した順に並ぶ */
+const draftOf = (items: { id: string; name: string; secret: boolean }[], name = 'せっと') => ({
+  name,
+  color: '#22aa88',
+  items: items.map(({ id, name, secret }) => ({ id, name, secret })),
 })
 
-test('決まりに合わないセットは invalid_set', async () => {
+test('言葉から作った品を並べて送ると審査待ちになる', async () => {
   const user = await registeredUser()
-  const other = await registeredUser()
-  const good = await draftFor(user)
+  const id = await start(user, 'あ'.repeat(20))
+  assert.deepEqual(await machine(user, id).then((m) => [m.status, m.mine, m.official, m.makesLeft, m.items]), [
+    'draft', true, false, 20, [],
+  ])
+
+  const items = []
+  for (let i = 0; i < 5; i++) items.push(await makeItem(id, user, { recipe: { i } }))
+  assert.equal(items[0].words, 'ねるカエル')
+  const order = [items[2], items[0], items[1], items[3], { ...items[4], name: 'ひみつ', secret: true }]
+  await call(user, 'save_set', { machine_id: id, draft: draftOf(order, 'なおした') })
+
+  const saved = await machine(user, id)
+  assert.equal(saved.name, 'なおした')
+  assert.equal(saved.makesLeft, 15)
+  assert.deepEqual(saved.items.map((i: any) => [i.id, i.name, i.secret]), order.map((i) => [i.id, i.name, i.secret]))
+
+  await call(user, 'submit_set', { machine_id: id })
+  assert.equal((await machine(user, id)).status, 'pending')
+})
+
+test('並べていない品はそのまま残り、要らない品は消せる', async () => {
+  const user = await registeredUser()
+  const set = await placeSet({ creator: user, status: 'draft' })
+  const [a, b, c, d] = set.items
+  await call(user, 'save_set', { machine_id: set.id, draft: draftOf([d, b]) })
+  const ids = async () => (await machine(user, set.id)).items.map((i: any) => i.id)
+  assert.deepEqual(await ids(), [d.id, b.id, a.id, c.id])
+
+  await call(user, 'remove_item', { item_id: b.id })
+  assert.deepEqual(await ids(), [d.id, a.id, c.id])
+  const added = await makeItem(set.id, user)
+  assert.deepEqual(await ids(), [d.id, a.id, c.id, added.id])
+  await rejects(user, 'remove_item', { item_id: b.id }, 'invalid_set')
+})
+
+test('作り直すと、同じ品の設計図と名前が変わる', async () => {
+  const user = await registeredUser()
+  const set = await placeSet({ creator: user, status: 'draft', secret: 1 })
+  const target = set.items[4]
+  const made = await makeItem(set.id, user, { itemId: target.id, recipe: { next: true } })
+  assert.deepEqual([made.id, made.name, made.secret, made.recipe], [target.id, 'カエル', true, { next: true }])
+  assert.equal((await machine(user, set.id)).items.length, 5)
+})
+
+test('決まりに合わない内容は invalid_set', async () => {
+  const user = await registeredUser()
+  const set = await placeSet({ creator: user, status: 'draft' })
+  const other = await placeSet({ creator: await registeredUser(), status: 'draft' })
+  const good = draftOf(set.items)
   const withItem = (change: object) => ({ ...good, items: [{ ...good.items[0], ...change }, ...good.items.slice(1)] })
   const bad = {
-    他人の写真: withItem({ photoPath: await uploadPhoto(other.client, other.id) }),
-    存在しない写真: withItem({ photoPath: `${user.id}/${randomUUID()}.jpg` }),
-    写真なし: withItem({ photoPath: null }),
-    定番3種: await draftFor(user, { standard: 3 }),
-    定番9種: await draftFor(user, { standard: 9 }),
-    シークレット3種: await draftFor(user, { secret: 3 }),
+    他人の品: withItem({ id: other.items[0].id }),
+    存在しない品: withItem({ id: randomUUID() }),
+    品の番号でない値: withItem({ id: 'x' }),
+    同じ品が2回: withItem({ id: set.items[1].id }),
     '21字のセット名': { ...good, name: 'あ'.repeat(21) },
     空のセット名: { ...good, name: '' },
     '21字の品名': withItem({ name: 'あ'.repeat(21) }),
     空の品名: withItem({ name: '' }),
     色の形式: { ...good, color: 'red' },
-    立体の形: withItem({ shape: 'model' }),
     シークレットの指定なし: withItem({ secret: null }),
-    品なし: { ...good, items: null },
+    品の並びなし: { ...good, items: null },
   }
   for (const [label, draft] of Object.entries(bad)) {
-    const { error } = await user.client.rpc('submit_set', { draft })
+    const { error } = await user.client.rpc('save_set', { machine_id: set.id, draft })
     assert.equal(error?.message, 'invalid_set', label)
   }
-  assert.deepEqual(await setsOf(user), [])
+  for (const args of [{ name: '', color: '#22aa88' }, { name: 'あ'.repeat(21), color: '#22aa88' }, { name: 'よい', color: 'red' }]) {
+    await rejects(user, 'start_set', args, 'invalid_set')
+  }
+  assert.equal((await setsOf(user)).length, 1)
+  assert.equal((await machine(user, set.id)).name, set.name)
 })
 
-test('匿名の利用者はセットを送れない', async () => {
-  await rejects(await anonymousUser(), 'submit_set', { draft: {} }, 'sign_in_required')
+test('定番4〜8種、シークレット0〜2種でなければ送れない', async () => {
+  const user = await registeredUser()
+  for (const [standard, secret] of [[3, 0], [9, 0], [4, 3], [0, 0]]) {
+    const set = await placeSet({ creator: user, standard, secret, status: 'draft' })
+    await rejects(user, 'submit_set', { machine_id: set.id }, 'invalid_set')
+  }
+  for (const [standard, secret] of [[4, 0], [8, 2]]) {
+    const set = await placeSet({ creator: user, standard, secret, status: 'draft' })
+    await call(user, 'submit_set', { machine_id: set.id })
+  }
 })
 
-test('G4 1つ目は残高0で作れ、2つ目はコインが要る', async () => {
+test('匿名の利用者はセットを作れない', async () => {
+  const user = await anonymousUser()
+  const id = randomUUID()
+  await rejects(user, 'start_set', { name: 'せっと', color: '#22aa88' }, 'sign_in_required')
+  await rejects(user, 'save_set', { machine_id: id, draft: {} }, 'sign_in_required')
+  await rejects(user, 'remove_item', { item_id: id }, 'sign_in_required')
+  await rejects(user, 'submit_set', { machine_id: id }, 'sign_in_required')
+})
+
+test('G4 1つ目は残高0で始められ、同時に5つ始めても1つだけ', async () => {
   const user = await registeredUser()
   assert.equal((await call(user, 'my_state')).nextSetCoins, 0)
-  const draft = await draftFor(user)
-  await call(user, 'submit_set', { draft })
+  const args = { name: 'せっと', color: '#22aa88' }
+
+  const result = await race(user, Array.from({ length: 5 }, () => ['start_set', args]))
+  assert.equal(result.succeeded, 1)
+  assert.deepEqual(result.errors, Array(4).fill('not_enough_coins'))
   assert.equal((await call(user, 'my_state')).nextSetCoins, 1)
-  await rejects(user, 'submit_set', { draft }, 'not_enough_coins')
+  await rejects(user, 'start_set', args, 'not_enough_coins')
   assert.equal((await setsOf(user)).length, 1)
 })
 
-test('G4 残高1で同時に5つ送ると、成功は1つ', async () => {
+test('G4 残高1で同時に5つ始めると成功は1つ。保存と送信では減らない', async () => {
   const user = await registeredUser()
-  const draft = await draftFor(user)
-  await call(user, 'submit_set', { draft })
+  await start(user)
   await giveCoins(user, 1)
 
-  const result = await race(user, Array.from({ length: 5 }, () => ['submit_set', { draft }]))
+  const result = await race(user, Array.from({ length: 5 }, () => ['start_set', { name: 'せっと', color: '#22aa88' }]))
   assert.equal(result.succeeded, 1)
   assert.deepEqual(result.errors, Array(4).fill('not_enough_coins'))
   assert.equal(await coins(user), 0)
   assert.equal((await setsOf(user)).length, 2)
+
+  await giveCoins(user, 1)
+  const set = await placeSet({ creator: user, status: 'draft' })
+  const before = await coins(user)
+  await call(user, 'save_set', { machine_id: set.id, draft: draftOf(set.items) })
+  await call(user, 'submit_set', { machine_id: set.id })
+  assert.equal(await coins(user), before)
 })
 
-test('G4 作ると回すを同時に行っても、残高はマイナスにならない', async () => {
-  const machine = await placeSet({ creator: await registeredUser() })
+test('G4 作り始めると回すを同時に行っても、残高はマイナスにならない', async () => {
+  const target = await placeSet({ creator: await registeredUser() })
   for (let attempt = 0; attempt < 5; attempt++) {
     const user = await registeredUser()
-    const draft = await draftFor(user)
-    await call(user, 'submit_set', { draft })
+    await start(user)
     await giveCoins(user, 3)
 
     const result = await race(
       user,
       Array.from({ length: 6 }, () => [
-        ['submit_set', { draft }],
-        ['roll', { machine_id: machine.id, pay: 'coin' }],
+        ['start_set', { name: 'せっと', color: '#22aa88' }],
+        ['roll', { machine_id: target.id, pay: 'coin' }],
       ]).flat() as [string, Record<string, unknown>][],
     )
     assert.equal(result.succeeded, 3)
@@ -113,93 +176,61 @@ test('G4 作ると回すを同時に行っても、残高はマイナスにな�
 
 test('G5 戻されたセットは、残高を減らさずに直して送り直せる', async () => {
   const user = await registeredUser()
-  await call(user, 'submit_set', { draft: await draftFor(user) })
-  await giveCoins(user, 1)
-  await call(user, 'submit_set', { draft: await draftFor(user, { name: 'もどされる' }) })
-  const { id } = (await setsOf(user)).find((s) => s.name === 'もどされる')!
-  await admin.from('sets').update({ status: 'returned', note: '写真が暗い' }).eq('id', id)
+  const set = await placeSet({ creator: user, status: 'returned' })
+  assert.ifError((await admin.from('sets').update({ note: '名前を直してください' }).eq('id', set.id)).error)
+  const listed = await machine(user, set.id)
+  assert.equal(listed.note, '名前を直してください')
 
-  const listed = (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
-  assert.equal(listed.note, '写真が暗い')
-  assert.equal(listed.mine, true)
-
-  const draft = await draftFor(user, { standard: 5, secret: 1, name: 'なおした' })
-  await call(user, 'submit_set', { draft, machine_id: id })
-  const fixed = (await setsOf(user)).find((s) => s.id === id)!
-  assert.deepEqual(fixed, { id, name: 'なおした', status: 'pending', note: null })
-  assert.equal((await setsOf(user)).length, 2)
-  assert.equal(await coins(user), 0)
-  const items = (await call<any[]>(user, 'list_machines')).find((m) => m.id === id).items
-  assert.equal(items.length, 6)
+  const before = await coins(user)
+  await makeItem(set.id, user, { itemId: set.items[0].id })
+  const added = await makeItem(set.id, user)
+  await call(user, 'remove_item', { item_id: set.items[1].id })
+  await call(user, 'save_set', { machine_id: set.id, draft: draftOf([added], 'なおした') })
+  await call(user, 'submit_set', { machine_id: set.id })
+  assert.deepEqual(await setsOf(user), [{ id: set.id, name: 'なおした', status: 'pending', note: null }])
+  assert.equal(await coins(user), before)
 })
 
-test('G5 戻されていないセット、他人のセット、回されたセットは直せない', async () => {
+test('G5 直せないセットは、保存も、品の削除も、送信も、作成もできない', async () => {
   const user = await registeredUser()
-  const draft = await draftFor(user)
   const targets = []
   for (const status of ['pending', 'live', 'closed']) targets.push(await placeSet({ creator: user, status }))
-  targets.push(await placeSet({ creator: await registeredUser(), status: 'returned' }))
+  for (const status of ['draft', 'returned']) {
+    targets.push(await placeSet({ creator: await registeredUser(), status }))
+  }
   const rolled = await placeSet({ creator: user, status: 'returned' })
   await giveItem(await anonymousUser(), rolled.items[0].id)
   targets.push(rolled)
 
   for (const target of targets) {
-    await rejects(user, 'submit_set', { draft, machine_id: target.id }, 'invalid_set')
+    await rejects(user, 'save_set', { machine_id: target.id, draft: draftOf(target.items) }, 'invalid_set')
+    await rejects(user, 'remove_item', { item_id: target.items[1].id }, 'invalid_set')
+    await rejects(user, 'submit_set', { machine_id: target.id }, 'invalid_set')
+    const begun = await admin.rpc('begin_make', { user_id: user.id, machine_id: target.id, words: 'カエル' })
+    assert.equal(begun.error?.message, 'invalid_set')
+    const { count } = await admin.from('items').select('*', { count: 'exact', head: true }).eq('set_id', target.id)
+    assert.equal(count, 4)
   }
 })
 
 test('G6 承認前のセットは他人に見えず、承認すると並ぶ', async () => {
   const creator = await registeredUser()
   const viewer = await registeredUser()
-  const draft = await draftFor(creator)
-  await call(creator, 'submit_set', { draft })
-  const [{ id }] = await setsOf(creator)
-  const visible = async (user: User) => (await call<any[]>(user, 'list_machines')).some((m) => m.id === id)
+  const { id } = await placeSet({ creator, status: 'draft' })
+  const visible = async (user: User) => (await machine(user, id)) !== undefined
 
-  for (const status of ['pending', 'returned']) {
-    await approve(id, status)
+  for (const status of ['draft', 'pending', 'returned']) {
+    await setStatus(id, status)
     assert.equal(await visible(creator), true)
     assert.equal(await visible(viewer), false)
     await rejects(viewer, 'roll', { machine_id: id, pay: 'free' }, 'machine_unavailable')
-    for (const folder of ['', creator.id]) {
-      for (const client of [viewer.client, newClient()]) {
-        const { data } = await client.storage.from('photos').list(folder)
-        assert.deepEqual(data, [])
-      }
-    }
   }
 
-  await approve(id)
+  await setStatus(id, 'live')
   assert.equal(await visible(viewer), true)
+  const listed = await machine(viewer, id)
+  assert.deepEqual([listed.makesLeft, listed.note], [null, null])
   await call(viewer, 'roll', { machine_id: id, pay: 'free' })
-})
-
-test('写真は URL で読めるが、上書き、削除、他人の場所への保存、JPEG 以外はできない', async () => {
-  const user = await registeredUser()
-  const other = await registeredUser()
-  const path = await uploadPhoto(user.client, user.id)
-  const bucket = user.client.storage.from('photos')
-  const url = bucket.getPublicUrl(path).data.publicUrl
-  const original = Buffer.from(await (await fetch(url)).arrayBuffer())
-  assert.ok(original.length > 0)
-
-  const jpeg = { contentType: 'image/jpeg' }
-  const changed = Buffer.concat([original, Buffer.from([0])])
-  assert.ok((await bucket.upload(path, changed, jpeg)).error)
-  assert.ok((await bucket.upload(path, changed, { ...jpeg, upsert: true })).error)
-  assert.ok((await bucket.update(path, changed, jpeg)).error)
-  await bucket.remove([path])
-  const current = await fetch(`${url}?after=${randomUUID()}`)
-  assert.deepEqual(Buffer.from(await current.arrayBuffer()), original)
-
-  assert.ok((await bucket.upload(`${other.id}/${randomUUID()}.jpg`, original, jpeg)).error)
-  assert.ok((await bucket.upload(`${randomUUID()}.jpg`, original, jpeg)).error)
-  assert.ok((await bucket.upload(`${user.id}/${randomUUID()}.png`, original, { contentType: 'image/png' })).error)
-  assert.ok((await bucket.upload(`${user.id}/${randomUUID()}.jpg`, Buffer.alloc(2 * 1024 * 1024 + 1), jpeg)).error)
-
-  const anonymous = await anonymousUser()
-  const denied = await anonymous.client.storage.from('photos').upload(`${anonymous.id}/a.jpg`, original, jpeg)
-  assert.ok(denied.error)
 })
 
 test('ブロックすると自分の一覧から消え、ほかの人の一覧には残る', async () => {

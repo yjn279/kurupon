@@ -127,7 +127,7 @@ test('G7 開けるまで、どの応答からも中身が分からない', async
   await rejects(await registeredUser(), 'open_capsule', { capsule_id: coin.id }, 'not_owned')
 })
 
-test('G7・G8 あけていないシークレットは、名前も写真も返らない', async () => {
+test('G7・G8 持っていないシークレットは名前を返さず、言葉は作った本人にだけ返す', async () => {
   const creator = await registeredUser()
   const user = await anonymousUser()
   const set = await placeSet({ creator, standard: 4, secret: 2 })
@@ -140,21 +140,22 @@ test('G7・G8 あけていないシークレットは、名前も写真も返ら
     assert.ok(!text.includes(first.name) && !text.includes(second.name))
     for (const item of (await machine(user, set.id)).items.filter((i: any) => i.secret)) {
       assert.equal(item.name, null)
-      assert.equal(item.photoPath, null)
+      assert.notEqual(item.recipe, null)
     }
+    for (const item of (await machine(user, set.id)).items) assert.equal(item.words, null)
   }
   await hidden()
 
   // 作った本人には入る
   for (const item of (await machine(creator, set.id)).items) {
     assert.notEqual(item.name, null)
-    assert.notEqual(item.photoPath, null)
+    assert.notEqual(item.words, null)
   }
 
   // 開けて持つと、持っている物だけ入る
   const opened = await call(user, 'open_capsule', { capsule_id: capsule })
   assert.equal(opened.name, first.name)
-  assert.notEqual(opened.photoPath, null)
+  assert.equal(opened.words, null)
   const items = (await machine(user, set.id)).items
   assert.equal(items.find((i: any) => i.id === first.id).name, first.name)
   assert.equal(items.find((i: any) => i.id === second.id).name, null)
@@ -171,9 +172,9 @@ test('品の一覧は定番、シークレットの順で、持っている数�
   assert.equal(listed.mine, false)
   assert.deepEqual(listed.items.map((i: any) => i.secret), [false, false, false, false, true])
   assert.equal(listed.items.find((i: any) => i.id === set.items[1].id).owned, 2)
-  // 運営のシークレットは、影を描くための立体の名前だけを返す
+  // 運営のシークレットは、影を描くための設計図を返し、名前は返さない
   assert.equal(listed.items[4].name, null)
-  assert.notEqual(listed.items[4].model, null)
+  assert.deepEqual(listed.items[4].recipe, { test: 4 })
 
   await admin.from('capsules').delete().eq('owner_id', user.id)
   await admin.from('sets').delete().eq('id', set.id)
@@ -206,4 +207,10 @@ test('G9 割合の合計は1、シークレットは3%で、抽選は表示ど�
     }
   }
   await admin.from('sets').delete().eq('id', sets[0].id)
+})
+
+test('退会した人の機械は、運営の機械にならない', async () => {
+  const set = await placeSet({ creator: await registeredUser() })
+  assert.ifError((await admin.from('sets').update({ creator_id: null }).eq('id', set.id)).error)
+  assert.equal((await machine(await anonymousUser(), set.id)).official, false)
 })

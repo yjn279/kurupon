@@ -9,9 +9,12 @@ const callable = [
   'list_machines',
   'my_state',
   'open_capsule',
+  'remove_item',
   'report_machine',
   'roll',
+  'save_set',
   'start_purchase',
+  'start_set',
   'submit_set',
 ]
 

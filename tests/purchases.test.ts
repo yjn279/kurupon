@@ -16,6 +16,7 @@ import {
 } from '../scripts/store.ts'
 import {
   admin,
+  apiUrl,
   anonymousUser,
   call,
   giveCoins,
@@ -27,7 +28,7 @@ import {
   type User,
 } from './helpers.ts'
 
-const functionsUrl = `${new URL(admin.storage.from('photos').getPublicUrl('x').data.publicUrl).origin}/functions/v1`
+const functionsUrl = `${apiUrl}/functions/v1`
 
 const coin1 = 'app.kurupoka.coin1'
 const coin10 = 'app.kurupoka.coin10'

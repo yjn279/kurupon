@@ -12,6 +12,8 @@ const supabase = (...args: string[]) =>
 
 const status = JSON.parse(supabase('status', '-o', 'json'))
 
+export const apiUrl: string = status.API_URL
+
 export const sql = <Row = Record<string, unknown>>(query: string): Row[] =>
   JSON.parse(supabase('db', 'query', '-o', 'json', query))
 
@@ -58,19 +60,6 @@ export async function giveItem(user: User, itemId: string, { opened = true } = {
   return data!.id
 }
 
-// 1×1 の JPEG
-const jpeg = Buffer.from(
-  '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
-  'base64',
-)
-
-export async function uploadPhoto(client: SupabaseClient, folder: string): Promise<string> {
-  const path = `${folder}/${randomUUID()}.jpg`
-  const { error } = await client.storage.from('photos').upload(path, jpeg, { contentType: 'image/jpeg' })
-  assert.ifError(error)
-  return path
-}
-
 export type PlacedSet = { id: string; name: string; items: { id: string; name: string; secret: boolean }[] }
 
 /** セットを並べる。creator が無ければ運営の機械 */
@@ -88,7 +77,6 @@ export async function placeSet({
     .select('id')
     .single()
   assert.ifError(set.error)
-  const photo = creator ? await uploadPhoto(admin, creator.id) : null
   const items = await admin
     .from('items')
     .insert(
@@ -96,9 +84,8 @@ export async function placeSet({
         set_id: set.data!.id,
         position,
         name: `${position < standard ? '定番' : '秘密'}${position}-${tag}`,
-        shape: creator ? 'badge' : 'model',
-        photo_path: photo,
-        model: creator ? null : `test-${position}`,
+        recipe: { test: position },
+        words: creator ? `言葉${position}` : null,
         secret: position >= standard,
       })),
     )
@@ -138,4 +125,19 @@ export async function pulledCount(user: User): Promise<number> {
     .eq('pulled_by', user.id)
   assert.ifError(error)
   return count!
+}
+
+/** サーバーとして、言葉からの作成1回を成功させる */
+export async function makeItem(setId: string, user: User, { itemId, recipe = {} }: { itemId?: string; recipe?: object } = {}) {
+  const begun = await admin.rpc('begin_make', { user_id: user.id, machine_id: setId, words: 'ねるカエル', item_id: itemId })
+  assert.ifError(begun.error)
+  const made = await admin.rpc('finish_make', {
+    make_id: begun.data,
+    name: 'カエル',
+    words: 'ねるカエル',
+    recipe,
+    item_id: itemId,
+  })
+  assert.ifError(made.error)
+  return made.data as { id: string; name: string; recipe: object; words: string; secret: boolean }
 }

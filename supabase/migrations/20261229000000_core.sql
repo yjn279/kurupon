@@ -9,7 +9,7 @@ create table public.sets (
   creator_id uuid references auth.users on delete set null,
   name text not null check (char_length(name) between 1 and 20),
   color text not null check (color ~ '^#[0-9a-fA-F]{6}$'),
-  status text not null default 'pending' check (status in ('pending', 'live', 'returned', 'closed')),
+  status text not null default 'draft' check (status in ('draft', 'pending', 'live', 'returned', 'closed')),
   note text,
   created_at timestamptz not null default now()
 );
@@ -19,18 +19,23 @@ create table public.items (
   set_id uuid not null references public.sets on delete cascade,
   position int not null,
   name text not null check (char_length(name) between 1 and 20),
-  shape text not null check (shape in ('badge', 'keychain', 'model')),
-  photo_path text,
-  model text check (model ~ '^[a-z0-9-]+$'),
+  -- 立体の設計図。品の見た目はこれだけが決める
+  recipe jsonb not null,
+  -- 元になった言葉。運営の品は空
+  words text check (char_length(words) between 1 and 60),
   secret boolean not null default false,
-  unique (set_id, position),
-  check (
-    case when shape = 'model'
-      then model is not null and photo_path is null
-      else photo_path is not null and model is null
-    end
-  )
+  -- 並べ替えは1文で番号を入れ替えるので、重複は文の終わりに確かめる
+  unique (set_id, position) deferrable
 );
+
+-- 言葉からの作成1回。done_at が入った回は、作れる回数を使い切っている
+create table public.makes (
+  id uuid primary key default gen_random_uuid(),
+  set_id uuid not null references public.sets on delete cascade,
+  created_at timestamptz not null default now(),
+  done_at timestamptz
+);
+create index on public.makes (set_id);
 
 create table public.capsules (
   id uuid primary key default gen_random_uuid(),
@@ -73,16 +78,6 @@ create table public.blocks (
   primary key (user_id, creator_id)
 );
 
--- 審査の後で差し替えられないように、置くことだけを許す
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('photos', 'photos', true, 2097152, '{image/jpeg}');
-
-create policy photos_insert on storage.objects for insert to authenticated with check (
-  bucket_id = 'photos'
-  and (storage.foldername(name))[1] = auth.uid()::text
-  and not (auth.jwt() ->> 'is_anonymous')::boolean
-);
-
 create function public.jst_date(at timestamptz) returns date
 language sql immutable
 return (at at time zone 'Asia/Tokyo')::date;
@@ -106,6 +101,19 @@ return (
       = date_trunc('month', public.jst_date(now())::timestamp)
     and (paid_at is not null or created_at > now() - interval '24 hours')
 );
+
+-- 途中で落ちた回は、5分で数えなくなる
+create function public.make_running(created_at timestamptz, done_at timestamptz) returns boolean
+language sql stable
+return done_at is null and created_at > now() - interval '5 minutes';
+
+-- 1セットで言葉から作れるのは20回まで
+create function public.makes_left(set_id uuid) returns int
+language sql stable
+return (
+  select 20 - count(*) from public.makes m
+  where m.set_id = makes_left.set_id and (m.done_at is not null or public.make_running(m.created_at, m.done_at))
+)::int;
 
 -- 表示と抽選は、この割合だけを使う
 create function public.item_rates(set_id uuid) returns table (item_id uuid, rate numeric)
@@ -134,7 +142,7 @@ as $$
   limit 1
 $$;
 
--- 持っていないシークレットは、作った本人のほかには名前と写真を返さない
+-- 持っていないシークレットの名前は、作った本人のほかには返さない。影を描くので設計図は返す
 create function public.item_json(item_id uuid, viewer uuid) returns jsonb
 language sql stable
 as $$
@@ -142,10 +150,9 @@ as $$
     'id', i.id,
     'machineId', s.id,
     'machineName', s.name,
-    'shape', i.shape,
     'name', case when v.visible then i.name end,
-    'photoPath', case when v.visible then i.photo_path end,
-    'model', i.model,
+    'recipe', i.recipe,
+    'words', case when s.creator_id = viewer then i.words end,
     'secret', i.secret,
     'rate', r.rate::float8,
     'owned', h.owned,
@@ -212,13 +219,15 @@ as $$
       'id', s.id,
       'name', s.name,
       'color', s.color,
-      -- 立体の名前を持つ品は運営の機械だけ。退会者の機械は creator_id が空でも運営ではない
-      'official', exists (select from public.items i where i.set_id = s.id and i.shape = 'model'),
+      -- 退会者の機械は creator_id が空でも、言葉から作った品を持つので運営ではない
+      'official', s.creator_id is null
+        and not exists (select from public.items i where i.set_id = s.id and i.words is not null),
       'mine', s.creator_id is not distinct from auth.uid(),
       'status', s.status,
       'note', case when s.creator_id = auth.uid() then s.note end,
+      'makesLeft', case when s.creator_id = auth.uid() then public.makes_left(s.id) end,
       'items', (
-        select jsonb_agg(public.item_json(i.id, auth.uid()) order by i.secret, i.position)
+        select coalesce(jsonb_agg(public.item_json(i.id, auth.uid()) order by i.secret, i.position), '[]')
         from public.items i where i.set_id = s.id
       )
     )
@@ -309,75 +318,129 @@ begin
 end
 $$;
 
-create function public.submit_set(draft jsonb, machine_id uuid default null) returns void
+create function public.valid_set_label(name text, color text) returns boolean
+language sql immutable
+return coalesce(char_length(name) between 1 and 20 and color ~ '^#[0-9a-fA-F]{6}$', false);
+
+-- 直せるのは、自分の作りかけと、戻されてまだ誰も回していないセット。
+-- 行を押さえて、同じセットを直す呼び出しを順番に実行する
+create function public.lock_editable_set(uid uuid, machine_id uuid) returns void
+language plpgsql set search_path = ''
+as $$
+begin
+  perform from public.sets s
+  where s.id = machine_id and s.creator_id = uid and s.status in ('draft', 'returned')
+  for update;
+  if not found or exists (
+    select from public.capsules c join public.items i on i.id = c.item_id where i.set_id = machine_id
+  ) then
+    raise exception 'invalid_set';
+  end if;
+end
+$$;
+
+create function public.start_set(name text, color text) returns uuid
 language plpgsql security definer set search_path = ''
 as $$
 declare
   uid uuid := auth.uid();
-  target uuid := machine_id;
+  machine uuid;
 begin
   if (auth.jwt() ->> 'is_anonymous')::boolean then
     raise exception 'sign_in_required';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(uid::text, 0));
 
-  if target is not null then
-    perform from public.sets s
-    where s.id = target and s.creator_id = uid and s.status = 'returned'
-    for update;
-    if not found or exists (
-      select from public.capsules c join public.items i on i.id = c.item_id where i.set_id = target
-    ) then
-      raise exception 'invalid_set';
-    end if;
+  if not public.valid_set_label(name, color) then
+    raise exception 'invalid_set';
   end if;
+  if exists (select from public.sets s where s.creator_id = uid) and public.coin_balance(uid) < 1 then
+    raise exception 'not_enough_coins';
+  end if;
+  insert into public.sets (creator_id, name, color)
+  values (uid, start_set.name, start_set.color)
+  returning id into machine;
+  return machine;
+end
+$$;
 
-  if jsonb_typeof(draft -> 'items') is distinct from 'array'
-    or coalesce(char_length(draft ->> 'name'), 0) not between 1 and 20
-    or coalesce(draft ->> 'color', '') !~ '^#[0-9a-fA-F]{6}$'
+-- 受け取るのは名前、色、品の順番、品名、シークレットだけ。並べていない品は、並べた品の後ろに残る
+create function public.save_set(machine_id uuid, draft jsonb) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if (auth.jwt() ->> 'is_anonymous')::boolean then
+    raise exception 'sign_in_required';
+  end if;
+  perform public.lock_editable_set(auth.uid(), machine_id);
+
+  if not public.valid_set_label(draft ->> 'name', draft ->> 'color')
+    or jsonb_typeof(draft -> 'items') is distinct from 'array'
   then
     raise exception 'invalid_set';
   end if;
-
   if exists (
     select from jsonb_array_elements(draft -> 'items') e
     where coalesce(char_length(e ->> 'name'), 0) not between 1 and 20
-      or coalesce(e ->> 'shape', '') not in ('badge', 'keychain')
       or jsonb_typeof(e -> 'secret') is distinct from 'boolean'
       or not exists (
-        select from storage.objects o
-        where o.bucket_id = 'photos' and o.name = e ->> 'photoPath'
-          and (storage.foldername(o.name))[1] = uid::text
+        select from public.items i where i.set_id = machine_id and i.id::text = e ->> 'id'
       )
+  ) or (
+    select count(*) <> count(distinct e ->> 'id') from jsonb_array_elements(draft -> 'items') e
   ) then
     raise exception 'invalid_set';
   end if;
 
-  if not (
-    select count(*) filter (where not (e ->> 'secret')::boolean) between 4 and 8
-      and count(*) filter (where (e ->> 'secret')::boolean) <= 2
-    from jsonb_array_elements(draft -> 'items') e
+  update public.sets s set name = draft ->> 'name', color = draft ->> 'color' where s.id = machine_id;
+  update public.items i set name = e ->> 'name', secret = (e ->> 'secret')::boolean
+  from jsonb_array_elements(draft -> 'items') e
+  where i.set_id = machine_id and i.id::text = e ->> 'id';
+  update public.items i set position = o.position
+  from (
+    select x.id, row_number() over (order by t.n nulls last, x.position) as position
+    from public.items x
+    left join jsonb_array_elements(draft -> 'items') with ordinality as t (e, n) on x.id::text = t.e ->> 'id'
+    where x.set_id = machine_id
+  ) o
+  where i.id = o.id;
+end
+$$;
+
+create function public.remove_item(item_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if (auth.jwt() ->> 'is_anonymous')::boolean then
+    raise exception 'sign_in_required';
+  end if;
+  perform public.lock_editable_set(
+    auth.uid(), (select i.set_id from public.items i where i.id = remove_item.item_id)
+  );
+  delete from public.items i where i.id = remove_item.item_id;
+end
+$$;
+
+create function public.submit_set(machine_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if (auth.jwt() ->> 'is_anonymous')::boolean then
+    raise exception 'sign_in_required';
+  end if;
+  perform public.lock_editable_set(auth.uid(), machine_id);
+
+  -- 作っている途中の回があると、審査に出した後で中身が変わる
+  if exists (
+    select from public.makes m where m.set_id = machine_id and public.make_running(m.created_at, m.done_at)
+  ) or not (
+    select count(*) filter (where not i.secret) between 4 and 8 and count(*) filter (where i.secret) <= 2
+    from public.items i where i.set_id = machine_id
   ) then
     raise exception 'invalid_set';
   end if;
 
-  if target is null then
-    if exists (select from public.sets where creator_id = uid) and public.coin_balance(uid) < 1 then
-      raise exception 'not_enough_coins';
-    end if;
-    insert into public.sets (creator_id, name, color)
-    values (uid, draft ->> 'name', draft ->> 'color')
-    returning id into target;
-  else
-    update public.sets
-    set name = draft ->> 'name', color = draft ->> 'color', status = 'pending', note = null
-    where id = target;
-    delete from public.items where set_id = target;
-  end if;
-
-  insert into public.items (set_id, position, name, shape, photo_path, secret)
-  select target, n, e ->> 'name', e ->> 'shape', e ->> 'photoPath', (e ->> 'secret')::boolean
-  from jsonb_array_elements(draft -> 'items') with ordinality as t (e, n);
+  update public.sets s set status = 'pending', note = null where s.id = machine_id;
 end
 $$;
 
@@ -421,7 +484,10 @@ grant execute on function
   public.roll(uuid, text),
   public.list_capsules(),
   public.open_capsule(uuid),
-  public.submit_set(jsonb, uuid),
+  public.start_set(text, text),
+  public.save_set(uuid, jsonb),
+  public.remove_item(uuid),
+  public.submit_set(uuid),
   public.report_machine(uuid),
   public.block_creator(uuid)
 to authenticated;
