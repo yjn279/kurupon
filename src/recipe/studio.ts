@@ -283,12 +283,12 @@ void main(){
         look(0, 0, 0, 0)
       },
       /** passes が1なら動かしている間の1枚。多くすると、目線を少しずつずらして重ねた静止画になる */
-      draw(passes = 1): HTMLCanvasElement {
+      draw(passes = 1, pixels = size): HTMLCanvasElement {
         if (!silhouette) {
           trace(scene, model, key, [stage.lampN.value[0], ...DIRECTIONS.slice(1)], 1)
           stage.keyMap.value = key.texture
         }
-        if (renderer.domElement.width !== size) renderer.setSize(size, size, false)
+        if (renderer.domElement.width !== pixels) renderer.setSize(pixels, pixels, false)
         if (passes === 1) {
           render(scene, camera, null)
           return renderer.domElement

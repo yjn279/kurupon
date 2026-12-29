@@ -5,15 +5,15 @@ import { buildToy, type Model } from './model.ts'
 import { createStudio, TOY_VIEW, type Studio, type View } from './studio.ts'
 
 let studio: Studio | undefined
+export const getStudio = () => (studio ??= createStudio())
 let last: Promise<unknown> = Promise.resolve()
 const photos = new Map<string, Promise<string>>()
 
 async function draw(build: () => Model, view: View, size: number, passes: number) {
   // 1枚ごとに画面の描き直しを待つ。名前と、触ったときの反応を先に見せる
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
-  studio ??= createStudio()
   const model = build()
-  const shot = studio.frame(model, size, view)
+  const shot = getStudio().frame(model, size, view)
   const blob = await new Promise<Blob | null>((resolve) => shot.draw(passes).toBlob(resolve))
   shot.dispose()
   model.dispose()

@@ -2,7 +2,7 @@
 import * as T from 'three'
 import { INKS, type Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
 import { assemble, Piece, toPieces, type Model } from './model.ts'
-import { drum, plate, spin, type Point2, type Point3 } from './shapes.ts'
+import { drum, plate, spin, tube, type Point2, type Point3 } from './shapes.ts'
 import type { View } from './studio.ts'
 
 const RADIAN = Math.PI / 180
@@ -34,16 +34,38 @@ const disk = (parent: T.Object3D, paint: Paint, at: Point3, radius: number, heig
 function face(parent: T.Object3D, back: Paint, line: Paint, at: Point3, radius: number) {
   const group = add(parent, new T.Group(), at, [0, 0, 18])
   group.scale.setScalar(radius / 10)
-  const plaque: Point2[] = [[0, -0.75], [10, -0.75], [10, 0.5], [9.75, 0.75], [0, 0.75]]
+  const plaque: Point2[] = [
+    [0, -0.75],
+    [10, -0.75],
+    [10, 0.5],
+    [9.75, 0.75],
+    [0, 0.75],
+  ]
   add(group, new Piece(spin(plaque, 96), back), [0, 0, 0], [90, 0, 0])
   panel(group, line, [0, 0, 0.76], [19.6, 1.5, 0.35], [0.7, 0.1])
   for (const side of [-1, 1]) panel(group, line, [side * 3, 4, 0.76], [1.85, 3.55, 0.4], [0.92, 0.1])
   panel(group, line, [0, -4, 0.76], [7, 1.6, 0.4], [0.7, 0.1])
 }
 
-/** 窓の中に見えるカプセル。直径は約100 */
-function capsule(paint: Paint) {
-  const cuts = 12
+export const COIN_VIEW: View = { yaw: -19, pitch: 11, lens: 9, zoom: 0.92, floor: false }
+export const CAPSULE_VIEW: View = { yaw: 0, pitch: 12, lens: 12, zoom: 0.8 }
+export const marker = (color: string) => ([INKS.blue, red].some((c) => c === color.toLowerCase()) ? snow : ink)
+
+export function buildCoin() {
+  const root = new T.Group()
+  disk(root, gloss(red), [0, 0, 0], 41, 9, 2)
+  for (const s of [1, -1]) {
+    const side = add(root, new T.Group(), [0, 0, s * 4.5], [0, s < 0 ? 180 : 0, 0])
+    add(side, new Piece(new T.TorusGeometry(35, 1.65, 12, 90), gloss(snow)), [0, 0, 0])
+    face(side, matte(snow), gloss(red), [0, 0, 0.4], 26)
+  }
+  return assemble(root)
+}
+
+/** 直径は約100。手に取る大きさでだけ上下を別々に動かす */
+function capsule(paint: Paint, kind: 'window' | 'outlet' | 'hand' = 'window') {
+  const large = kind === 'hand'
+  const cuts = large ? 40 : 12
   const profile: Point2[] = [
     [0, 0],
     [47.8, 0],
@@ -59,12 +81,40 @@ function capsule(paint: Paint) {
     const angle = 0.105 + (i * (Math.PI / 2 - 0.105)) / cuts
     profile.push([50 * Math.cos(angle), 50 * Math.sin(angle) + 1])
   }
-  const half = spin(profile, 36)
+  const half = spin(profile, large ? 128 : 36)
   const group = new T.Group()
-  add(group, new Piece(half, paint), [0, 0.5, 0])
-  add(group, new Piece(half, paint), [0, -0.5, 0], [0, 0, 180])
-  add(group, new Piece(drum(48.6, 48.6, 2), paint), [0, 0, 0])
+  const ridge =
+    kind !== 'window' &&
+    tube(
+      1.25,
+      [
+        [0, 8, 49.2],
+        [0, 13, 48.2],
+        [0, 18, 46.6],
+        [0, 23, 44.4],
+      ],
+      2,
+    )
+  for (const s of [-1, 1]) {
+    const part = add(group, new T.Group(), [0, s * 0.5, 0], [0, ridge ? s * 11 : 0, s < 0 ? 180 : 0])
+    if (large) part.userData.live = s > 0 ? 'lid' : 'base'
+    add(part, new Piece(half, paint), [0, 0, 0])
+    if (s < 0) add(part, new Piece(drum(48.6, 48.6, 2), paint), [0, -0.5, 0])
+    if (!ridge) continue
+    for (let i = 0; i < 36; i++) {
+      if (i % 18 >= 4 && i % 18 <= 14) add(part, new Piece(ridge, paint), [0, 0, 0], [0, i * 10, 0])
+    }
+    const mark = new T.Shape([new T.Vector2(-4, 5), new T.Vector2(0, 0), new T.Vector2(4, 5)])
+    const triangle = new T.ExtrudeGeometry(mark, { depth: 0.3, bevelSize: 0.3, bevelThickness: 0.2, bevelSegments: 2 })
+    add(part, new Piece(triangle, matte(marker(paint.color))), [0, 7, 49.6], [-11, 0, 0])
+  }
   return group
+}
+
+export function buildCapsule(color: string) {
+  const root = new T.Group()
+  add(root, capsule(gloss(color), 'hand'), [0, 0, 0]).rotation.z = -0.22
+  return assemble(root)
 }
 
 /** 台の上の見本。平たい品は、手前へ少し傾けて上の面を見せる */
@@ -81,7 +131,7 @@ function sample(parent: T.Object3D, recipe: Recipe) {
 }
 
 /** recipe は、窓の台に載せる見本。回す取っ手は live.handle にあり、Z軸の周りに回る */
-export function buildMachine(color: string, recipe: Recipe): Model {
+export function buildMachine(color: string, recipe: Recipe, playable = false): Model {
   const body = gloss(color)
   const root = new T.Group()
   for (const x of [-36, 36]) panel(root, matte(ink), [x, 2, 0], [20, 4, 61], [2, 1])
@@ -151,6 +201,11 @@ export function buildMachine(color: string, recipe: Recipe): Model {
   panel(root, matte(ink), [27, 56, 60.6], [7.4, 27.4, 1.4], [3.6, 0.4])
   panel(root, matte(pit), [27, 56, 61.2], [5.4, 25.4, 0.8], [2.6, 0.2])
   face(root, gloss(red), matte(ink), [44, 66, 58.4], 5.2)
+  if (playable) {
+    const ball = add(root, capsule(body, 'outlet'), [15, 19, 66])
+    ball.userData.live = 'ball'
+    ball.scale.setScalar(0.205)
+  }
   return assemble(root)
 }
 

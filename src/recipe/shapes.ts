@@ -200,9 +200,9 @@ function ball([width, height, depth, round = 1]: number[], print: boolean) {
 }
 
 /** 端の丸い管。曲がりのきつい所ほど細かく刻む */
-function tube(radius: number, points: Point3[]) {
+export function tube(radius: number, points: Point3[], divisions = 24) {
   const curve = new T.CatmullRomCurve3(points.map((point) => new T.Vector3(...point)))
-  const last = 24 * (points.length - 1)
+  const last = divisions * (points.length - 1)
   const way = Array.from({ length: last + 1 }, (_, i) => curve.getPoint(i / last))
   const aim = way.map((_, i) =>
     way[Math.min(last, i + 1)]
