@@ -91,8 +91,18 @@ npx supabase functions deploy
 
 - 匿名のサインインと、手動の口座の結びつけ（manual linking）を有効にする。
 - Apple を有効にし、Client ID に `app.kurupon` を入れる。
-- メールでの新規登録を無効にする。本登録は Apple だけ。
+- 本登録は Apple だけにする。Email を無効にし、Confirm Email は有効のままにして、独自の SMTP は設定しない。Email を無効にしても、匿名の利用者はメールを後から付けられる。Confirm Email が有効なら確認のメールが要り、標準の送信は組織の人の宛先にしか届かない。
 - 匿名のサインインの上限（同じ回線から1時間30人）を引き上げる。携帯の回線は多くの人で共有される。
+
+設定の後に、匿名の利用者が公開の鍵でメールと合言葉を付ける呼び出しが失敗することを確かめる。2つ目がエラーになればよい。成功して `"is_anonymous": false` が返ったら、設定が違う。
+
+```sh
+URL=https://<プロジェクトの ID>.supabase.co
+KEY=<Publishable key>
+TOKEN=$(curl -s "$URL/auth/v1/signup" -H "apikey: $KEY" -H 'Content-Type: application/json' -d '{}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).access_token')
+curl -s -X PUT "$URL/auth/v1/user" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"email":"<組織に入っていないメールアドレス>","password":"check-password-1234"}'
+```
 
 ### App Store Connect と Claude Console
 
@@ -135,10 +145,16 @@ order by latest desc;
 
 ### 振り込み
 
-申請を読み、振り込みは手で行う。振り込んだ申請は手元で記録する。
+まだ振り込んでいない申請を読み、振り込みは手で行う。
 
 ```sql
-select id, user_id, yen, email, created_at from payouts order by created_at;
+select id, user_id, yen, email, created_at from payouts where paid_at is null order by created_at;
+```
+
+振り込んだら印を付ける。
+
+```sql
+update payouts set paid_at = now() where id = '<申請の番号>' and paid_at is null;
 ```
 
 振り込みの前に、返金された購入を持つ人が、申請者の機械を回していないかを確かめる。返金されても作った人の収益は残る。回した人と買った人の番号は、退会しても残る。

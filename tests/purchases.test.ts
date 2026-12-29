@@ -270,6 +270,9 @@ test('G13 月は日本時間で変わる', async () => {
   assert.equal(await yenLeft(user), 10000)
   await insertPurchases(user, [paid(monthStart)])
   assert.equal(await yenLeft(user), 9000)
+  // 先月に始めて今月支払った物は、今月に数える
+  await insertPurchases(user, [{ ...paid(monthStart), created_at: new Date(monthStart - 1000).toISOString() }])
+  assert.equal(await yenLeft(user), 8000)
 })
 
 test('購入を始めるのと取り消すのは本登録の人だけ', async () => {
@@ -283,7 +286,7 @@ test('サーバーだけの関数はアプリから呼べない', async () => {
   const args = { purchase_id: await start(user), coins: 1, transaction_id: 'x', sandbox: false }
   for (const client of [newClient(), user.client]) {
     assert.equal((await client.rpc('confirm_purchase', args)).error?.code, '42501')
-    assert.equal((await client.rpc('refund_purchase', { ...args, refunded: false })).error?.code, '42501')
+    assert.equal((await client.rpc('refund_purchase', { ...args, refunded: false, signed_at: new Date().toISOString() })).error?.code, '42501')
   }
   assert.equal(await coins(user), 0)
 })
@@ -308,6 +311,34 @@ test('G14 同じ返金通知を同時に5回送っても、引くのは1回分�
 
   assert.deepEqual(await notify(notification('REFUND_REVERSED', jws)), ok)
   assert.equal(await coins(user), 13)
+})
+
+test('G14 取り消しの後に届いた古い返金通知では引かない', async () => {
+  const { user, jws } = await bought()
+  const refund = notification('REFUND', jws)
+  assert.deepEqual(await notify(refund), ok)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.deepEqual(await notify(notification('REFUND_REVERSED', jws)), ok)
+  assert.deepEqual(await notify(refund), ok)
+  assert.equal(await coins(user), 1)
+})
+
+test('G14 返金済みの印がある取引は、残高に入れずに受け付ける', async () => {
+  const user = await registeredUser()
+  const id = await start(user)
+  assert.deepEqual(await confirm(user, transaction(id, { revocationDate: Date.now() })), ok)
+  assert.equal(await coins(user), 0)
+  assert.ok((await row(id)).refunded_at)
+})
+
+test('G14 返金が取り消された後は、古い取引が送り直されても引かない', async () => {
+  const { user, id, jws } = await bought()
+  assert.deepEqual(await notify(notification('REFUND', jws)), ok)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.deepEqual(await notify(notification('REFUND_REVERSED', jws)), ok)
+  const stale = transaction(id, { transactionId: (await row(id)).transaction_id, revocationDate: Date.now() })
+  assert.deepEqual(await confirm(user, stale), ok)
+  assert.equal(await coins(user), 1)
 })
 
 test('G14 使った後の返金はマイナスになり、品と収益は変わらない', async () => {

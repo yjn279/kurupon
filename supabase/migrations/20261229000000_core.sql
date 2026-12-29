@@ -62,6 +62,8 @@ create table public.purchases (
   transaction_id text unique,
   paid_at timestamptz,
   refunded_at timestamptz,
+  -- 反映した返金通知のうち、いちばん新しい物の署名の日時
+  refund_notified_at timestamptz,
   sandbox boolean not null default false
 );
 create index on public.purchases (user_id);
@@ -97,9 +99,22 @@ create table public.payouts (
   user_id uuid references auth.users on delete set null,
   yen int not null check (yen > 0),
   email text not null check (email like '_%@_%'),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- 振り込んだ日時。運営が書く
+  paid_at timestamptz
 );
 create index on public.payouts (user_id);
+
+-- 権限に加えた2段目の守り。方針を作らないので、表の持ち主とサーバーのほかは1行も読み書きできない
+alter table public.sets enable row level security;
+alter table public.items enable row level security;
+alter table public.makes enable row level security;
+alter table public.capsules enable row level security;
+alter table public.purchases enable row level security;
+alter table public.reports enable row level security;
+alter table public.blocks enable row level security;
+alter table public.trades enable row level security;
+alter table public.payouts enable row level security;
 
 create function public.jst_date(at timestamptz) returns date
 language sql immutable
@@ -136,15 +151,16 @@ language sql stable
 return public.earned_yen(uid)
   - (select coalesce(sum(yen), 0)::int from public.payouts where user_id = uid);
 
--- 月の枠には、支払い済みと、始めて24時間以内の未払いを数える
+-- 月の枠には、今月支払いが済んだ物と、始めて24時間以内の未払いを数える
 create function public.coin_yen_left(uid uuid) returns int
 language sql stable
 return (
   select greatest(10000 - 100 * coalesce(sum(coins), 0), 0)::int from public.purchases
-  where user_id = uid
-    and date_trunc('month', public.jst_date(created_at)::timestamp)
+  where user_id = uid and case
+    when paid_at is null then created_at > now() - interval '24 hours'
+    else date_trunc('month', public.jst_date(paid_at)::timestamp)
       = date_trunc('month', public.jst_date(now())::timestamp)
-    and (paid_at is not null or created_at > now() - interval '24 hours')
+  end
 );
 
 -- 途中で落ちた回は、5分で数えなくなる

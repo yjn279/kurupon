@@ -79,11 +79,17 @@ export function checkApp(claims: Record<string, unknown>) {
 export async function verifyTransaction(jws: unknown) {
   const claims = await verifySigned(jws)
   checkApp(claims)
-  const { productId, quantity, appAccountToken, transactionId, environment } = claims
+  const { productId, quantity, appAccountToken, transactionId, environment, revocationDate } = claims
   const coins = COINS.get(productId as string)
   check(coins, '品番')
   check(quantity === 1, '数量')
   check(typeof appAccountToken === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(appAccountToken), '購入の番号')
   check(typeof transactionId === 'string' && transactionId, '取引の番号')
-  return { purchase_id: appAccountToken, coins, transaction_id: transactionId, sandbox: environment === 'Sandbox' }
+  return {
+    purchase_id: appAccountToken,
+    coins,
+    transaction_id: transactionId,
+    sandbox: environment === 'Sandbox',
+    revoked: revocationDate !== undefined,
+  }
 }

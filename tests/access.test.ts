@@ -48,6 +48,13 @@ test('G10 どの表とビューにも権限が無い', () => {
   assert.deepEqual(granted, [])
 })
 
+test('G10 すべての表で RLS が有効', () => {
+  const open = sql(
+    `select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity`,
+  )
+  assert.deepEqual(open, [])
+})
+
 test('G10 表とビューの読み書きは、実際の呼び出しでも拒まれる', async () => {
   const clients = [newClient(), (await anonymousUser()).client, (await registeredUser()).client]
   const names = relations()

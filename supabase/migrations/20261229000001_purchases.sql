@@ -32,15 +32,22 @@ begin
 end
 $$;
 
--- 署名を確かめた取引だけを受け取る。サーバーだけが呼べる
-create function public.confirm_purchase(purchase_id uuid, coins int, transaction_id text, sandbox boolean) returns void
+-- 署名を確かめた取引だけを受け取る。サーバーだけが呼べる。
+-- revoked は取引に返金済みの印がある物で、返金した購入として記録する。返金通知が届いた後は、通知に従う
+create function public.confirm_purchase(
+  purchase_id uuid, coins int, transaction_id text, sandbox boolean, revoked boolean default false
+) returns void
 language plpgsql set search_path = ''
 as $$
 begin
   update public.purchases p
   set transaction_id = confirm_purchase.transaction_id,
     paid_at = coalesce(p.paid_at, now()),
-    sandbox = confirm_purchase.sandbox
+    sandbox = confirm_purchase.sandbox,
+    refunded_at = case
+      when revoked and p.refund_notified_at is null then coalesce(p.refunded_at, now())
+      else p.refunded_at
+    end
   where p.id = purchase_id
     and p.coins = confirm_purchase.coins
     and (p.transaction_id is null or p.transaction_id = confirm_purchase.transaction_id);
@@ -50,17 +57,19 @@ begin
 end
 $$;
 
--- 返金された取引は支払い済みでもあるので、支払いの確認より先に届いても同じ結果になる
+-- 返金された取引は支払い済みでもあるので、支払いの確認より先に届いても同じ結果になる。
+-- 通知は遅れて送り直されるので、署名の日時が反映済みより新しい物だけを使う
 create function public.refund_purchase(
-  purchase_id uuid, coins int, transaction_id text, sandbox boolean, refunded boolean
+  purchase_id uuid, coins int, transaction_id text, sandbox boolean, refunded boolean, signed_at timestamptz
 ) returns void
 language plpgsql set search_path = ''
 as $$
 begin
   perform public.confirm_purchase(purchase_id, coins, transaction_id, sandbox);
   update public.purchases p
-  set refunded_at = case when refunded then coalesce(p.refunded_at, now()) end
-  where p.id = purchase_id;
+  set refunded_at = case when refunded then coalesce(p.refunded_at, now()) end,
+    refund_notified_at = signed_at
+  where p.id = purchase_id and (p.refund_notified_at is null or p.refund_notified_at < signed_at);
 end
 $$;
 
