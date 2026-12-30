@@ -1,17 +1,12 @@
 import { Component, Suspense, use, useEffect, useRef, type ReactNode } from 'react'
-import { toyPhoto, want } from '@/recipe/photos'
+import { openAlbum, toyPhoto, want } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 
-/** 品の絵の1辺。どの画面も同じ大きさで描き、同じ絵を使い回す */
+/** 並べる絵の1辺。どの画面も同じ大きさで描き、同じ絵を使い回す */
 export const PICTURE = 160
 
-/** 描き終わるまで待つ静止画。Suspense で包む */
-export function Picture({ url }: { url: Promise<string> }) {
-  return <img alt="" src={use(url)} />
-}
-
-/** 絵ができるまでの置き場所。画面に入っている間は、先に描いてもらう */
-function Place({ url }: { url: Promise<string> }) {
+/** 絵ができるまでの目印。画面に入っている間は、先に描いてもらう */
+function Waiting({ url }: { url: Promise<string> }) {
   const place = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     const watch = new IntersectionObserver(([{ isIntersecting }]) => want(url, isIntersecting))
@@ -24,20 +19,38 @@ function Place({ url }: { url: Promise<string> }) {
   return <span ref={place} />
 }
 
-export function ItemPicture({ item }: { item: SceneItem }) {
-  const url = toyPhoto(item.recipe, item.silhouette, Math.round(PICTURE * devicePixelRatio))
+function Drawn({ url }: { url: Promise<string> }) {
+  return <img alt="" src={use(url)} />
+}
+
+/** 並べて見せる静止画。できるまでは、置き場所に床の影だけを出す */
+export function Picture({ url }: { url: Promise<string> }) {
   return (
-    <Suspense fallback={<Place url={url} />}>
-      <Picture url={url} />
-    </Suspense>
+    <span className="photo">
+      <Suspense fallback={<Waiting url={url} />}>
+        <Drawn url={url} />
+      </Suspense>
+    </span>
   )
 }
 
-type Props = { onError: (message: string) => Promise<void>; children: ReactNode }
+export const itemPhoto = ({ recipe, silhouette }: SceneItem) =>
+  toyPhoto(recipe, silhouette, Math.round(PICTURE * devicePixelRatio))
 
-/** 描けなかったことを、画面の側へ知らせる */
-export class Watch extends Component<Props, { failed: boolean }> {
+export function ItemPicture({ item }: { item: SceneItem }) {
+  return <Picture url={itemPhoto(item)} />
+}
+
+type Props = { drawing: string; onError: (message: string) => Promise<void>; children: ReactNode }
+
+/** 絵を並べる所を包む。端末に残した絵を使えるようにし、描けなかったことは画面の側へ知らせる */
+export class Pictures extends Component<Props, { failed: boolean }> {
   state = { failed: false }
+
+  constructor(props: Props) {
+    super(props)
+    openAlbum(props.drawing)
+  }
 
   static getDerivedStateFromError() {
     return { failed: true }

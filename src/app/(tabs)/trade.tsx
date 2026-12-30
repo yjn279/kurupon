@@ -2,25 +2,26 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { acceptTrade, ApiError, cancelTrade, listTrades, type Trade } from '@/lib'
+import { acceptTrade, ApiError, cancelTrade, listTrades, replyLost, type Trade } from '@/lib'
 import TradesStage from '@/scenes/TradesStage'
 import { farewell, getting, giving, toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
-import { replyLost, useSwapped } from '@/ui/swapped'
+import { useSwapped } from '@/ui/swapped'
 import { space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
 /** 応じる前、返事待ち、返事が届かず送り直す前 */
+const ask = {
+  title: 'とりかえますか？',
+  note: 'その場で入れ替わります。\n元には戻せません。',
+  action: 'とりかえる',
+  back: 'やめておく',
+}
 const words = {
-  ask: {
-    title: 'とりかえますか？',
-    note: 'その場で入れ替わります。\n元には戻せません。',
-    action: 'とりかえる',
-    back: 'やめておく',
-  },
-  busy: { title: 'とりかえています', note: '', action: 'とりかえる' },
+  ask,
+  busy: { ...ask, title: 'とりかえています' },
   unsure: {
     title: '電波が切れました',
     note: '入れ替わったかどうか、まだ分かりません。\nつながったら、確かめられます。',
@@ -116,7 +117,7 @@ export default function Trades() {
                 id: picked.id,
                 give: giving(picked.want),
                 get: getting(picked.give),
-                warning: step === 'ask' ? farewell(picked.want) : undefined,
+                warning: step === 'unsure' ? undefined : farewell(picked.want),
                 busy: step === 'busy',
                 done: false,
               },

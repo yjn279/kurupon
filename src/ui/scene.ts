@@ -1,3 +1,4 @@
+import Constants from 'expo-constants'
 import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
 import { AccessibilityInfo, useWindowDimensions } from 'react-native'
@@ -26,6 +27,7 @@ export function useScene(setError: (error: ApiError) => void) {
   const { fontScale } = useWindowDimensions()
   const reduceMotion = useReduceMotion()
   return {
+    drawing: Constants.expoConfig!.extra!.drawing as string,
     fontScale,
     reduceMotion,
     onHaptic: async (kind: Feedback) => Haptics.impactAsync(strength[kind]),

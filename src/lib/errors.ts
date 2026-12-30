@@ -36,3 +36,6 @@ export class ApiError extends Error {
 /** サーバーが返すエラーの名前を ApiError にする。知らない名前は unexpected */
 export const serverError = (name: unknown, cause: unknown) =>
   new ApiError(CODES.find((code) => code === name) ?? 'unexpected', { cause })
+
+/** 返事が届かなかった失敗。サーバーでは済んでいることがある */
+export const replyLost = ({ code }: ApiError) => code === 'network' || code === 'unexpected'

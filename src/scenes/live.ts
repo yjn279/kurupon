@@ -8,6 +8,8 @@ import { motion } from '@/ui/theme'
 import { play, unlock, type Sound } from './sound'
 
 export type Common = {
+  /** 描く仕組みの指紋 */
+  drawing: string
   fontScale: number
   reduceMotion: boolean
   height: number
@@ -160,5 +162,7 @@ export function useLive(props: Common) {
     }, after)
     buzzes.current.add(timer)
   }
-  return { stop, animate, wait, fail, feel, play, unlock }
+  /** 部品のいちばん外に付ける。iPhone は、触れたときか離したときに用意しないと音が鳴らない */
+  const touched = { onPointerDownCapture: unlock, onPointerUpCapture: unlock }
+  return { stop, animate, wait, fail, feel, play, touched }
 }

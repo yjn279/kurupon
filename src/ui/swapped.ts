@@ -4,9 +4,6 @@ import { seeTrade, type ApiError, type Trade } from '@/lib'
 import { arrive } from './arrival'
 import { got, toScene } from './items'
 
-/** 交換を送った後の、返事が届かなかった失敗。済んだかどうかは、同じ番号で送り直すと分かる */
-export const replyLost = ({ code }: ApiError) => code === 'network' || code === 'unexpected'
-
 /**
  * 成立した交換を、1件ずつ1回だけ見せる。見せると一覧から消えるので、閉じるまではここで持つ。
  * 返す値は、そのまま一覧の部品へ渡す

@@ -48,12 +48,11 @@ const css =
 .play .explain { padding-bottom:${space.large}px; word-break:keep-all; overflow-wrap:anywhere }
 .play .explain:not(.quiet) { animation:appear ${motion.appear}ms }
 .play .quiet { visibility:hidden }
-@keyframes appear { from { opacity:0 } }
 `
 
 export default function ItemStage(props: Props) {
   const { item, capsuleColor, reduceMotion, fontScale, secret, making, origin, failures = 0 } = props
-  const { stop, animate, wait, feel, play, fail, unlock } = useLive(props)
+  const { stop, animate, wait, feel, play, fail, touched } = useLive(props)
   const latest = useRef(props)
   latest.current = props
   const shell = useRef<HTMLCanvasElement>(null)
@@ -492,8 +491,7 @@ export default function ItemStage(props: Props) {
     <div
       className={origin === undefined ? 'play held' : 'play held hand'}
       style={{ height: props.height, visibility: away ? 'hidden' : undefined }}
-      onPointerDownCapture={unlock}
-      onPointerUpCapture={unlock}
+      {...touched}
     >
       <style>{css}</style>
       <div

@@ -379,15 +379,7 @@ async function trade(page, other, shoot, errors) {
   await page.getByRole('button', { name: mine.name }).tap()
   await wait(page, 'さわる')
   // 出した返事だけが届かないときは、同じ番号で送り直す。募集は1件のまま
-  await page.evaluate(() => {
-    const send = window.fetch
-    window.fetch = async function (input, ...args) {
-      if (!String(input).endsWith('/offer_trade')) return send.call(window, input, ...args)
-      window.fetch = send
-      await send.call(window, input, ...args)
-      throw new TypeError('通信切れ')
-    }
-  })
+  await lose(page, '/offer_trade', true)
   await offer(async () => {
     await reading(page, '電波が切れました')
     await shoot('unsure')
@@ -427,6 +419,7 @@ async function trade(page, other, shoot, errors) {
 async function moderation(page, shoot) {
   await tap(page, 'まちかど雑貨')
   await wait(page, 'コインを1枚入れる')
+  await drawn(page, '.prizes .photo')
   assert.equal(await page.locator('.prizes img').count(), 10)
   await shoot('ten')
   await page.locator('.odds').evaluate((odds) => odds.parentElement.scrollTo(0, 1000))

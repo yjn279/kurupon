@@ -3,7 +3,7 @@
 import type { SceneItem } from '@/ui/scene'
 import { color, size, space, stageCss } from '@/ui/theme'
 import { useLive, type Common } from './live'
-import { Watch } from './Picture'
+import { Pictures } from './Picture'
 import { Arrows, listCss, Side, Swap, type SwapView } from './Swap'
 
 type Pair = { id: string; give: SceneItem; get: SceneItem; count: number }
@@ -34,17 +34,14 @@ const css =
 .play .heads { padding-top:${space.large}px; color:${color.quiet} }
 .play .why { width:100%; margin:0; padding:${space.large}px ${space.side}px 0; font-size:inherit; font-weight:800; text-align:left }
 .play .nobody { width:40%; height:auto; margin:auto }
-.list { display:flex; flex-direction:column }
-.list .scroll { flex:1 1 0; width:100%; min-height:0; overflow-y:auto; overscroll-behavior:contain }
-.list .fixed { padding:${space.small}px 0 }
-.list .fixed:has(.main) { padding-bottom:${space.side}px }
-.list .fixed:not(:has(.main)) { border-top:1px solid ${color.line} }
+.list .foot { padding-bottom:${space.small}px }
+.list .foot:not(:has(.main)) { border-top:1px solid ${color.line} }
 .arrows + small { display:block; color:${color.ink}; font-size:.88em; white-space:nowrap }
 `
 
 export default function TradesStage(props: Props) {
   const { fontScale, title, lead, ready, mine, others, swap } = props
-  const { feel, unlock, fail } = useLive(props)
+  const { feel, touched, fail } = useLive(props)
   const none = ready.length + mine.length + others.length === 0
   const run = (work: Promise<void>) => void work.catch(fail)
   const inside = ({ give, get, count }: Pair, live: boolean) => (
@@ -58,9 +55,9 @@ export default function TradesStage(props: Props) {
     </>
   )
   return (
-    <Watch onError={props.onError}>
+    <Pictures drawing={props.drawing} onError={props.onError}>
       <style>{css}</style>
-      <div className="stage" style={{ height: props.height }} onPointerDownCapture={unlock}>
+      <div className="stage tab" style={{ height: props.height }} {...touched}>
         {swap && (
           <Swap
             key={swap.id}
@@ -72,7 +69,7 @@ export default function TradesStage(props: Props) {
             onBack={() => run(props.onBack())}
           />
         )}
-        <div className="play list" style={{ height: '100%', fontSize: size.machine * fontScale }} inert={!!swap}>
+        <div className="play column list" style={{ height: '100%', fontSize: size.machine * fontScale }} inert={!!swap}>
           <section className="scroll">
             <div className="top">
               <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
@@ -127,7 +124,7 @@ export default function TradesStage(props: Props) {
               ))}
             </ul>
           </section>
-          <div className="fixed">
+          <div className="foot">
             <button
               className={none ? 'main' : undefined}
               style={{ fontSize: size.body * fontScale }}
@@ -138,6 +135,6 @@ export default function TradesStage(props: Props) {
           </div>
         </div>
       </div>
-    </Watch>
+    </Pictures>
   )
 }

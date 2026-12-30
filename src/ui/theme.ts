@@ -76,8 +76,18 @@ export const motion = {
   swap: 720,
 }
 
-export const stageCss = `
+/** 並べる絵。できるまでは、置き場所に床の影だけを出す */
+export const photoCss = `
 body { margin:0 }
+@keyframes appear { from { opacity:0 } }
+.photo { display:block; position:relative; aspect-ratio:1; margin:0 auto }
+.photo img { display:block; width:100%; animation:appear ${motion.appear}ms }
+.photo:not(:has(img))::before { content:''; position:absolute; inset:auto 12% 6%; height:18%; background:radial-gradient(closest-side, ${color.shade}, transparent) }
+@media (prefers-reduced-motion) { .photo, .photo img { transition:none !important; animation:none !important } }
+`
+
+export const stageCss = `
+${photoCss}
 .play { width:100%; min-width:0; font-family: -apple-system, system-ui, sans-serif; color:${color.ink}; text-align:center; font-weight:700; overflow-y:auto; overscroll-behavior:contain; -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100% }
 .play * { box-sizing:border-box; flex-shrink:0; text-wrap:balance; overflow-wrap:anywhere }
 .play section { min-height:100%; display:flex; flex-direction:column; align-items:center; max-width:480px; margin:auto }
@@ -86,8 +96,13 @@ body { margin:0 }
 .play button.main { min-height:${size.button}px; border-radius:${size.button / 2}px; color:${color.onPress}; background:${color.press}; margin-top:${space.small}px; width:calc(100% - ${space.side * 2}px) }
 .play button:disabled { cursor:default }
 .play button:disabled:active { opacity:1 }
-.stage { position:relative; display:flex; flex-direction:column; overflow:hidden }
-.play.stage section { flex:1 1 0; min-height:0; width:100%; overflow:hidden auto; overscroll-behavior:contain }
+/* 返事や用意を待つ間 */
+.play button.wait { opacity:.76 }
+.play button.main.wait { opacity:1; color:${color.ink}; background:${color.line} }
+.stage { position:relative; overflow:hidden }
+/* 言葉とボタンを下に固定し、上だけを送る */
+.play.column { display:flex; flex-direction:column; overflow:hidden }
+.play .scroll { flex:1 1 0; width:100%; min-height:0; overflow:hidden auto; overscroll-behavior:contain }
 .play .foot { width:100%; max-width:480px; margin:0 auto; padding-top:${space.small}px; background:${color.ground} }
 .play .dot { display:inline-block; height:.62em; width:.62em; border-radius:50%; background:${color.free}; margin-right:.4em }
 .play canvas, .play svg { display:block; position:absolute; width:100%; height:100%; inset:0; pointer-events:none }

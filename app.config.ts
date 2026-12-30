@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ExpoConfig } from 'expo/config'
 
 const requiredInProduction = [
@@ -14,6 +17,16 @@ if (process.env.APP_ENV === 'production') {
   if (missing.length > 0) throw new Error(`本番の設定が足りません: ${missing.join(', ')}`)
 }
 
+/** 絵を描く仕組みの指紋。端末に残した絵は、これが変わると使わない */
+function drawing() {
+  const files = ['package-lock.json']
+  for (const folder of ['src/recipe', 'supabase/functions/_shared/recipe'])
+    files.push(...readdirSync(join(import.meta.dirname, folder)).map((file) => join(folder, file)))
+  const hash = createHash('sha256')
+  for (const file of files.sort()) hash.update(readFileSync(join(import.meta.dirname, file)))
+  return hash.digest('hex').slice(0, 16)
+}
+
 const config: ExpoConfig = {
   name: 'くるポン',
   slug: 'kurupon',
@@ -27,6 +40,7 @@ const config: ExpoConfig = {
     usesAppleSignIn: true,
     config: { usesNonExemptEncryption: false },
   },
+  extra: { drawing: drawing() },
   plugins: ['expo-router', 'expo-apple-authentication', 'expo-iap'],
 }
 

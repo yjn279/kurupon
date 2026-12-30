@@ -29,28 +29,26 @@ type Props = Omit<SwapView, 'id'> & {
   onBack: () => void
 }
 
-/** 品を並べる画面に共通の見た目。絵ができるまでは、置き場所に床の影だけを出す */
+/** 品を並べる画面に共通の見た目 */
 export const listCss = `
-@keyframes appear { from { opacity:0 } }
-.play h1 { margin:0; word-break:keep-all; font-weight:800; line-height:1.3; letter-spacing:-1px }
+.play h1 { margin:0; word-break:keep-all; font-weight:900; line-height:1.3; letter-spacing:-1px }
 .play p { margin:0; word-break:keep-all; padding:${space.small}px ${space.side}px; white-space:pre-line }
 .play .top { width:100%; padding:0 ${space.side}px; text-align:left }
 .play .top p { padding:${space.small}px 0 0 }
 .pair { display:grid; grid-template-columns:1fr ${size.button}px 1fr; align-items:center; width:100%; padding:0 ${space.small}px; line-height:1.35 }
 .side { min-width:0; align-self:start }
-.side .photo { display:block; position:relative; aspect-ratio:1; max-width:${PICTURE}px; margin:0 auto }
-.side img { display:block; width:100%; animation:appear ${motion.appear}ms }
+.side .photo { max-width:${PICTURE}px }
 .side small { display:flex; justify-content:center; white-space:nowrap; color:${color.quiet}; font-size:.88em }
 .play .arrows { position:static; width:${size.button}px; height:${size.button}px; border-radius:50% }
-:is(.toy, .photo):not(:has(img))::before { content:''; position:absolute; inset:auto 12% 6%; height:18%; background:radial-gradient(closest-side, ${color.shade}, transparent) }
-.stage { position:relative; overflow:hidden }
-.swap { position:absolute; inset:0; z-index:9; display:flex; flex-direction:column; background:${color.ground}; font-family:-apple-system, system-ui, sans-serif; animation:appear ${motion.appear}ms }
+.swap { position:absolute; inset:0; z-index:9; background:${color.ground}; animation:appear ${motion.appear}ms }
 /* 低い画面や大きい文字では、言葉を残して絵を縮める */
-.swap .scroll { flex:1 1 0; min-height:0; overflow:hidden auto; container-type:size; display:flex; flex-direction:column; align-items:center; padding-top:${space.medium}px }
+.swap .scroll { container-type:size; display:flex; flex-direction:column; align-items:center; padding-top:${space.medium}px }
 .swap .photo { max-width:min(${PICTURE}px, 50cqh - 56px) }
 .swap .pair { margin:auto 0 }
-.swap .fixed { padding:0 0 ${space.medium}px }
-.swap .fixed b { display:block; margin-bottom:${space.small}px; font-weight:800; font-size:1.2em; line-height:1.3 }
+.swap .foot { padding:0 }
+/* 画面を切り替える帯のすぐ上に置くとき */
+.tab .foot:has(.main) { padding-bottom:${space.side}px }
+.swap .foot b { display:block; margin-bottom:${space.small}px; font-weight:800; font-size:1.2em; line-height:1.3 }
 @media (prefers-reduced-motion) { .play * { transition:none !important; animation:none !important } }
 `
 
@@ -85,9 +83,7 @@ export function Side({ item, note }: { item: SceneItem; note?: string }) {
   return (
     <span className="side">
       {note && <small>{note}</small>}
-      <span className="photo">
-        <ItemPicture item={item} />
-      </span>
+      <ItemPicture item={item} />
       {item.label}
       <small>{item.sub}</small>
     </span>
@@ -118,7 +114,7 @@ export function Swap(props: Props) {
     right.animate([{}, { transform: `translateX(${aside}px) scale(${grow})` }], timing)
   }, [done])
   return (
-    <div className="play swap" role="dialog" aria-label={title}>
+    <div className="play column swap" role="dialog" aria-label={title}>
       <div className="scroll">
         <h1 aria-live="polite" style={{ fontSize: size.title * fontScale }}>
           {title}
@@ -131,16 +127,26 @@ export function Swap(props: Props) {
           <Side item={get} note={done ? 'きょうから、うちの子' : 'もらう品'} />
         </div>
       </div>
-      <div className="fixed" style={{ fontSize: size.machine * fontScale }}>
+      <div className="foot" style={{ fontSize: size.machine * fontScale }}>
         <p>
           {warning && <b>{warning}</b>}
           {note}
         </p>
-        <button className="main" style={{ fontSize: size.body * fontScale }} disabled={busy} onClick={props.onAction}>
+        <button
+          className={busy ? 'main wait' : 'main'}
+          style={{ fontSize: size.body * fontScale }}
+          disabled={busy}
+          onClick={props.onAction}
+        >
           {action}
         </button>
         {back && (
-          <button style={{ fontSize: size.body * fontScale }} disabled={busy} onClick={props.onBack}>
+          <button
+            className={busy ? 'wait' : undefined}
+            style={{ fontSize: size.body * fontScale }}
+            disabled={busy}
+            onClick={props.onBack}
+          >
             {back}
           </button>
         )}

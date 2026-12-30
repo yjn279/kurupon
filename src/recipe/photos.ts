@@ -1,12 +1,14 @@
 // 並べて見せる静止画。描画の場所を1つだけ持ち、見えている物から1枚ずつ描く。同じ絵は1度しか描かず、端末に残して次も使う
 import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
-import { buildMachine, MACHINE_VIEW } from './machine.ts'
+import { buildCapsule, buildMachine, CAPSULE_VIEW, MACHINE_VIEW } from './machine.ts'
 import { buildToy, type Model } from './model.ts'
 import { createStudio, TOY_VIEW, type Studio, type View } from './studio.ts'
 
 let studio: Studio | undefined
 export const getStudio = () => (studio ??= createStudio())
 const photos = new Map<string, Promise<string>>()
+/** 端末に残っているかを、まだ調べている絵 */
+const reading = new Set<Promise<unknown>>()
 /** 描くのを待っている絵 */
 const waiting: { key: string; start: () => Promise<void> }[] = []
 /** 画面に見えている、まだ無い絵 */
@@ -19,23 +21,25 @@ const done = <Result>(request: IDBRequest<Result>) =>
     request.onerror = () => reject(request.error)
   })
 
-let album: string | undefined
+/** 端末に残した絵の置き場。どの画面も同じ所を使う。開発中は残さない */
+let album: Promise<string> | undefined
 
-/**
- * 端末に残した絵を読み書きする。書き出したスクリプトの名前は中身から決まるので、置き場の名前に入れておけば、
- * 描く仕組みが変わったときに前の絵は出ない。開発中は名前が変わらないので残さない
- */
-async function keep<Result>(use: (store: IDBObjectStore) => IDBRequest<Result>): Promise<Result | undefined> {
+/** 置き場を決める。drawing は描く仕組みの指紋で、これが変わる前の絵は捨てる。絵を頼む前に呼ぶ */
+export function openAlbum(drawing: string) {
   if (__DEV__) return
-  if (!album) {
-    const file = (path: string) => path.split('/').pop()!
-    const page = `photos ${file(location.pathname)} `
-    album = page + Array.from(document.scripts, ({ src }) => file(src)).join('')
-    for (const { name = '' } of await indexedDB.databases()) {
-      if (name.startsWith(page) && name !== album) indexedDB.deleteDatabase(name)
+  album ??= (async () => {
+    const name = 'photos ' + drawing
+    for (const { name: old = '' } of await indexedDB.databases()) {
+      if (old.startsWith('photos ') && old !== name) indexedDB.deleteDatabase(old)
     }
-  }
-  const opening = indexedDB.open(album)
+    return name
+  })()
+}
+
+/** 端末に残した絵を読み書きする */
+async function keep<Result>(use: (store: IDBObjectStore) => IDBRequest<Result>): Promise<Result | undefined> {
+  if (!album) return
+  const opening = indexedDB.open(await album)
   opening.onupgradeneeded = () => opening.result.createObjectStore('photos')
   const base = await done(opening)
   try {
@@ -60,28 +64,35 @@ async function draw(build: () => Model, view: View, size: number, passes: number
 async function work() {
   drawing = true
   while (waiting.length) {
+    // 残っている絵を全部出してから、無い絵を描く
+    await Promise.allSettled(reading)
     const seen = waiting.findIndex(({ key }) => wanted.has(key))
     await waiting.splice(Math.max(0, seen), 1)[0].start()
   }
   drawing = false
 }
 
+/** 端末に残っていればそれを、無ければ順番が来たら描く */
+async function find(key: string, paint: () => Promise<ArrayBuffer>) {
+  const read = keep((store): IDBRequest<ArrayBuffer | undefined> => store.get(key))
+  reading.add(read)
+  const kept = await read.finally(() => reading.delete(read))
+  if (kept) return kept
+  const drawn = await new Promise<ArrayBuffer>((resolve, reject) => {
+    waiting.push({ key, start: () => paint().then(resolve, reject) })
+    if (!drawing) void work()
+  })
+  void keep((store) => store.put(drawn, key))
+  return drawn
+}
+
 /** passes は1枚に重ねる回数。多いほど、縁と影のざらつきが消える */
 function photo(key: string, build: () => Model, view: View, size: number, passes: number) {
   const known = photos.get(key)
   if (known) return known
-  const bytes = keep((store): IDBRequest<ArrayBuffer | undefined> => store.get(key)).then(
-    (kept) =>
-      kept ??
-      new Promise<ArrayBuffer>((resolve, reject) => {
-        waiting.push({ key, start: () => draw(build, view, size, passes).then(resolve, reject) })
-        if (!drawing) void work()
-      }).then((drawn) => {
-        void keep((store) => store.put(drawn, key))
-        return drawn
-      }),
+  const url = find(key, () => draw(build, view, size, passes)).then((bytes) =>
+    URL.createObjectURL(new Blob([bytes], { type: 'image/png' })),
   )
-  const url = bytes.then((bytes) => URL.createObjectURL(new Blob([bytes], { type: 'image/png' })))
   photos.set(key, url)
   // 失敗は url を待つ側に届く。もう一度頼めば描き直す
   url.catch(() => photos.delete(key))
@@ -100,6 +111,10 @@ export function want(url: Promise<string>, visible: boolean) {
 /** 見本を載せた機械の絵の URL。size は1辺の画素の数 */
 export const machinePhoto = (color: string, sample: Recipe, size: number) =>
   photo(JSON.stringify([color, sample, size]), () => buildMachine(color, sample), MACHINE_VIEW, size, 8)
+
+/** 閉じたカプセルの絵の URL */
+export const capsulePhoto = (color: string, size: number) =>
+  photo(JSON.stringify([color, size]), () => buildCapsule(color), CAPSULE_VIEW, size, 8)
 
 /** 品の絵の URL */
 export const toyPhoto = (recipe: Recipe, silhouette: boolean, size: number) =>

@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { buildCoin, buildMachine, COIN_VIEW, MACHINE_VIEW } from '@/recipe/machine'
-import { toyPhoto } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 import { color, size, space, stageCss, motion } from '@/ui/theme'
 import ItemStage, { type Origin } from './ItemStage'
 import { clamp, drag, ease, mount, useLive, type Common } from './live'
+import { ItemPicture, itemPhoto, Pictures } from './Picture'
 
 type Props = Common & {
   color: string
@@ -46,7 +46,7 @@ const css =
 .play .odds { display:flex; flex-wrap:wrap; justify-content:center; gap:0 1.4em; width:100%; border-top:1px solid ${color.line}; padding:${space.medium}px ${space.medium}px ${space.small}px }
 .play .prizes { display:flex; width:100%; justify-content:center; flex-wrap:wrap; gap:6px 0; padding:0 ${space.medium}px ${space.small}px; line-height:1.24; letter-spacing:-.05em }
 .prizes > div { width:25%; padding:0 2px }
-.prizes img, .prizes .empty { display:block; width:min(74px,100%); aspect-ratio:1; margin:auto }
+.prizes .photo { width:min(74px,100%) }
 .prizes.wide > div { width:33.33% }
 @media(max-width:340px){.prizes > div { width:33.33% }}
 .play .steps { display:flex; flex-wrap:wrap; gap:0 26px; justify-content:center; color:${color.quiet} }
@@ -54,7 +54,6 @@ const css =
 .steps span+span:before { content:''; position:absolute; width:10px; height:2px; background:${color.line}; top:50%; left:-18px }
 .steps [aria-current] { color:${color.ink}; font-weight:850; box-shadow:0 3px ${color.press} }
 .play .detail { margin-top:${space.small}px; padding:0 ${space.side}px; word-break:keep-all; overflow-wrap:anywhere }
-.play button.wait { color:${color.ink}; background:${color.line} }
 .play .gone { opacity:0; visibility:hidden; transition:opacity ${motion.quick}ms, visibility 0s ${motion.quick}ms }
 `
 const circle = 2 * Math.PI
@@ -77,7 +76,7 @@ function toTurn(left: number) {
   return `M${at(165)}A${radius} ${radius} 0 ${left > 0.62 ? 1 : 0} 1 ${at(end)}M${at(end - 16, radius + 11)}L${at(end)}L${at(end - 19, radius - 10)}`
 }
 
-function Odds({ lineup, scale, urls }: { lineup: SceneItem[]; scale: number; urls: string[] }) {
+function Odds({ lineup, scale }: { lineup: SceneItem[]; scale: number }) {
   const regular = lineup.filter((x) => !x.silhouette)
   const secrets = lineup.filter((x) => x.silhouette)
   return (
@@ -94,10 +93,10 @@ function Odds({ lineup, scale, urls }: { lineup: SceneItem[]; scale: number; url
         )}
       </div>
       <div className={'prizes' + (scale > 1.1 ? ' wide' : '')} style={{ fontSize: size.note * scale }}>
-        {lineup.map(({ id, label, sub }, i) => (
-          <div key={id} role="img" aria-label={label + ' ' + sub}>
-            {urls[i] ? <img src={urls[i]} alt="" /> : <div className="empty" />}
-            {label}
+        {lineup.map((item) => (
+          <div key={item.id} role="img" aria-label={item.label + ' ' + item.sub}>
+            <ItemPicture item={item} />
+            {item.label}
           </div>
         ))}
       </div>
@@ -107,7 +106,7 @@ function Odds({ lineup, scale, urls }: { lineup: SceneItem[]; scale: number; url
 
 export default function MachineStage(props: Props) {
   const { color: paint, coin, lineup, phase, fontScale, reduceMotion } = props
-  const { stop, animate, wait, feel, play, unlock, fail } = useLive(props)
+  const { stop, animate, wait, feel, play, fail, touched } = useLive(props)
   const canvas = useRef<HTMLCanvasElement>(null)
   const token = useRef<HTMLCanvasElement>(null)
   const page = useRef<HTMLElement>(null)
@@ -115,7 +114,8 @@ export default function MachineStage(props: Props) {
   const machine = useRef<ReturnType<typeof mount> | null>(null)
   const angle = useRef(0)
   const asked = useRef(false)
-  const [urls, setUrls] = useState<string[]>([])
+  /** 品の絵まで、全部見える */
+  const [loaded, setLoaded] = useState(false)
   const [drawn, setDrawn] = useState(false)
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -128,7 +128,6 @@ export default function MachineStage(props: Props) {
   const [passed, setPassed] = useState(0)
   const [dropped, setDropped] = useState(false)
   const [origin, setOrigin] = useState<Origin | null>(null)
-  const loaded = urls.length === lineup.length
   const free = coin === 'free'
   const turnable = settled && phase === 'ready' && !dropped
   const idle = loaded && !busy && !dragging
@@ -146,14 +145,8 @@ export default function MachineStage(props: Props) {
       money.current = mount(token.current!, buildCoin(), COIN_VIEW)
       money.current.draw()
       setDrawn(true)
-      for (const { recipe, silhouette } of lineup) {
-        const url = await toyPhoto(recipe, silhouette, Math.round(74 * devicePixelRatio))
-        const image = new Image()
-        image.src = url
-        await image.decode()
-        if (!active) return
-        setUrls((all) => [...all, url])
-      }
+      await Promise.all(lineup.map(itemPhoto))
+      if (active) setLoaded(true)
     }
     void setup().catch((e) => {
       if (active) fail(e)
@@ -489,13 +482,12 @@ export default function MachineStage(props: Props) {
   const arrow = dropped ? fromOutlet : turnable ? toTurn(left) : holding ? toSlot : null
   return (
     <div
-      className="play stage"
+      className="play stage column"
       style={{ height: props.height }}
-      onPointerDownCapture={unlock}
-      onPointerUpCapture={unlock}
+      {...touched}
     >
       <style>{css}</style>
-      <section ref={page} className={origin ? 'gone' : ''}>
+      <section ref={page} className={origin ? 'scroll gone' : 'scroll'}>
         <div className="cabinet" aria-hidden="true">
           <canvas ref={canvas} className="machine" />
           {idle && arrow && (
@@ -568,7 +560,9 @@ export default function MachineStage(props: Props) {
           )}
           {dropped && <div className="grasp outlet" onClick={take} />}
         </div>
-        <Odds lineup={lineup} scale={fontScale} urls={urls} />
+        <Pictures drawing={props.drawing} onError={props.onError}>
+          <Odds lineup={lineup} scale={fontScale} />
+        </Pictures>
       </section>
       <div className={origin ? 'foot gone' : 'foot'}>
         <div className="steps" style={text(size.machine)}>
@@ -595,6 +589,7 @@ export default function MachineStage(props: Props) {
         <ItemStage
           fontScale={fontScale}
           reduceMotion={reduceMotion}
+          drawing={props.drawing}
           height={props.height}
           onError={props.onError}
           onHaptic={props.onHaptic}

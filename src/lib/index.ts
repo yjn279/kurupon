@@ -31,6 +31,6 @@ export const {
 } = createApi(platform)
 export const { newId } = platform
 
-export { ApiError } from './errors.ts'
+export { ApiError, replyLost } from './errors.ts'
 export * from './model.ts'
 export { operator } from './operator.ts'

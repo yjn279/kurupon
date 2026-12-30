@@ -1,60 +1,65 @@
-import { router, useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
-import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { router } from 'expo-router'
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ApiError, listMachines, type Machine } from '@/lib'
+import { listMachines } from '@/lib'
 import MachinesStage from '@/scenes/MachinesStage'
 import { CoinCount } from '@/ui/CoinCount'
+import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { color, size, space } from '@/ui/theme'
-import { Trouble } from '@/ui/Trouble'
+import { Notice, Trouble } from '@/ui/Trouble'
 
 /** 機械の並び */
 export default function Machines() {
   const { top } = useSafeAreaInsets()
-  const { fontScale } = useWindowDimensions()
   const { me, refreshMe } = useSession()
-  const [machines, setMachines] = useState<Machine[] | null>(null)
-  const [error, setError] = useState<ApiError | null>(null)
-  const load = useCallback(() => {
-    setError(null)
-    Promise.all([listMachines().then(setMachines), refreshMe()]).catch(setError)
-  }, [refreshMe])
-  useFocusEffect(load)
+  const {
+    data: machines,
+    load,
+    scene,
+    trouble,
+    notice,
+    setNotice,
+  } = useLoaded(async () => {
+    const [list] = await Promise.all([listMachines(), refreshMe()])
+    return list
+  })
 
-  if (error) return <Trouble error={error} onRetry={load} />
+  if (trouble) return <Trouble error={trouble} onRetry={load} />
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: space.large }}>
-      <View style={styles.head}>
-        <View style={styles.row}>
-          <View style={styles.brand}>
-            <Image source={require('@/ui/images/mark.png')} style={styles.mark} />
-            <Text style={styles.brandWords}>くるポン</Text>
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: space.large }}>
+        <View style={styles.head}>
+          <View style={styles.row}>
+            <View style={styles.brand}>
+              <Image source={require('@/ui/images/mark.png')} style={styles.mark} />
+              <Text style={styles.brandWords}>くるポン</Text>
+            </View>
+            <CoinCount />
           </View>
-          <CoinCount />
-        </View>
-        <Text accessibilityRole="header" style={styles.title}>
-          どれ、まわす？
-        </Text>
-        <View style={styles.free}>
-          {me.freeRoll && <View style={styles.dot} />}
-          <Text style={styles.freeWords}>
-            {me.freeRoll ? 'きょうの無料　全部の機械で1回' : 'きょうの無料は、またあした'}
+          <Text accessibilityRole="header" style={styles.title}>
+            どれ、まわす？
           </Text>
+          <View style={styles.free}>
+            {me.freeRoll && <View style={styles.dot} />}
+            <Text style={styles.freeWords}>
+              {me.freeRoll ? 'きょうの無料　全部の機械で1回' : 'きょうの無料は、またあした'}
+            </Text>
+          </View>
         </View>
-      </View>
-      {machines && (
-        <MachinesStage
-          dom={{ matchContents: true, scrollEnabled: false }}
-          fontScale={fontScale}
-          machines={machines
-            .filter(({ status }) => status === 'live')
-            .map(({ id, name, color, items }) => ({ id, name, color, sample: items[0].recipe }))}
-          onPick={async (id) => router.push({ pathname: '/machine/[id]', params: { id } })}
-          onError={async (message) => setError(new ApiError('unexpected', { cause: message }))}
-        />
-      )}
-    </ScrollView>
+        {machines && (
+          <MachinesStage
+            {...scene}
+            dom={{ matchContents: true, scrollEnabled: false }}
+            machines={machines
+              .filter(({ status }) => status === 'live')
+              .map(({ id, name, color, items }) => ({ id, name, color, sample: items[0].recipe }))}
+            onPick={async (id) => router.push({ pathname: '/machine/[id]', params: { id } })}
+          />
+        )}
+      </ScrollView>
+      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
+    </View>
   )
 }
 

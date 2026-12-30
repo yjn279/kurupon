@@ -1,11 +1,11 @@
 'use dom'
 
-import { useEffect, useRef, type CSSProperties } from 'react'
-import { buildCapsule, CAPSULE_VIEW } from '@/recipe/machine'
+import type { CSSProperties } from 'react'
+import { capsulePhoto } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
-import { mount, useLive, type Common } from './live'
-import { ItemPicture, PICTURE, Watch } from './Picture'
+import { useLive, type Common } from './live'
+import { ItemPicture, Picture, PICTURE, Pictures } from './Picture'
 import { listCss, Swap, type SwapView } from './Swap'
 
 type Entry = SceneItem & { count: number }
@@ -40,16 +40,16 @@ const css =
 .group h2 { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 ${space.medium}px; margin:0; padding:0 ${space.side}px; font-size:inherit; font-weight:800 }
 .group h2 small { color:${color.quiet}; font-size:.88em }
 .from { display:flex; align-items:center; gap:${space.medium}px }
-.from img { width:72px }
+.from .photo { width:72px; margin:0 }
 .capsules { display:flex; flex-wrap:wrap; justify-content:center }
 .play .capsule { min-width:46%; padding:0; color:${color.ink}; font-size:inherit; line-height:1.3 }
-.capsule span { display:block; position:relative; width:${SMALL}; aspect-ratio:1; margin:0 auto -${space.small}px }
+.capsule .photo { width:${SMALL}; margin-bottom:-${space.small}px }
 .family { padding:calc(var(--picture) * .26) 0 ${space.small}px }
 .row { display:flex; justify-content:center; height:calc(var(--picture) * .68) }
 .play .toy { position:relative; width:calc(var(--picture) * .8); padding:0; z-index:1 }
 .play .toy.away { z-index:0 }
-.toy img { position:absolute; bottom:calc(var(--picture) * -.08); left:50%; width:var(--picture); margin-left:calc(var(--picture) / -2); pointer-events:none; transition:transform ${motion.appear}ms; animation:appear ${motion.appear}ms }
-.toy:active img { transform:translateY(-8px) }
+.toy .photo { position:absolute; bottom:calc(var(--picture) * -.08); left:50%; width:var(--picture); margin-left:calc(var(--picture) / -2); pointer-events:none; transition:transform ${motion.appear}ms }
+.toy:active .photo { transform:translateY(-8px) }
 .away img { filter:brightness(0) invert(.89) ${['2px 0', '-2px 0', '0 2px', '0 -2px'].map((at) => `drop-shadow(${at} ${color.ground})`).join(' ')} }
 .had img { opacity:.4 }
 .arrived img { animation:appear ${motion.appear}ms, hop ${motion.touch}ms ${motion.appear}ms }
@@ -60,16 +60,16 @@ const css =
 
 export default function ItemsStage(props: Props) {
   const { fontScale, title, lead, from, capsules = [], groups, arrived, swap } = props
-  const { feel, unlock, fail } = useLive(props)
+  const { feel, touched, fail } = useLive(props)
   const roomy = groups.length === 1 && groups[0].items.length < 10
   function pick(id: string, take: (id: string) => Promise<void>) {
     feel('soft')
     void take(id).catch(fail)
   }
   return (
-    <Watch onError={props.onError}>
+    <Pictures drawing={props.drawing} onError={props.onError}>
       <style>{css}</style>
-      <div className="stage" style={{ height: props.height }} onPointerDownCapture={unlock}>
+      <div className={from ? 'stage' : 'stage tab'} style={{ height: props.height }} {...touched}>
         {/* 確かめる品の絵を、並んだ品より先に描く */}
         {swap && (
           <Swap
@@ -106,7 +106,7 @@ export default function ItemsStage(props: Props) {
                       aria-label={`${label}のカプセルをあける ${sub}`}
                       onClick={() => pick(id, props.onOpen!)}
                     >
-                      <Shell color={color} fail={fail} />
+                      <Picture url={capsulePhoto(color, Math.round(PICTURE * devicePixelRatio))} />
                       {label} {sub}
                     </button>
                   ))}
@@ -150,7 +150,7 @@ export default function ItemsStage(props: Props) {
           </section>
         </div>
       </div>
-    </Watch>
+    </Pictures>
   )
 }
 
@@ -162,22 +162,4 @@ function rows(items: Entry[], three: boolean) {
   const back = three ? side : Math.ceil(items.length / 2)
   const front = three ? items.length - side : items.length
   return [items.slice(0, back), items.slice(back, front), items.slice(front)].filter((row) => row.length)
-}
-
-function Shell({ color, fail }: { color: string; fail: (error: unknown) => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    try {
-      const shell = mount(canvas.current!, buildCapsule(color), CAPSULE_VIEW)
-      shell.draw()
-      shell.dispose()
-    } catch (error) {
-      fail(error)
-    }
-  }, [color])
-  return (
-    <span>
-      <canvas ref={canvas} />
-    </span>
-  )
 }

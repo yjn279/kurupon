@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
-import { ApiError, listMachines, newId, offerTrade, type Item } from '@/lib'
+import { ApiError, listMachines, newId, offerTrade, replyLost, type Item } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
 import ItemStage from '@/scenes/ItemStage'
 import { Button, Screen, words as text } from '@/ui/Controls'
@@ -10,18 +10,18 @@ import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
-import { replyLost } from '@/ui/swapped'
 import { space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
+const ask = {
+  title: 'これで、いい？',
+  note: '取り消しは、成立するまで。\n入れ替わったら、戻せません。',
+  action: '交換に出す',
+  back: '選びなおす',
+}
 const words = {
-  ask: {
-    title: 'これで、いい？',
-    note: '取り消しは、成立するまで。\n入れ替わったら、戻せません。',
-    action: '交換に出す',
-    back: '選びなおす',
-  },
-  busy: { title: '出しています', note: '', action: '交換に出す' },
+  ask,
+  busy: { ...ask, title: '出しています' },
   unsure: {
     title: '電波が切れました',
     note: '出せたかどうか、まだ分かりません。\nつながったら、確かめられます。',
@@ -117,7 +117,7 @@ export default function ItemScreen() {
                   id: offer.id,
                   give: giving(item),
                   get: getting(offer.want),
-                  warning: step === 'ask' ? farewell(item) : undefined,
+                  warning: step === 'unsure' ? undefined : farewell(item),
                   busy: step === 'busy',
                   done: false,
                 }
@@ -134,7 +134,7 @@ export default function ItemScreen() {
               height={height}
               capsuleColor={null}
               making={false}
-              item={toScene(item, `手元に${item.owned}個`)}
+              item={giving(item)}
               secret={item.secret}
               onTwisted={async () => {}}
             />
