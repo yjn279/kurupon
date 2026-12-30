@@ -104,11 +104,25 @@ export function Screen({
   )
 }
 
+/** 言葉の途中で折り返さない案内。渡した区切りでだけ折り返す */
+export function Phrases({ parts }: { parts: string[] }) {
+  return (
+    <View accessible accessibilityLabel={parts.join('')} style={styles.phrases}>
+      {parts.map((part) => (
+        <Text key={part} style={words.body}>
+          {part}
+        </Text>
+      ))}
+    </View>
+  )
+}
+
 export const words = StyleSheet.create({
   body: { textAlign: 'center', color: color.ink, fontWeight: '700', fontSize: size.body },
   note: { textAlign: 'center', color: color.quiet, fontWeight: '600', fontSize: size.machine },
 })
 const styles = StyleSheet.create({
+  phrases: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', paddingRight: space.side },
   line: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.line },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: 4 },

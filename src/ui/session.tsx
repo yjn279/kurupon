@@ -1,8 +1,10 @@
+import { useSegments } from 'expo-router'
 import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Image, View } from 'react-native'
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { type ApiError, getMe, type Me, startSession, watchPurchases } from '@/lib'
 import { Notice, Trouble } from './Trouble'
-import { color } from './theme'
+import { color, size } from './theme'
 
 const Session = createContext<{
   me: Me
@@ -18,6 +20,21 @@ const Session = createContext<{
 
 /** いまの利用者と、サーバーから取り直す関数 */
 export const useSession = () => use(Session)!
+
+/** どの画面にいても出す知らせの置き場所。下の移動がある画面では、その上に置く */
+function Above({ children }: { children: ReactNode }) {
+  const { bottom } = useSafeAreaInsets()
+  const { fontScale } = useWindowDimensions()
+  const tabs = useSegments()[0] === '(tabs)'
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[StyleSheet.absoluteFill, tabs && { bottom: bottom + size.tabBar * Math.max(1, fontScale) }]}
+    >
+      {children}
+    </View>
+  )
+}
 
 /** 利用者の用意ができてから、中の画面を出す */
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -64,8 +81,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return (
     <Session value={{ me, refreshMe, tell, spend, unclaimed, setUnclaimed }}>
       {children}
-      {error && <Notice error={error} onClose={() => setError(null)} />}
-      {news !== '' && <Notice say={news} onClose={() => tell('')} />}
+      <Above>
+        {error && <Notice error={error} onClose={() => setError(null)} />}
+        {news !== '' && <Notice say={news} onClose={() => tell('')} />}
+      </Above>
     </Session>
   )
 }

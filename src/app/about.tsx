@@ -11,7 +11,7 @@ function Row({ label, open }: { label: string; open: () => void }) {
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={open}
-      style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}
+      style={({ pressed }) => [styles.row, pressed && { opacity: 0.76 }]}
     >
       <Text style={styles.label}>{label}</Text>
       <View style={styles.arrow} />

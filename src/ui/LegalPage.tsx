@@ -54,7 +54,12 @@ export function LegalLinks({ note, ids }: { note?: string; ids: PageId[] }) {
         {pages
           .filter(({ id }) => ids.includes(id))
           .map(({ id, title }) => (
-            <Pressable key={id} accessibilityRole="link" onPress={() => setOpen(id)} style={styles.link}>
+            <Pressable
+              key={id}
+              accessibilityRole="link"
+              onPress={() => setOpen(id)}
+              style={({ pressed }) => [styles.link, pressed && { opacity: 0.76 }]}
+            >
               <Text style={[words.note, { color: color.press }]}>{title}</Text>
             </Pressable>
           ))}

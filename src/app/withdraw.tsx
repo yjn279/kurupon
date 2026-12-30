@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { type ApiError, deleteAccount, getMe, listCapsules, listMachines, listTrades } from '@/lib'
 import { takeArrival } from '@/ui/arrival'
-import { Button, Screen, Sheet, words } from '@/ui/Controls'
+import { Button, Phrases, Screen, Sheet, words } from '@/ui/Controls'
 import { lost, published, retained } from '@/ui/legal'
 import { reading } from '@/ui/LegalPage'
 import { useLoaded } from '@/ui/loaded'
@@ -127,20 +127,18 @@ export default function Withdraw() {
               <Text style={reading.text}>{retained}</Text>
             </View>
           </ScrollView>
-          <View style={[styles.action, { paddingBottom: Math.max(space.small, bottom) }]}>
+          <View style={[styles.action, { paddingBottom: Math.max(space.medium, bottom) }]}>
             <Button label="退会の確認へ" onPress={() => setStep('confirm')} />
           </View>
           {step === 'confirm' && (
             <Sheet title="退会しますか？" close={() => setStep('review')} busy={busy}>
               {data.rows.length > 0 && (
-                <View accessible style={styles.lost}>
-                  {data.rows.map(({ label, amount }, i) => (
-                    <Text key={label} style={words.body}>
-                      {label + amount + (i < data.rows.length - 1 ? '、' : 'は')}
-                    </Text>
-                  ))}
-                  <Text style={words.body}>戻りません。</Text>
-                </View>
+                <Phrases
+                  parts={[
+                    ...data.rows.map(({ label, amount }, i) => label + amount + (i < data.rows.length - 1 ? '、' : 'は')),
+                    '戻りません。',
+                  ]}
+                />
               )}
               <Text style={words.body}>退会は、取り消せません。</Text>
               {!data.anonymous && <Text style={words.note}>Appleで本人確認をします。</Text>}
@@ -158,8 +156,6 @@ export default function Withdraw() {
 const styles = StyleSheet.create({
   result: { flex: 1, justifyContent: 'center', padding: space.side, gap: space.large },
   waiting: { padding: space.large },
-  /** 品ごとに折り返す */
-  lost: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   action: {
     paddingHorizontal: space.side,
     paddingTop: space.small,

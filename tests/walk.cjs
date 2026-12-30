@@ -305,7 +305,13 @@ async function look(page, shoot) {
   await page.waitForTimeout(1500)
 }
 
-const picture = (page) => page.evaluate(() => [...document.querySelectorAll('.inHand canvas')].at(-1).toDataURL())
+/** いま見えている品の絵 */
+const picture = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.inHand canvas')]
+      .findLast((canvas) => canvas.checkVisibility({ visibilityProperty: true }))
+      .toDataURL(),
+  )
 
 async function swipe(page, dx) {
   const cdp = await page.context().newCDPSession(page)

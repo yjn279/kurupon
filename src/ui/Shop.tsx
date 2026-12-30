@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
-import { Text } from 'react-native'
+import { Text, View } from 'react-native'
 import { ApiError, buyCoins, claimCoins, COIN_YEN, MONTHLY_LIMIT_YEN, signInWithApple } from '@/lib'
 import { AppleButton } from './AppleButton'
-import { Button, Sheet, words } from './Controls'
+import { Button, Phrases, Sheet, words } from './Controls'
 import { LegalLinks } from './LegalPage'
 import { messages } from './messages'
 import { useSession } from './session'
@@ -40,7 +40,10 @@ export function SignIn({ close, onSignedIn }: { close: () => void; onSignedIn: (
         <Text style={words.body}>同じ日の無料が重なったので、この端末の{left}個は引き継げませんでした。</Text>
       ) : (
         <>
-          <Text style={words.body}>Appleでサインインすると、{'\n'}集めた品もいっしょにお引っ越し。</Text>
+          <View>
+            <Phrases parts={['Appleで', 'サインインすると、']} />
+            <Phrases parts={['集めた品も', 'いっしょに', 'お引っ越し。']} />
+          </View>
           <Text style={words.note}>
             この Apple の口座で、きょうの無料をもう使っていたら、いまの無料の1個は引き継げません。
           </Text>

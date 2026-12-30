@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ApiError } from '@/lib'
+import { Button } from './Controls'
 import { messages } from './messages'
 import { color, size, space } from './theme'
 
@@ -11,9 +12,7 @@ export function Trouble({ error, onRetry }: { error: ApiError; onRetry: () => vo
       <Text accessibilityRole="alert" style={styles.words}>
         {messages[error.code]}
       </Text>
-      <Pressable accessibilityRole="button" onPress={onRetry} style={styles.button}>
-        <Text style={styles.buttonWords}>もう一度</Text>
-      </Pressable>
+      <Button primary label="もう一度" onPress={onRetry} />
     </View>
   )
 }
@@ -36,14 +35,6 @@ export function Notice({ onClose, ...news }: { onClose: () => void } & ({ error:
 const styles = StyleSheet.create({
   page: { flex: 1, justifyContent: 'center', gap: space.large, padding: space.side, backgroundColor: color.ground },
   words: { color: color.ink, fontSize: size.body, fontWeight: '700', textAlign: 'center' },
-  button: {
-    minHeight: size.button,
-    justifyContent: 'center',
-    paddingHorizontal: space.large,
-    borderRadius: size.button / 2,
-    backgroundColor: color.press,
-  },
-  buttonWords: { color: color.onPress, fontSize: size.body, fontWeight: '800', textAlign: 'center' },
   notice: {
     position: 'absolute',
     left: space.side,
