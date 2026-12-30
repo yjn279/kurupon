@@ -19,6 +19,8 @@ type Props = Common & {
   sample: Recipe
   /** 手に取っている物。無ければ、機械と席を並べて見せる */
   hand?: HandView & { id: string }
+  /** カプセルから品が出た */
+  onBorn: () => Promise<void>
   /** 色を選んでいる */
   painting: boolean
   title: string

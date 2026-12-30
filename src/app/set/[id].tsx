@@ -208,7 +208,6 @@ export default function SetScreen() {
                     // 書いている間にできた品は、書き終わってから見せる
                     item: item && !(hatching && writing) ? toScene(item, item.words ? `「${item.words}」` : '') : null,
                     secret: !!item?.secret,
-                    onBorn: async () => setBorn(held),
                     capsule: job && {
                       color: machine.color,
                       words: job.words,
@@ -231,6 +230,7 @@ export default function SetScreen() {
                 : 0
             }
             editable={editable}
+            onBorn={async () => setBorn(held)}
             onPaint={async (color) => setDress((now) => now && { ...now, color })}
             onDress={async () => setDress({ name: machine.name, color: machine.color })}
             onPick={async (seat) => setHeld(seat)}
