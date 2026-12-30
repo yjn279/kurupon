@@ -65,35 +65,9 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 | `[無応答]` | `make_failed`（約45秒後） | 減らない |
 | `[遅い]` | なし（1.5秒後に答える） | 減る |
 
-## 本番の設定
+## リリース
 
-### アプリ
-
-`eas env:set` でビルドの環境に入れる（「ビルドと提出」）。`APP_ENV=production`（`eas.json` の production）では、欠けているとビルドが失敗する。
-
-| 名前 | 値 |
-|---|---|
-| `EXPO_PUBLIC_SUPABASE_URL` | Supabase の接続先 |
-| `EXPO_PUBLIC_SUPABASE_KEY` | Supabase の Publishable key |
-| `EXPO_PUBLIC_OPERATOR_NAME` | 運営者の氏名 |
-| `EXPO_PUBLIC_OPERATOR_ADDRESS` | 運営者の住所 |
-| `EXPO_PUBLIC_OPERATOR_PHONE` | 運営者の電話番号 |
-| `EXPO_PUBLIC_OPERATOR_EMAIL` | 問い合わせ先のメール |
-| `EXPO_PUBLIC_TERMS_START` | 利用規約が始まる日。`2027-01-31` の形。日付でなければビルドが失敗する |
-
-### Edge Function
-
-`supabase secrets set --env-file <ファイル>` で入れる。ファイルは git に入れない。
-
-| 名前 | 値 |
-|---|---|
-| `ANTHROPIC_API_KEY` | Claude API の鍵。`ANTHROPIC_BASE_URL` は設定しない |
-| `APPLE_ROOT_CERTS` | Apple のルート証明書（Apple Root CA - G3）の DER を base64 にした値。複数はカンマ区切り |
-| `APPLE_BUNDLE_ID` | `com.yjn279.kurupon` |
-| `APPLE_TEAM_ID` | Apple Developer の Team ID |
-| `APPLE_KEY_ID` | Sign in with Apple の鍵の ID |
-| `APPLE_PRIVATE_KEY` | その鍵の `.p8` の中身。1行にして、改行を `\n`、全体を `"` で囲む |
-| `APPLE_ID_URL` | `https://appleid.apple.com` |
+初めての1回は、上から順に準備する。版を出すたびに行うのは「TestFlight へ送る」と「審査に出す」。
 
 ### Supabase
 
@@ -121,37 +95,57 @@ curl -s -X PUT "$URL/auth/v1/user" -H "apikey: $KEY" -H "Authorization: Bearer $
   -d '{"email":"<組織に入っていないメールアドレス>","password":"check-password-1234"}'
 ```
 
-### ビルドと提出
+### Edge Function
 
-Expo の口座と、Apple Developer Program への加入が要る。ビルドは Expo のサーバー（EAS）で行う。
+`supabase secrets set --env-file <ファイル>` で入れる。ファイルは git に入れない。
 
-```sh
-npm install --global eas-cli
-eas login
-eas init   # EAS にアプリを登録する
-```
+| 名前 | 値 |
+|---|---|
+| `ANTHROPIC_API_KEY` | Claude API の鍵。`ANTHROPIC_BASE_URL` は設定しない |
+| `APPLE_ROOT_CERTS` | Apple のルート証明書（Apple Root CA - G3）の DER を base64 にした値。複数はカンマ区切り |
+| `APPLE_BUNDLE_ID` | `com.yjn279.kurupon` |
+| `APPLE_TEAM_ID` | Apple Developer の Team ID |
+| `APPLE_KEY_ID` | Sign in with Apple の鍵の ID |
+| `APPLE_PRIVATE_KEY` | その鍵の `.p8` の中身。1行にして、改行を `\n`、全体を `"` で囲む |
+| `APPLE_ID_URL` | `https://appleid.apple.com` |
 
-`app.config.ts` は自動で書き換わらないので、`eas init` が示すプロジェクトの ID を `extra` に `eas: { projectId: '<ID>' }` として書き足し、コミットする。
+### Apple の登録と Claude Console
 
-「アプリ」の表の値を1つずつ入れてから、ビルドして App Store Connect へ送る。
-
-```sh
-eas env:set --environment production --visibility plaintext --name <名前> --value '<値>'
-eas build --platform ios --profile production   # Apple の口座でのサインインを求められる
-eas submit --platform ios
-```
-
-`eas submit` は、App Store Connect にアプリが無ければ作る。送ったビルドは、処理が終わると TestFlight に出る。
-
-### App Store Connect と Claude Console
-
+- Apple Developer の Identifiers に `com.yjn279.kurupon` を登録し、「Sign in with Apple」を有効にする。
+- App Store Connect に、この識別子のアプリを作る。
 - 消耗型の商品を2つ登録する：`com.yjn279.kurupon.coin1`（100円）、`com.yjn279.kurupon.coin10`（1,000円）。
 - App Store Server Notifications（バージョン2）の送り先に、本番と Sandbox の両方で `https://<プロジェクトの ID>.supabase.co/functions/v1/apple-notifications` を登録する。
 - Claude Console で、月の費用の上限を決める。AI が答えなかった作成は回数に数えないので、費用はこの上限で止める。
 
+### アプリの設定
+
+次の値を、リポジトリの直下の `.env.production.local` に書く（`.env.example` と同じ形。Git には入らない）。環境変数で渡してもよく、両方にあれば環境変数を使う。1つでも欠けると、ビルドの前に足りない名前を出して止まる。
+
+| 名前 | 値 |
+|---|---|
+| `EXPO_PUBLIC_SUPABASE_URL` | Supabase の接続先 |
+| `EXPO_PUBLIC_SUPABASE_KEY` | Supabase の Publishable key |
+| `EXPO_PUBLIC_OPERATOR_NAME` | 運営者の氏名 |
+| `EXPO_PUBLIC_OPERATOR_ADDRESS` | 運営者の住所 |
+| `EXPO_PUBLIC_OPERATOR_PHONE` | 運営者の電話番号 |
+| `EXPO_PUBLIC_OPERATOR_EMAIL` | 問い合わせ先のメール |
+| `EXPO_PUBLIC_TERMS_START` | 利用規約が始まる日。`2027-01-31` の形。日付でなければビルドの前に止まる |
+
+### TestFlight へ送る
+
+Mac で、`origin/main` の先頭をビルドして送る。App Store Connect の処理が終わると、GitHub のタグとリリースが付く。
+
+```sh
+scripts/release.sh 0.1.0
+```
+
+- 版は `0.<minor>.<patch>` の形で、最新のタグより大きい物を指定する。ビルド番号は、App Store Connect にあるビルドの最大の番号 + 1 になる。版の正は GitHub のタグ、ビルド番号の正は App Store Connect で、リポジトリには書かない。
+- Xcode、CocoaPods、Node 22.18 以上、リポジトリに書き込めるアカウントでログインした `gh` が要る。環境変数は、App Store Connect の API キーの `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_PATH`（キーのファイルの絶対パス）と、Apple のチーム ID の `EXPO_APPLE_TEAM_ID`。
+- 失敗するとそこで止まり、途中のファイルとログの場所を出す。リリースが付くまでは、同じ版でやり直せる。ログには API キーの ID が入り、途中のファイルには本番の設定があるので、公開の場所に貼らない。
+
 ### 審査に出す
 
-App Store Connect で次を入れ、ビルドを選んで審査に出す。
+App Store Connect で次を入れ、TestFlight のビルドを選んで審査に出す。
 
 - App 情報の「プライバシーポリシーURL」：アプリの「プライバシー」の文章（`src/ui/legal.ts`）を載せた、だれでも開ける Web ページ。「App のプライバシー」の質問にも、この文章に合わせて答える。
 - 版の「サポートURL」：運営者の住所、メール、電話番号を載せた Web ページ。

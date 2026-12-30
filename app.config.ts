@@ -37,7 +37,8 @@ function drawing() {
 const config: ExpoConfig = {
   name: 'くるポン',
   slug: 'kurupon',
-  version: '1.0.0',
+  // 版とビルド番号は、scripts/release.sh が渡す。無ければ Expo の既定になる
+  version: process.env.APP_VERSION,
   scheme: 'kurupon',
   platforms: ['ios', 'web'],
   orientation: 'portrait',
@@ -45,6 +46,7 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: 'com.yjn279.kurupon',
     appleTeamId: '54NL57R2BY',
+    buildNumber: process.env.APP_BUILD_NUMBER,
     supportsTablet: false,
     usesAppleSignIn: true,
     config: { usesNonExemptEncryption: false },

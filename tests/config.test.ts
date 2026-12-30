@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const settings = [
@@ -17,14 +16,14 @@ const filled = { ...Object.fromEntries(settings.map((key) => [key, 'test'])), EX
 function expoConfig(overrides: Record<string, string>) {
   // 手元の .env と環境変数に結果が左右されないようにする
   const env: NodeJS.ProcessEnv = { ...process.env, EXPO_NO_DOTENV: '1' }
-  for (const key of ['APP_ENV', ...settings]) delete env[key]
+  for (const key of ['APP_ENV', 'APP_VERSION', 'APP_BUILD_NUMBER', ...settings]) delete env[key]
   return spawnSync('node_modules/.bin/expo', ['config', '--json'], {
     env: Object.assign(env, overrides),
     encoding: 'utf8',
   })
 }
 
-const productionEnv: Record<string, string> = JSON.parse(readFileSync('eas.json', 'utf8')).build.production.env
+const productionEnv = { APP_ENV: 'production' }
 
 test('本番は、足りない設定の名前を全部示して失敗する', () => {
   const result = expoConfig(productionEnv)
@@ -50,6 +49,13 @@ test('本番は、規約の始まる日が日付の形でなければ失敗す�
 test('本番は、設定がそろえば成功する', () => {
   const result = expoConfig({ ...productionEnv, ...filled })
   assert.equal(result.status, 0, result.stderr)
+})
+
+test('版とビルド番号は、渡した値になる', () => {
+  const result = expoConfig({ APP_VERSION: '0.2.0', APP_BUILD_NUMBER: '7' })
+  assert.equal(result.status, 0, result.stderr)
+  const { version, ios } = JSON.parse(result.stdout)
+  assert.deepEqual([version, ios.buildNumber], ['0.2.0', '7'])
 })
 
 test('開発中は、設定が無くても成功する', () => {
