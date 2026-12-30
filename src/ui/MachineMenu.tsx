@@ -27,6 +27,7 @@ export function MachineMenu({ id }: { id: string }) {
       setBusy(false)
     }
   }
+  const block = <Button label="作った人をブロック" disabled={busy} onPress={() => setMode('block')} />
   return (
     <>
       <Button
@@ -40,24 +41,23 @@ export function MachineMenu({ id }: { id: string }) {
         <Sheet
           title={mode === 'block' ? 'ブロックしますか？' : 'この機械について'}
           busy={busy}
+          afterClose={mode === 'reported' && block}
           close={() => setMode(undefined)}
         >
           {mode === 'block' ? (
             <>
               <Text style={words.body}>この人の機械と、その品の交換を隠します。取り消せません。</Text>
-              <Text style={words.note}>手元に品やカプセルがある機械は残ります。</Text>
+              <Text style={words.note}>手元に品やカプセルがある機械は残り、まわせます。</Text>
               <Button label="ブロックする" primary onPress={submit} disabled={busy} />
             </>
+          ) : mode === 'reported' ? (
+            <Text style={words.body} accessibilityRole="alert">
+              通報を受け取りました。
+            </Text>
           ) : (
             <>
-              {mode === 'reported' ? (
-                <Text style={words.body} accessibilityRole="alert">
-                  通報を受け取りました。
-                </Text>
-              ) : (
-                <Button label="この機械を通報" disabled={busy} onPress={submit} />
-              )}
-              <Button label="作った人をブロック" disabled={busy} onPress={() => setMode('block')} />
+              <Button label="この機械を通報" disabled={busy} onPress={submit} />
+              {block}
             </>
           )}
           {error && (

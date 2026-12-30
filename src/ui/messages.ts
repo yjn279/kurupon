@@ -1,5 +1,9 @@
 import type { ApiError } from '@/lib'
 
+export const capsuleNote = 'カプセルは「たな」にもあります'
+export const openingMessage = (error: ApiError) =>
+  error.code === 'network' ? `電波が切れました。\n${capsuleNote}` : messages[error.code]
+
 /** うまくいかなかったときの言葉 */
 export const messages: Record<ApiError['code'], string> = {
   sign_in_cancelled: 'サインインは、またの機会に。',
@@ -8,7 +12,7 @@ export const messages: Record<ApiError['code'], string> = {
   not_enough_coins: 'コインが足りません。\nポケットの底も見ましたか。',
   machine_unavailable: 'この機械は、店じまいしました。',
   not_owned: 'それは、いま手元にありません。',
-  monthly_limit: '今月はここまで。\nお財布も休ませましょう。',
+  monthly_limit: '今月はここまで。',
   purchase_cancelled: '買うのをやめました。\nコインはそのままです。',
   purchase_pending: 'おうちの人の返事を待っています。\n届いたらコインが入ります。',
   purchase_invalid: '支払いを確かめられませんでした。\nコインは増えていません。',

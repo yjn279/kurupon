@@ -32,7 +32,7 @@ const words = {
 /** 交換の一覧。左があなたの出す品、右がもらう品 */
 export default function Trades() {
   const { top } = useSafeAreaInsets()
-  const { me } = useSession()
+  const { me, tell } = useSession()
   const [picked, setPicked] = useState<Trade>()
   const [step, setStep] = useState<keyof typeof words>('ask')
   const [signIn, setSignIn] = useState(false)
@@ -63,8 +63,22 @@ export default function Trades() {
       () => undefined,
       (e: ApiError) => e,
     )
+    if (!failure) {
+      setNotice(undefined)
+      setData((current) => current?.filter((trade) => trade.id !== id))
+      return tell('取り消しました')
+    }
     const trades = await load()
-    if (failure && trades?.some((trade) => trade.id === id && !trade.done)) setNotice(failure)
+    if (!trades) {
+      if (replyLost(failure)) {
+        setNotice(undefined)
+        tell('取り消せたか、まだ分かりません。\nもう一度「取り消す」で、確かめられます。')
+      }
+      return
+    }
+    const trade = trades.find((trade) => trade.id === id)
+    if (!trade) tell('取り消しました')
+    else if (!trade.done) setNotice(failure)
   }
   /** 引き継いだ後の持ち物で、同じ交換を見せ直す */
   async function signedIn(id: string) {

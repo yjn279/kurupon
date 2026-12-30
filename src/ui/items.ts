@@ -16,4 +16,4 @@ export const getting = (item: Item) => toScene(item, item.owned ? `手元に${it
 export const got = (item: Item) => toScene(item, item.owned > 1 ? `これで${item.owned}個目` : 'はじめまして')
 
 /** 最後の1個を出すときに、強く伝える言葉 */
-export const farewell = (item: Item) => (item.owned === 1 ? `${item.name}は、手元からいなくなります。` : undefined)
+export const farewell = (item: Item) => (item.owned === 1 ? '最後の1個です。\n手元からいなくなります。' : undefined)

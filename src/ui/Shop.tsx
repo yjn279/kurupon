@@ -45,7 +45,7 @@ export function SignIn({ close, onSignedIn }: { close: () => void; onSignedIn: (
             <Phrases parts={['集めた品も', 'いっしょに', 'お引っ越し。']} />
           </View>
           <Text style={words.note}>
-            この Apple の口座で、きょうの無料をもう使っていたら、いまの無料の1個は引き継げません。
+            引き継ぎ先のAppleアカウントで、きょうの無料をもう使っていたら、この端末のきょうの無料分は引き継げません。
           </Text>
           <LegalLinks note="次の2つに同意して続けます。" ids={['terms', 'privacy']} />
         </>
@@ -103,12 +103,13 @@ export function Shop({ close }: { close: () => void }) {
   return (
     <Sheet title="コインを買う" close={close} busy={busy}>
       <Text style={words.body}>手持ち　{me.coins}枚</Text>
-      <Text style={words.note}>
-        1枚{yen(COIN_YEN)}。期限はありません。{'\n'}
-        {full
-          ? messages.monthly_limit
-          : `1か月${yen(MONTHLY_LIMIT_YEN)}まで。\n今月はあと${yen(me.coinYenLeft)}買えます。`}
-      </Text>
+      <View>
+        <Text style={words.note}>
+          1枚{yen(COIN_YEN)}。期限はありません。{'\n'}
+          {full ? messages.monthly_limit : `1か月${yen(MONTHLY_LIMIT_YEN)}まで。`}
+        </Text>
+        {!full && <Phrases note parts={[`今月はあと${yen(me.coinYenLeft)}分、`, '買えます。']} />}
+      </View>
       {say && (
         <Text style={words.body} accessibilityRole="alert">
           {say}
@@ -129,7 +130,7 @@ export function Shop({ close }: { close: () => void }) {
           />
         ))
       )}
-      <LegalLinks ids={['commerce']} />
+      <LegalLinks note="上限の数え方は、利用規約へ。" ids={['terms', 'commerce']} />
     </Sheet>
   )
 }

@@ -45,6 +45,9 @@ export const listCss = `
 .swap .scroll { container-type:size; display:flex; flex-direction:column; align-items:center; padding-top:${space.medium}px }
 .swap .photo { max-width:min(${PICTURE}px, 50cqh - 56px) }
 .swap .pair { margin:auto 0 }
+@container (max-height:390px) {
+  .swap .side { font-size:clamp(${size.note / size.body}em, 6cqh, 1em); line-height:1.24 }
+}
 .swap .foot { padding:0 }
 /* 画面を切り替える帯のすぐ上に置くとき */
 .tab .foot:has(.main) { padding-bottom:${space.side}px }

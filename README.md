@@ -169,6 +169,8 @@ where s.creator_id = '<申請者の user_id>' and c.creator_yen > 0
 group by c.pulled_by;
 ```
 
+振り込み後、法令で定められた保存期間が過ぎたら、申請の記録、申請のときのメールアドレス、口座の情報を消す。
+
 ### 数字
 
 ```sql

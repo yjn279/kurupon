@@ -1,6 +1,6 @@
 'use dom'
 
-import type { CSSProperties } from 'react'
+import { Suspense, use, type CSSProperties, type ReactNode } from 'react'
 import { capsulePhoto } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
@@ -14,7 +14,7 @@ type Props = Common & {
   lead: string
   /** 交換に出す品。lead に絵を添える */
   from?: SceneItem
-  /** あけてないカプセル。機械ごとに1つにまとめる */
+  /** あけていないカプセル。機械ごとに1つにまとめる */
   capsules?: { id: string; color: string; label: string; sub: string }[]
   /** セットごとの品。count は、持っている数の印 */
   groups: { id: string; label: string; sub: string; items: Entry[] }[]
@@ -29,8 +29,8 @@ type Props = Common & {
 }
 
 /** 並べるときの絵の1辺。1列に4つ並ぶ。1セットだけのときは、3つずつ大きく並べる */
-const SMALL = '30vw'
-const LARGE = `min(${PICTURE}px, 39vw)`
+const SMALL = '27vw'
+const LARGE = `min(${PICTURE}px, 36vw)`
 
 const css =
   stageCss +
@@ -43,15 +43,15 @@ const css =
 .from .photo { width:72px; margin:0 }
 .capsules { display:flex; flex-wrap:wrap; justify-content:center }
 .play .capsule { min-width:46%; padding:0; color:${color.ink}; font-size:inherit; line-height:1.3 }
-.capsule .photo { width:${SMALL}; margin-bottom:-${space.small}px }
-.family { padding:calc(var(--picture) * .26) 0 ${space.small}px }
-.row { display:flex; justify-content:center; height:calc(var(--picture) * .68) }
-.play .toy { position:relative; width:calc(var(--picture) * .8); padding:0; z-index:1 }
+.capsule .photo { width:30vw; margin-bottom:-${space.small}px }
+.capsule strong { display:block; color:${color.press} }
+.family { padding:${space.small}px 0 }
+.row { display:flex; justify-content:center; height:calc(var(--picture) * .87) }
+.play .toy { position:relative; width:calc(var(--picture) * .89); padding:0; z-index:1 }
 .play .toy.away { z-index:0 }
-.toy .photo { position:absolute; bottom:calc(var(--picture) * -.08); left:50%; width:var(--picture); margin-left:calc(var(--picture) / -2); pointer-events:none; transition:transform ${motion.appear}ms }
+.toy .photo { position:absolute; bottom:calc(var(--picture) * -.065); left:50%; width:var(--picture); margin-left:calc(var(--picture) / -2); pointer-events:none; transition:transform ${motion.appear}ms }
 .toy:active .photo { transform:translateY(-8px) }
 .away img { filter:brightness(0) invert(.89) ${['2px 0', '-2px 0', '0 2px', '0 -2px'].map((at) => `drop-shadow(${at} ${color.ground})`).join(' ')} }
-.had img { opacity:.4 }
 .arrived img { animation:appear ${motion.appear}ms, hop ${motion.touch}ms ${motion.appear}ms }
 @keyframes hop { 40% { transform:translateY(-18%) } 75% { transform:scale(1.06, .92) } }
 .toy b { position:absolute; right:-4px; bottom:calc(var(--picture) * .6); padding:0 7px; border-radius:99px; background:${color.ink}; color:${color.ground}; font-size:.88em; line-height:1.6 }
@@ -61,6 +61,7 @@ const css =
 export default function ItemsStage(props: Props) {
   const { fontScale, title, lead, from, capsules = [], groups, arrived, swap } = props
   const { feel, touched, fail } = useLive(props)
+  const photos = capsules.map(({ color }) => capsulePhoto(color, Math.round(PICTURE * devicePixelRatio)))
   const roomy = groups.length === 1 && groups[0].items.length < 10
   function pick(id: string, take: (id: string) => Promise<void>) {
     feel('soft')
@@ -97,56 +98,59 @@ export default function ItemsStage(props: Props) {
             </div>
             {capsules.length > 0 && (
               <div className="group">
-                <h2>あけてないカプセル</h2>
+                <h2>あけていないカプセル</h2>
                 <div className="capsules">
-                  {capsules.map(({ id, color, label, sub }) => (
+                  {capsules.map(({ id, label, sub }, i) => (
                     <button
                       key={id}
                       className="capsule"
                       aria-label={`${label}のカプセルをあける ${sub}`}
                       onClick={() => pick(id, props.onOpen!)}
                     >
-                      <Picture url={capsulePhoto(color, Math.round(PICTURE * devicePixelRatio))} />
+                      <Picture url={photos[i]} />
                       {label} {sub}
+                      <strong>あける</strong>
                     </button>
                   ))}
                 </div>
               </div>
             )}
-            {groups.map(({ id, label, sub, items }) => (
-              <div key={id} className="group">
-                <h2>
-                  {label}
-                  <small>{sub}</small>
-                </h2>
-                <div className="family" style={{ '--picture': roomy ? LARGE : SMALL } as CSSProperties}>
-                  {rows(items, roomy || items.length > 7).map((row, i) => (
-                    <div key={i} className="row">
-                      {row.map((item) => (
-                        <button
-                          key={`${item.id} ${item.count}`}
-                          ref={item.id === arrived ? show : undefined}
-                          className={[
-                            'toy',
-                            item.silhouette && 'away',
-                            // 選ぶときは、もう持っている品を控えめにする
-                            from && item.count && 'had',
-                            item.id === arrived && 'arrived',
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                          aria-label={[item.label, item.sub].join(' ')}
-                          onClick={() => pick(item.id, props.onPick)}
-                        >
-                          <ItemPicture item={item} />
-                          {item.count > 0 && <b>×{item.count}</b>}
-                        </button>
+            <Suspense fallback={null}>
+              <AfterCapsules photos={photos}>
+                {groups.map(({ id, label, sub, items }) => (
+                  <div key={id} className="group">
+                    <h2>
+                      {label}
+                      <small>{sub}</small>
+                    </h2>
+                    <div className="family" style={{ '--picture': roomy ? LARGE : SMALL } as CSSProperties}>
+                      {rows(items, roomy || items.length > 7).map((row, i) => (
+                        <div key={i} className="row">
+                          {row.map((item) => (
+                            <button
+                              key={`${item.id} ${item.count}`}
+                              ref={item.id === arrived ? show : undefined}
+                              className={[
+                                'toy',
+                                item.silhouette && 'away',
+                                item.id === arrived && 'arrived',
+                              ]
+                                .filter(Boolean)
+                                .join(' ')}
+                              aria-label={[item.label, item.sub].join(' ')}
+                              onClick={() => pick(item.id, props.onPick)}
+                            >
+                              <ItemPicture item={item} />
+                              {item.count > 0 && <b>×{item.count}</b>}
+                            </button>
+                          ))}
+                        </div>
                       ))}
                     </div>
-                  ))}
-                </div>
-              </div>
-            ))}
+                  </div>
+                ))}
+              </AfterCapsules>
+            </Suspense>
           </section>
         </div>
       </div>
@@ -155,6 +159,12 @@ export default function ItemsStage(props: Props) {
 }
 
 const show = (place: HTMLElement | null) => place?.scrollIntoView({ block: 'center' })
+
+/** カプセルの絵がそろってから、棚の品を描き始める */
+function AfterCapsules({ photos, children }: { photos: Promise<string>[]; children: ReactNode }) {
+  for (const photo of photos) use(photo)
+  return children
+}
 
 /** 集合写真のように、前後の列をずらして並べる */
 function rows(items: Entry[], three: boolean) {

@@ -27,13 +27,15 @@ const css =
   listCss +
   `
 .trades { width:100%; margin:0; padding:0; list-style:none }
-.trades li { border-bottom:1px solid ${color.line}; padding:${space.medium}px 0 }
+.trades li { border-bottom:1px solid ${color.line} }
+.trades li:has(div.pair) { padding:${space.medium}px 0 }
 .trades li:last-child { border:0 }
-.play .trades button.pair { color:${color.ink}; font-size:inherit; padding:0 ${space.small}px }
+.play .trades button.pair { color:${color.ink}; font-size:inherit; padding:${space.medium}px ${space.small}px }
 .trades button.pair:active .arrows { transform:scale(.92) }
 .play .heads { padding-top:${space.large}px; color:${color.quiet} }
 .play .why { width:100%; margin:0; padding:${space.large}px ${space.side}px 0; font-size:inherit; font-weight:800; text-align:left }
 .play .nobody { width:40%; height:auto; margin:auto }
+.list .scroll { padding-bottom:${space.medium}px; -webkit-mask-image:linear-gradient(black calc(100% - ${space.large}px), transparent) }
 .list .foot { padding-bottom:${space.small}px }
 .list .foot:not(:has(.main)) { border-top:1px solid ${color.line} }
 .arrows + small { display:block; color:${color.ink}; font-size:.88em; white-space:nowrap }

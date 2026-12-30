@@ -4,6 +4,7 @@ import { View } from 'react-native'
 import { ApiError, listCapsules, type Capsule } from '@/lib'
 import ItemStage from '@/scenes/ItemStage'
 import { Screen } from '@/ui/Controls'
+import { openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
 import { useScene } from '@/ui/scene'
 import { Notice, Trouble } from '@/ui/Trouble'
@@ -50,7 +51,7 @@ export default function CapsuleScreen() {
           )
         )}
       </View>
-      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
+      {notice && <Notice say={openingMessage(notice)} onClose={() => setNotice(undefined)} />}
     </Screen>
   )
 }

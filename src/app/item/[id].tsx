@@ -15,7 +15,7 @@ import { Notice, Trouble } from '@/ui/Trouble'
 
 const ask = {
   title: 'これで、いい？',
-  note: '取り消しは、成立するまで。\n入れ替わったら、戻せません。',
+  note: '相手が応じるまでは、取り消せます。\n入れ替わったら、戻せません。',
   action: '交換に出す',
   back: '選びなおす',
 }
@@ -98,7 +98,7 @@ export default function ItemScreen() {
               {...scene}
               height={height}
               from={toScene(item)}
-              lead="と、とりかえる品は？"
+              lead={`${item.name}と、とりかえる品は？`}
               groups={machines!
                 .filter(({ status }) => status === 'live')
                 .map(({ id, name, items }) => ({

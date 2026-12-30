@@ -49,6 +49,11 @@ const css =
 .prizes .photo { width:min(74px,100%) }
 .prizes.wide > div { width:33.33% }
 @media(max-width:340px){.prizes > div { width:33.33% }}
+/* 一覧の下端が見えると、白い帯が固定の線を覆う */
+.play .scroll:has(.prizes) {
+  background:linear-gradient(${color.ground} 0 0) bottom/100% 1px no-repeat local,
+             linear-gradient(${color.line} 0 0) bottom/100% 1px no-repeat scroll
+}
 .play .steps { display:flex; flex-wrap:wrap; gap:0 26px; justify-content:center; color:${color.quiet} }
 .steps span { position:relative }
 .steps span+span:before { content:''; position:absolute; width:10px; height:2px; background:${color.line}; top:50%; left:-18px }
@@ -453,11 +458,12 @@ export default function MachineStage(props: Props) {
   // コインと取っ手の横は幅が決まっているので、入る大きさまで広げる。同じことは下の段に、制限なしの大きさでも出す
   const beside = (value: number) => ({ fontSize: Math.min(value * fontScale, 27) })
   const left = 1 - passed / teeth
+  const checking = phase === 'checking' && (settled || props.unsure)
   const label = !loaded
     ? '品ぞろえを確認中…'
     : dropped
       ? 'カプセルを取り出す'
-      : inside || turnable
+      : turnable
         ? '取っ手をまわす'
         : !coin
           ? 'コインを買う'
@@ -477,7 +483,7 @@ export default function MachineStage(props: Props) {
         : free
           ? 'きょうの無料　手持ちは減りません'
           : coin
-            ? `コイン1枚（${props.price}円）`
+            ? `手持ちから1枚（${props.price}円分）`
             : `きょうの無料は使いました。つぎは1枚${props.price}円`
   const arrow = dropped ? fromOutlet : turnable ? toTurn(left) : holding ? toSlot : null
   return (
@@ -577,12 +583,12 @@ export default function MachineStage(props: Props) {
         </div>
         <button
           type="button"
-          className={loaded && !(settled && phase === 'checking') ? 'main' : 'main wait'}
+          className={loaded && !checking ? 'main' : 'main wait'}
           disabled={!available}
           style={text(size.body)}
           onClick={action}
         >
-          {label}
+          {checking ? '確認中…' : label}
         </button>
       </div>
       {drawn && (

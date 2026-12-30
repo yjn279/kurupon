@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { buildCapsule, CAPSULE_VIEW, marker } from '@/recipe/machine'
 import { buildToy, type Toy } from '@/recipe/model'
 import { LEAN, TOY_VIEW } from '@/recipe/studio'
+import { capsuleNote } from '@/ui/messages'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
 import { clamp, drag, ease, mount, useLive, type Common } from './live'
@@ -35,7 +36,6 @@ const css =
 .play.held { position:relative; display:grid; grid-template:1fr minmax(220px, min(100vw, 440px)) auto / 100%; justify-items:center; overflow:hidden auto }
 .play.hand { position:absolute; inset:0 }
 .held .foot { position:relative; background:none }
-.hand .question > span, .hand .explain { animation-delay:${motion.quick}ms; animation-fill-mode:backwards }
 .play .question { max-width:480px; display:flex; flex-direction:column; justify-content:center; min-height:2.6em; padding:${space.small}px ${space.side}px; font-weight:850; line-height:1.3 }
 .question > span { animation:appear ${motion.appear}ms }
 .play .rare { display:block; color:${color.press}; margin-bottom:${space.small}px; font-size:.55em }
@@ -47,6 +47,7 @@ const css =
 .play .choices button { font-size:inherit }
 .play .explain { padding-bottom:${space.large}px; word-break:keep-all; overflow-wrap:anywhere }
 .play .explain:not(.quiet) { animation:appear ${motion.appear}ms }
+.hand .question > span, .hand .explain:not(.quiet) { animation-delay:${motion.quick}ms; animation-fill-mode:backwards }
 .play .quiet { visibility:hidden }
 `
 
@@ -232,16 +233,19 @@ export default function ItemStage(props: Props) {
           capsule.current!.wrap(null)
         }
         // はじけるように離れる。上下の縁が画面から切れないように、開きながら奥へ引く
-        const gap = 1 - (1 - t) ** 2.5
-        shell.current!.style.opacity = String(1 - ease(clamp((t - 0.3) / 0.7)))
+        const gap = 1 - (1 - t) ** 2
+        // 殻が床から浮くにつれ、接していた所の影も消える
+        model.object.position.y = gap * 30
         halves.forEach((part, i) => {
           const sign = i ? -1 : 1
           part.position.copy(part.userData.home)
-          part.position.x += sign * gap * 7
-          part.position.y += sign * gap * 33
-          part.scale.setScalar(1 - gap * 0.56)
+          part.position.x += sign * gap * 36
+          part.position.y += (i ? -75 : 21) * gap
+          part.position.z -= gap * 36
+          part.scale.setScalar(1 - gap)
         })
         if (t < 1) draw(true)
+        else shell.current!.style.visibility = 'hidden'
       },
       (end) => {
         if (!rare) wait(motion.name - motion.split, show, end)
@@ -296,6 +300,7 @@ export default function ItemStage(props: Props) {
     stop()
     toy.current.dispose()
     toy.current = null
+    capsule.current.model.object.position.y = 0
     const { lid, base } = capsule.current.model.live
     for (const part of [lid[0], base[0]]) {
       part.position.copy(part.userData.home)
@@ -304,7 +309,7 @@ export default function ItemStage(props: Props) {
     pose(0)
     capsule.current.draw()
     for (const canvas of [shade.current!, prize.current!]) canvas.style.visibility = 'hidden'
-    shell.current!.style.opacity = '1'
+    shell.current!.style.visibility = ''
     setScene('closed')
     setBusy(false)
   }, [item])
@@ -561,7 +566,7 @@ export default function ItemStage(props: Props) {
           ) : (
             capsuleColor && (
               <div className={closed && !away ? 'explain' : 'explain quiet'}>
-                {again ? 'カプセルは、ここにあります' : '上をひねって、三角をそろえる'}
+                {again ? capsuleNote : '上をひねって、三角をそろえる'}
               </div>
             )
           )}

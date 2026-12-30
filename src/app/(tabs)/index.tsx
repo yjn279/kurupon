@@ -51,7 +51,7 @@ export default function Machines() {
           <View style={styles.free}>
             {me.freeRoll && <View style={styles.dot} />}
             <Text style={styles.freeWords}>
-              {me.freeRoll ? 'きょうの無料　全部の機械で1回' : 'きょうの無料は、またあした'}
+              {me.freeRoll ? 'きょうの無料　好きな機械で1回' : 'きょうの無料は、またあした'}
             </Text>
           </View>
         </View>

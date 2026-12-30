@@ -40,11 +40,13 @@ export function Sheet({
   title,
   children,
   close,
+  afterClose,
   busy,
 }: {
   title: string
   children: ReactNode
   close: () => void
+  afterClose?: ReactNode
   busy?: boolean
 }) {
   const { bottom, top } = useSafeAreaInsets()
@@ -57,7 +59,8 @@ export function Sheet({
               {title}
             </Text>
             {children}
-            <Button label="閉じる" onPress={close} disabled={busy} />
+            <Button label="閉じる" primary={!!afterClose} onPress={close} disabled={busy} />
+            {afterClose}
           </ScrollView>
         </View>
       </View>
@@ -105,11 +108,11 @@ export function Screen({
 }
 
 /** 言葉の途中で折り返さない案内。渡した区切りでだけ折り返す */
-export function Phrases({ parts }: { parts: string[] }) {
+export function Phrases({ parts, note }: { parts: string[]; note?: boolean }) {
   return (
     <View accessible accessibilityLabel={parts.join('')} style={styles.phrases}>
       {parts.map((part) => (
-        <Text key={part} style={words.body}>
+        <Text key={part} style={note ? words.note : words.body}>
           {part}
         </Text>
       ))}

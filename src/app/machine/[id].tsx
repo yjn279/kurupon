@@ -6,6 +6,7 @@ import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
 import { MachineMenu } from '@/ui/MachineMenu'
+import { messages, openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
 import { useScene } from '@/ui/scene'
 import { useSession } from '@/ui/session'
@@ -144,7 +145,9 @@ export default function MachineScreen() {
         )}
       </View>
       {shop && <Shop close={() => setShop(false)} />}
-      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
+      {notice && (
+        <Notice say={taken ? openingMessage(notice) : messages[notice.code]} onClose={() => setNotice(undefined)} />
+      )}
     </Screen>
   )
 }
