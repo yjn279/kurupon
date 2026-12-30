@@ -14,7 +14,7 @@ import { COIN_YEN, type Capsule, type Item, type Machine, type Me, type SetDraft
 export type Transaction = { jws: string; finish: () => Promise<void> }
 
 /** Apple の確認の結果 */
-export type AppleAccount = {
+type AppleAccount = {
   authorizationCode: string
   /** 今の匿名の利用者を本登録にする。この Apple の口座が使用中なら false */
   link: (client: SupabaseClient) => Promise<boolean>

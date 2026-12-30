@@ -17,7 +17,7 @@ export type Sound =
   | 'press'
 
 /** 音の波形を作る。硬い当たり、転がり、きしみの3つを重ねる */
-export function compose(kind: Sound, rate: number): Float32Array<ArrayBuffer> {
+function compose(kind: Sound, rate: number): Float32Array<ArrayBuffer> {
   const out = new Float32Array(Math.ceil(rate * 1.6))
   let end = 0
   function write(at: number, duration: number, value: (t: number, p: number) => number) {

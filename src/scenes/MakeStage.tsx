@@ -9,7 +9,7 @@ import { Paint, paintCss } from './Paint'
 import { CapsulePicture, ItemPicture, MACHINE, MachinePicture, Pictures } from './Picture'
 
 /** 機械の中の席。品か、言葉を渡したカプセルが着く */
-export type Seat = { id: string; label: string; sub: string } & (
+type Seat = { id: string; label: string; sub: string } & (
   { item: SceneItem } | { capsule: { lively: boolean; ready: boolean } }
 )
 

@@ -199,7 +199,7 @@ test('G18 同じ1個は二重に出せず、出している1個ではほかの�
 
 test('未開封の品、持っていない品、同じ品、並んでいない機械の品は出せない', async () => {
   const {
-    users: [a, b],
+    users: [a],
     x,
     y,
   } = await traders()
