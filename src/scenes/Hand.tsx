@@ -27,6 +27,8 @@ export type HandView = {
 
 export const handCss = `
 /* 言葉から品の名前まで、カプセルが同じ所にとどまるように、下の言葉の場所を取っておく */
+/* 下の言葉が画面に収まるように、狭い画面ではカプセルを小さくする */
+.eater .play.held { grid-template-rows:1fr minmax(140px, min(100vw, 440px)) auto }
 .eater .play .aside { min-height:5.4em }
 /* カプセルの手前の側は、品より手前に重ねる */
 .inHand .cover { z-index:1; visibility:hidden }
@@ -52,20 +54,20 @@ export function Hand(props: Common & HandView) {
   const letters = useRef<HTMLSpanElement>(null)
   const mouth = useRef<ReturnType<typeof openMouth> | null>(null)
   const busy = useRef(false)
-  /** 口を開けて言葉が見えている、口を閉じている、品が出た */
-  const [phase, setPhase] = useState<'words' | 'shut' | 'toy'>(
-    !capsule ? 'toy' : capsule.fresh || capsule.state === 'failed' ? 'words' : 'shut',
+  /** 口を開けて言葉を待つ、口を閉じている、言葉を口から戻した、品が出た */
+  const [phase, setPhase] = useState<'words' | 'shut' | 'back' | 'toy'>(
+    !capsule ? 'toy' : capsule.state === 'failed' ? 'back' : capsule.fresh ? 'words' : 'shut',
   )
+  /** 開いてから、言葉を食べた */
+  const eaten = useRef(false)
   const shown = useRef(phase)
   shown.current = phase
-  /** いったん食べた言葉を、口から戻した */
-  const spat = useRef(false)
 
   useEffect(() => {
     if (!capsule) return
     try {
       mouth.current = openMouth(canvas.current!, capsule.color)
-      mouth.current.pose({ jaw: phase === 'words' ? 1 : 0 }, true)
+      mouth.current.pose({ jaw: phase === 'shut' ? 0 : 1 }, true)
     } catch (error) {
       fail(error)
     }
@@ -79,8 +81,8 @@ export function Hand(props: Common & HandView) {
   function next() {
     const { capsule, item } = latest.current
     if (!capsule || busy.current || shown.current === 'toy') return
-    if (shown.current === 'words') {
-      if (capsule.state === 'failed') return
+    if (shown.current === 'back' && capsule.state === 'failed') return
+    if (shown.current !== 'shut') {
       // 書く画面が消えるのを待って、食べはじめる
       busy.current = true
       wait(motion.still, swallow)
@@ -127,6 +129,7 @@ export function Hand(props: Common & HandView) {
     })
   }
   function swallow() {
+    eaten.current = true
     const count = Math.min(6, [...latest.current.capsule!.words].length)
     let gulped = 0
     if (!reduceMotion) fly(false)
@@ -221,13 +224,12 @@ export function Hand(props: Common & HandView) {
       () => {
         feel('soft')
         busy.current = false
-        spat.current = true
-        setPhase('words')
+        setPhase('back')
       },
     )
   }
   useEffect(() => {
-    if (phase === 'words' && spat.current && !reduceMotion) fly(true)
+    if (phase === 'back' && eaten.current && !reduceMotion) fly(true)
   }, [phase])
 
   /** 身ぶるいして、一拍おいて、割れる */
@@ -276,7 +278,7 @@ export function Hand(props: Common & HandView) {
         onTwisted={async () => {}}
         title={
           capsule &&
-          (phase === 'words' ? (
+          (phase !== 'shut' && phase !== 'toy' ? (
             <span
               ref={letters}
               className="letters"
@@ -295,7 +297,7 @@ export function Hand(props: Common & HandView) {
             <Mood {...capsule} />
           ))
         }
-        lead={capsule && <Lead {...capsule} shut={phase !== 'words'} />}
+        lead={capsule && <Lead {...capsule} phase={phase} />}
       >
         {capsule && (
           <>
@@ -339,11 +341,11 @@ function Mood({ state, at }: NonNullable<HandView['capsule']>) {
   return <span style={{ fontSize: '.75em', wordBreak: 'keep-all' }}>{words}</span>
 }
 
-function Lead({ state, at, words, failure, shut }: NonNullable<HandView['capsule']> & { shut: boolean }) {
+function Lead({ state, at, words, failure, phase }: NonNullable<HandView['capsule']> & { phase: string }) {
   const waited = useWaited(at)
   if (state === 'failed')
     return (
-      !shut && (
+      phase === 'back' && (
         <span className="lead">
           <b>{failure!.title}</b>
           {failure!.note}
@@ -351,14 +353,16 @@ function Lead({ state, at, words, failure, shut }: NonNullable<HandView['capsule
       )
     )
   return (
-    <span className="lead" style={{ visibility: shut ? 'visible' : 'hidden' }}>
+    <span className="lead" style={{ visibility: phase === 'shut' || phase === 'toy' ? 'visible' : 'hidden' }}>
       <span className="said">「{words}」</span>
-      {state === 'waiting'
-        ? 'いまの品ができたら、食べはじめます'
-        : state === 'unsure'
-          ? 'できているか、確かめています。\nつくりなおさなくて平気です'
-          : (waited < 60_000 ? 'ふつうは、1分以内です。' : 'いつもより、かかっています。') +
-            '\nほかの品を見ていても平気です'}
+      {state === 'made'
+        ? ''
+        : state === 'waiting'
+          ? 'いまの品ができたら、食べはじめます'
+          : state === 'unsure'
+            ? 'つながったら、続けます。\nつくりなおさなくて平気です'
+            : (waited < 60_000 ? 'ふつうは、1分以内です。' : 'いつもより、かかっています。') +
+              '\nほかの品を見ていても平気です'}
     </span>
   )
 }

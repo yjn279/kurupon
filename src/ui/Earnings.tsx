@@ -1,27 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import { type ApiError, CREATOR_YEN, getMe, newId, PAYOUT_MIN_YEN, requestPayout } from '@/lib'
+import { type ApiError, CREATOR_YEN, getMe, PAYOUT_MIN_YEN, requestPayout } from '@/lib'
 import { Button, words } from './Controls'
 import { yen } from './format'
 import { messages } from './messages'
+import { useOnce } from './reply'
 import { useSession } from './session'
-import { useOnce } from './settle'
 import { color, size } from './theme'
 import { Field, Page } from './Writer'
 
 /** 作った機械の収益と、支払いの申請 */
 export function Earnings({ close }: { close: () => void }) {
   const { me, refreshMe, tell } = useSession()
-  const [email, setEmail] = useState('')
   /** 申請できた額 */
   const [asked, setAsked] = useState<number>()
   const { payableYen, earnedYen } = me
-  /** 申請の合計の、開いた時からの増え方。まわされて収益が増えても変わらない */
-  const find = async () => {
+  /** 申請できた額を返す。before は、それまでに申請した額 */
+  const request = useOnce('payout', async (id, { email, before }: { email: string; before: number }) => {
+    await requestPayout(id, email)
     const now = await getMe()
-    return now.earnedYen - now.payableYen - (earnedYen - payableYen) || undefined
-  }
-  const request = useOnce(() => requestPayout(newId(), email.trim()).then(find), find)
+    return now.earnedYen - now.payableYen - before
+  })
+  const [email, setEmail] = useState(request.kept?.email ?? '')
   const [error, setError] = useState<ApiError>()
   /** この画面が開いているか */
   const here = useRef(false)
@@ -31,15 +31,16 @@ export function Earnings({ close }: { close: () => void }) {
       here.current = false
     }
   }, [])
-  // 前に開いたときの申請が、返事の届かないまま済んでいることがある
   useEffect(() => {
     refreshMe().catch(setError)
   }, [refreshMe])
-  const enough = payableYen >= PAYOUT_MIN_YEN
+  const open = asked === undefined && (payableYen >= PAYOUT_MIN_YEN || request.unsure)
   const note = request.unsure
-    ? '電波が切れました。\n申請できたかどうか、まだ分かりません。'
+    ? (request.error ? messages[request.error.code] : '返事が、届いていません。') +
+      '\n申請できたかどうか、まだ分かりません。' +
+      (request.busy ? '\nつながったら、確かめます。' : '\nもう一度おしても、1回だけです。')
     : request.error
-      ? messages[request.error.code] + (request.undone ? '\nまだ、申請していません。' : '')
+      ? messages[request.error.code] + '\nまだ、申請していません。'
       : error
         ? messages[error.code]
         : '振込先は、このメールでうかがいます。\n申請の翌月末までに振り込みます。'
@@ -49,7 +50,7 @@ export function Earnings({ close }: { close: () => void }) {
       foot={
         asked !== undefined ? (
           <Button primary label="閉じる" onPress={close} />
-        ) : enough ? (
+        ) : open ? (
           <>
             <Text style={words.note} accessibilityLiveRegion="polite">
               {note}
@@ -59,9 +60,9 @@ export function Earnings({ close }: { close: () => void }) {
               label={request.unsure ? '確かめる' : `${yen(payableYen)}を申請する`}
               disabled={request.busy || !/^\S+@\S+$/.test(email.trim())}
               onPress={async () => {
-                const sum = await request.run()
+                const sum = await request.run({ email: email.trim(), before: earnedYen - payableYen })
                 if (!here.current)
-                  tell(sum ? `${yen(sum)}を申請しました。` : '申請できたかは、\n「収益」の額で分かります。')
+                  tell(sum ? `${yen(sum)}を申請しました。` : '申請できたかは、\n「収益」で分かります。')
                 if (sum === undefined) return
                 setAsked(sum)
                 await refreshMe().catch(setError)
@@ -89,7 +90,7 @@ export function Earnings({ close }: { close: () => void }) {
       ) : (
         <Text style={words.body}>運営からのメールを、お待ちください。{'\n'}翌月末までに、振り込みます。</Text>
       )}
-      {enough && asked === undefined && (
+      {open && (
         <View>
           <Field
             multiline={false}
@@ -97,7 +98,7 @@ export function Earnings({ close }: { close: () => void }) {
             placeholder="連絡先のメール"
             value={email}
             onChangeText={setEmail}
-            editable={!request.busy && !request.unsure}
+            editable={!request.kept}
             keyboardType="email-address"
             textContentType="emailAddress"
             autoComplete="email"

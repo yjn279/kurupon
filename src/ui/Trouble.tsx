@@ -64,7 +64,7 @@ export function Notices() {
       accessibilityRole="alert"
       accessibilityHint="押すと消えます"
       onPress={next}
-      style={[styles.notice, { bottom: Math.max(space.medium, bottom) + size.button + 10 }]}
+      style={[styles.notice, { bottom: Math.max(space.side, bottom) + size.button + 10 }]}
     >
       <Text style={styles.noticeWords}>{first.words}</Text>
     </Pressable>

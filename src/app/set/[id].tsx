@@ -11,14 +11,23 @@ import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
 import { drawWords } from '@/ui/samples'
 import { canEdit, countOf, NAME_MAX, STANDARD, standing } from '@/ui/sets'
-import { useOnce } from '@/ui/settle'
 import { color, size, space } from '@/ui/theme'
 import { Trouble } from '@/ui/Trouble'
-import { dismiss, isOpen, loadWorkshop, makesLeft, order, useWorkshop, type Job } from '@/ui/workshop'
+import {
+  agree,
+  agreed,
+  dismiss,
+  isOpen,
+  loadWorkshop,
+  makesLeft,
+  order,
+  retry,
+  useWorkshop,
+  type Job,
+} from '@/ui/workshop'
 import { Writer } from '@/ui/Writer'
 
-/** 言葉を AI に送ることへの同意。1度だけ聞く */
-const AGREED = 'words-to-ai'
+/** 言葉を AI に送る前に、1度だけ聞く */
 const consent = {
   title: 'AIに渡します',
   body: '書いた言葉は、Anthropic 社の AI に送られて、品の形と名前になります。',
@@ -30,9 +39,10 @@ const consent = {
 /** できなかったときの、大きい言葉と添える言葉 */
 const failures: Partial<Record<ApiError['code'], [title: string, note: string]>> = {
   words_refused: ['のみこめませんでした', messages.words_refused],
-  make_failed: ['形になりませんでした', messages.make_failed],
+  make_unusable: ['形になりませんでした', messages.make_unusable],
+  make_failed: ['かみきれませんでした', messages.make_failed],
   make_limit: ['おなかが、いっぱいです', messages.make_limit],
-  network: ['品は、できていませんでした', '電波が、途中で切れました。\n回数は、減っていません。'],
+  unexpected: ['できたか、分かりません', messages.unexpected + '\nもう一度おしても、使うのは1回分です。'],
 }
 
 /** 書いている物。words は言葉、name は品名、dress は機械の名前 */
@@ -68,10 +78,8 @@ export default function SetScreen() {
     if (machine && editable && !started) write({ kind: 'words' })
   }, [!machine])
 
-  const submission = useOnce(
-    () => submitSet(id).then(() => true),
-    async () => (await loadWorkshop()).some((one) => one.id === id && !canEdit(one)) || undefined,
-  )
+  /** 審査に出せなかった訳。unsure は、出せたかどうかが分からない */
+  const [refusal, setRefusal] = useState<{ code: ApiError['code']; unsure: boolean }>()
 
   if (trouble && !(machine && notice))
     return (
@@ -97,7 +105,9 @@ export default function SetScreen() {
   // まだカプセルの中の品は、機械の窓にも出さない
   const sample = machine.items.find(({ id }) => !jobs.some(({ made }) => made === id))?.recipe ?? BLANK
   /** 言葉のせいで、できなかった。同じ言葉でもう一度は勧めない */
-  const reword = job?.failure === 'words_refused' || job?.failure === 'make_failed'
+  const reword = job?.failure === 'words_refused' || job?.failure === 'make_unusable'
+  /** できたかどうかが分からない。同じ番号で確かめるまで、ほかの言葉は勧めない */
+  const unknown = job?.failure === 'unexpected'
   const ripe = jobs.find((one) => one.state === 'made' && one.id !== held)
 
   function write(next: Writing, words = '') {
@@ -106,7 +116,7 @@ export default function SetScreen() {
     else if (words) setDraft(words)
   }
   function send(said: string, itemId?: string) {
-    localStorage.setItem(AGREED, 'yes')
+    agree()
     if (job && !isOpen(job)) dismiss(job.id)
     const next = order(id, said, itemId)
     setFresh(next)
@@ -149,6 +159,23 @@ export default function SetScreen() {
     putBack()
   }
 
+  /** 返事が届かなくても、取り直した機械が審査中なら、出せている */
+  async function submit() {
+    setBusy(true)
+    setRefusal(undefined)
+    let failure = await submitSet(id).then(
+      () => undefined,
+      ({ code }: ApiError) => code,
+    )
+    const now = await loadWorkshop().then(
+      (all) => all.find((one) => one.id === id),
+      ({ code }: ApiError) => void (failure ??= code),
+    )
+    setBusy(false)
+    if (now && !canEdit(now)) setSheet(undefined)
+    else if (failure) setRefusal({ code: failure, unsure: !now })
+  }
+
   const again = (words: string, itemId?: string) => write({ kind: 'words', itemId }, words)
 
   return (
@@ -178,7 +205,7 @@ export default function SetScreen() {
                       words: job.words,
                       fresh: held === fresh,
                       state: job.state,
-                      at: job.before?.at,
+                      at: job.sent?.at,
                       failure: job.failure && explain(job.failure),
                     },
                   }
@@ -241,14 +268,13 @@ export default function SetScreen() {
           </>
         ) : job?.state === 'failed' ? (
           <>
-            {left > 0 &&
-              (reword ? (
-                <Button primary label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />
-              ) : (
-                <Button primary label="もう一度つくる" onPress={() => send(job.words, job.itemId)} />
-              ))}
+            {reword
+              ? left > 0 && <Button primary label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />
+              : (left > 0 || unknown) && <Button primary label="もう一度つくる" onPress={() => retry(job.id)} />}
             <View style={styles.row}>
-              {left > 0 && !reword && <Button label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />}
+              {left > 0 && !reword && !unknown && (
+                <Button label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />
+              )}
               <Button
                 label="やめる"
                 onPress={() => {
@@ -288,7 +314,15 @@ export default function SetScreen() {
               />
             )}
             {standard >= STANDARD.min && (
-              <Button primary label="審査に出す" disabled={!ready} onPress={() => setSheet('submit')} />
+              <Button
+                primary
+                label="審査に出す"
+                disabled={!ready}
+                onPress={() => {
+                  setRefusal(undefined)
+                  setSheet('submit')
+                }}
+              />
             )}
           </>
         ) : (
@@ -312,7 +346,7 @@ export default function SetScreen() {
           note={writing.itemId ? 'いまの品と、入れ替わります。' : undefined}
           action={writing.itemId ? 'つくりなおす' : 'つくる'}
           tools={<Left count={left} />}
-          confirm={localStorage.getItem(AGREED) ? undefined : consent}
+          confirm={agreed() ? undefined : consent}
           onDone={(said) => send(said, writing.itemId)}
           onClose={() => setWriting(undefined)}
         >
@@ -379,29 +413,20 @@ export default function SetScreen() {
         </Sheet>
       )}
       {sheet === 'submit' && (
-        <Sheet title="これで、いい？" busy={submission.busy} close={() => setSheet(undefined)}>
+        <Sheet title="これで、いい？" busy={busy} close={() => setSheet(undefined)}>
           <Text style={words.body}>
             「{machine.name}」{'\n'}定番{standard}種{secret > 0 && `と、シークレット${secret}種`}
           </Text>
           <Text style={words.note}>
-            {submission.unsure
-              ? '電波が切れました。\n出せたかどうか、まだ分かりません。'
-              : submission.error
-                ? submission.error.code === 'invalid_set'
-                  ? 'まだ中で動いている品があるようです。\n5分ほどおいて、もう一度どうぞ。'
-                  : messages[submission.error.code] + (submission.undone ? '\nまだ、出していません。' : '')
-                : '運営が見て、よければ並びます。\n並んだ後は、名前も中身も直せません。'}
+            {!refusal
+              ? '運営が見て、よければ並びます。\n並んだ後は、名前も中身も直せません。'
+              : refusal.unsure
+                ? messages[refusal.code] + '\n出せたかどうか、まだ分かりません。'
+                : refusal.code === 'invalid_set'
+                  ? 'まだ中で動いている品があるようです。\n2分ほどおいて、もう一度どうぞ。'
+                  : messages[refusal.code] + '\nまだ、出していません。'}
           </Text>
-          <Button
-            primary
-            label={submission.unsure ? '確かめる' : '審査に出す'}
-            disabled={submission.busy}
-            onPress={async () => {
-              if (!(await submission.run())) return
-              setSheet(undefined)
-              void load()
-            }}
-          />
+          <Button primary label={refusal?.unsure ? '確かめる' : '審査に出す'} disabled={busy} onPress={submit} />
         </Sheet>
       )}
     </Screen>

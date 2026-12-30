@@ -1,31 +1,32 @@
 import { useSyncExternalStore } from 'react'
-import { ApiError, listMachines, makeItem, newId, type Machine } from '@/lib'
+import { listMachines, makeItem, newId, type ApiError, type Machine } from '@/lib'
+import { untilReply } from './reply'
 
 // 言葉から品を作る場所。頼んだ言葉を順番に1つずつ AI に渡し、画面を閉じても続ける。
-// 頼んだ事は端末に残し、返事が届かなかった回も、アプリを開き直した後も、できたかどうかをサーバーで確かめる
+// 頼んだ事は端末に残し、返事が届かなかった回も、アプリを開き直した後も、結果が分かるまで同じ番号で送り直す
 
 export type Job = {
+  /** 送り直しても、同じ1回と分かる番号 */
   id: string
   machineId: string
   words: string
   /** 作り直す品 */
   itemId?: string
-  /** 順番待ち、作っている、電波が切れたので確かめている、できた、できなかった */
+  /** 順番待ち、作っている、電波が切れたので送り直している、できた、できなかった */
   state: 'waiting' | 'making' | 'unsure' | 'made' | 'failed'
-  /** 頼む直前の、時刻、残りの回数、あった品の番号、作り直す品の設計図 */
-  before?: { at: number; left: number; ids: string[]; recipe?: string }
+  /** 渡した時刻と、その直前の残りの回数 */
+  sent?: { at: number; left: number }
   /** できた品 */
   made?: string
   /** できなかった訳 */
   failure?: ApiError['code']
 }
 
-/** サーバーは50秒以内に答える。この時間を過ぎて品が無ければ、できなかった */
-const LIMIT = 60_000
-/** 確かめる間隔 */
-const INTERVAL = 3_000
-
 const KEPT = 'makes'
+/** 言葉を AI に送ることへの同意 */
+const AGREED = 'words-to-ai'
+export const agreed = () => !!localStorage.getItem(AGREED)
+export const agree = () => localStorage.setItem(AGREED, 'yes')
 
 let state: { machines?: Machine[]; jobs: Job[] } = { jobs: JSON.parse(localStorage.getItem(KEPT) ?? '[]') }
 const listeners = new Set<() => void>()
@@ -64,10 +65,16 @@ export async function loadWorkshop() {
 
 /** 言葉を渡す。頼み事の番号を返す */
 export function order(machineId: string, words: string, itemId?: string) {
-  const job: Job = { id: String(Date.now()), machineId, words, itemId, state: 'waiting' }
+  const job: Job = { id: newId(), machineId, words, itemId, state: 'waiting' }
   set({ jobs: [...state.jobs, job] })
   void work()
   return job.id
+}
+
+/** できなかった頼み事を、同じ番号でもう一度渡す */
+export function retry(id: string) {
+  set({ jobs: change(id, { state: 'waiting', sent: undefined, failure: undefined }) })
+  void work()
 }
 
 /** 見終わった頼み事と、順番待ちの頼み事を片付ける */
@@ -79,8 +86,9 @@ export const isOpen = ({ state }: Job) => state === 'waiting' || state === 'maki
 /** 言葉から作れる残りの回数。頼んである分を引く */
 export function makesLeft(machine: Machine, jobs: Job[]) {
   const open = jobs.filter((job) => job.machineId === machine.id && isOpen(job))
-  const running = open.find((job) => job.before)
-  return (running?.before?.left ?? machine.makesLeft!) - open.length
+  // サーバーの数には、作っている途中の1回が、もう入っていることがある
+  const running = open.find((job) => job.sent)
+  return (running?.sent?.left ?? machine.makesLeft!) - open.length
 }
 
 let working = false
@@ -94,74 +102,37 @@ async function work() {
   }
 }
 
-async function run(job: Job) {
-  const { id } = job
+async function run({ id, machineId, words, itemId, sent }: Job) {
+  const left = state.machines!.find((machine) => machine.id === machineId)!.makesLeft!
+  set({ jobs: change(id, { state: 'making', sent: sent ?? { at: Date.now(), left } }) })
+  /** 電波が切れたか、まだ作っている途中なら、待って送り直す。片付けられたら、やめる */
+  const ask = <Result>(send: () => Promise<Result>) =>
+    untilReply(
+      () => {
+        // 電波が切れていれば、すぐに失敗する
+        const reached = setTimeout(() => set({ jobs: change(id, { state: 'making' }) }), 1000)
+        return send().finally(() => clearTimeout(reached))
+      },
+      () => state.jobs.some((job) => job.id === id),
+      ({ code }) => code === 'network' || code === 'make_running',
+      ({ code }) => set({ jobs: change(id, { state: code === 'network' ? 'unsure' : 'making' }) }),
+    )
+  const failed = (error: ApiError): Partial<Job> => ({ state: 'failed', failure: error.code })
+  const result = await ask(() => makeItem(id, machineId, words, itemId)).then(
+    (item): Partial<Job> => ({ state: 'made', made: item?.id }),
+    failed,
+  )
+  // できた品と、断られた回も引いた残りの回数を、結果と一緒に見せる
   try {
-    const made = job.before ? await settle(job, job.before) : await send(job)
-    if (made) set({ machines: await fresh(id), jobs: change(id, { state: 'made', made }) })
+    const machines = await ask(listMachines)
+    if (machines) set({ machines: mine(machines), jobs: change(id, result) })
   } catch (error) {
-    const fail = ({ code }: ApiError, now?: Machine[]) =>
-      set({ machines: now ?? state.machines, jobs: change(id, { state: 'failed', failure: code }) })
-    const failure = error as ApiError
-    if (failure.code === 'network') return fail(failure)
-    // 断られた回も1回に数えるので、残りを取り直してから伝える
-    await fresh(id).then((now) => fail(failure, now), fail)
+    set({ jobs: change(id, failed(error as ApiError)) })
   }
 }
 
-/** AI に渡して、できた品の番号を返す。待つ間に片付けられた頼み事は、渡さない */
-async function send({ id, machineId, words, itemId }: Job) {
-  const machine = mine(await listMachines()).find((one) => one.id === machineId)
-  if (!state.jobs.some((job) => job.id === id)) return
-  if (!machine) return dismiss(id)
-  const before = {
-    at: Date.now(),
-    left: machine.makesLeft!,
-    ids: machine.items.map((item) => item.id),
-    recipe: recipeOf(machine, itemId),
-  }
-  set({ jobs: change(id, { state: 'making', before }) })
-  try {
-    return (await makeItem(newId(), machineId, words, itemId)).id
-  } catch (error) {
-    if ((error as ApiError).code !== 'network') throw error
-    set({ jobs: change(id, { state: 'unsure' }) })
-    return settle({ id, machineId, words, itemId, state: 'unsure' }, before)
-  }
-}
-
-const recipeOf = (machine: Machine, itemId?: string) => {
-  const item = machine.items.find(({ id }) => id === itemId)
-  return item && JSON.stringify(item.recipe)
-}
-
-const rest = () => new Promise((resolve) => setTimeout(resolve, INTERVAL))
-
-/** 自分の機械を取り直す。電波が切れている間は、つながるまで待つ */
-async function fresh(id: string): Promise<Machine[]> {
-  try {
-    return mine(await listMachines())
-  } catch (error) {
-    if ((error as ApiError).code !== 'network') throw error
-  }
-  set({ jobs: change(id, { state: 'unsure' }) })
-  await rest()
-  return fresh(id)
-}
-
-/**
- * 電波が切れた回の結果を、サーバーにある品で決める。もう一度は頼まない。
- * 残りの回数は、ほかの端末で作った分でも変わるので、判断に使わない
- */
-async function settle({ id, machineId, itemId }: Job, before: NonNullable<Job['before']>) {
-  while (state.jobs.some((job) => job.id === id)) {
-    const machine = (await fresh(id)).find((one) => one.id === machineId)
-    if (!machine) return dismiss(id)
-    const made = itemId
-      ? recipeOf(machine, itemId) !== before.recipe && itemId
-      : machine.items.find((item) => !before.ids.includes(item.id))?.id
-    if (made) return made
-    if (Date.now() - before.at > LIMIT) throw new ApiError('network')
-    await rest()
-  }
+/** この端末に残した、前の利用者の頼み事と同意を消す */
+export function forgetWorkshop() {
+  localStorage.removeItem(AGREED)
+  set({ machines: undefined, jobs: [] })
 }

@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { COIN_YEN, newId, startSet, type ApiError } from '@/lib'
+import { COIN_YEN, startSet, type ApiError } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MachinesStage from '@/scenes/MachinesStage'
 import PaintStage from '@/scenes/PaintStage'
@@ -11,9 +11,9 @@ import { Earnings } from '@/ui/Earnings'
 import { yen } from '@/ui/format'
 import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
+import { useOnce } from '@/ui/reply'
 import { useSession } from '@/ui/session'
 import { brief, MAKES, NAME_MAX } from '@/ui/sets'
-import { useOnce } from '@/ui/settle'
 import { Shop, SignIn } from '@/ui/Shop'
 import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
@@ -36,6 +36,7 @@ export default function Create() {
     return (
       <Start
         onBack={machines.length ? () => setStarting(false) : undefined}
+        known={(id) => machines.some((machine) => machine.id === id)}
         onStarted={() => setStarting(false)}
         onSignedIn={() => {
           setStarting(true)
@@ -87,6 +88,7 @@ export default function Create() {
 /** 名前と色を決めて、作り始める */
 function Start({
   onBack,
+  known,
   onStarted,
   onSignedIn,
   scene,
@@ -94,6 +96,8 @@ function Start({
   onError,
 }: {
   onBack?: () => void
+  /** もう並びにある機械か */
+  known: (id: string) => boolean
   onStarted: () => void
   onSignedIn: () => void
   scene: ReturnType<typeof useLoaded>['scene']
@@ -103,9 +107,14 @@ function Start({
 }) {
   const { top } = useSafeAreaInsets()
   const { me, refreshMe, tell } = useSession()
-  const [name, setName] = useState('名前はまだない')
+  const starting = useOnce(
+    'start',
+    (id, { name, paint }: { name: string; paint: string }) => startSet(id, name, paint).then(() => id),
+    known,
+  )
+  const [name, setName] = useState(starting.kept?.name ?? '名前はまだない')
   const [text, setText] = useState<string>()
-  const [paint, setPaint] = useState<string>(INKS.orange)
+  const [paint, setPaint] = useState<string>(starting.kept?.paint ?? INKS.orange)
   const [height, setHeight] = useState(0)
   const [sheet, setSheet] = useState<'sign-in' | 'shop'>()
   /** この画面が見えているか */
@@ -118,30 +127,17 @@ function Start({
       }
     }, []),
   )
-  /** 始める直前にあった機械 */
-  const known = useRef<string[]>(undefined)
-  const starting = useOnce(
-    async () => {
-      known.current = undefined
-      known.current = (await loadWorkshop()).map(({ id }) => id)
-      const id = newId()
-      await startSet(id, name, paint)
-      return id
-    },
-    async () => {
-      const now = await loadWorkshop()
-      return known.current && now.find(({ id }) => !known.current!.includes(id))?.id
-    },
-  )
   const free = me.nextSetCoins === 0
   const short = me.coins < me.nextSetCoins
   /** 値段のほかに、伝えることが無い */
   const plain = !starting.unsure && !starting.error && !notice
 
   async function start() {
-    if (me.anonymous) return setSheet('sign-in')
-    if (short) return setSheet('shop')
-    const id = await starting.run()
+    if (!starting.unsure) {
+      if (me.anonymous) return setSheet('sign-in')
+      if (short) return setSheet('shop')
+    }
+    const id = await starting.run({ name, paint })
     if (!id) return
     // 待っている間に離れた人は動かさず、知らせだけを出す
     if (here.current) router.push({ pathname: '/set/[id]', params: { id } })
@@ -173,20 +169,24 @@ function Start({
             height={height}
             paint={paint}
             sample={BLANK}
-            onPaint={async (next) => setPaint(next)}
+            // 送った後は、結果が分かるまで変えられない
+            onPaint={async (next) => {
+              if (!starting.kept) setPaint(next)
+            }}
           />
         )}
       </View>
       <View style={styles.foot}>
-        <Button label={`${name}　なおす`} onPress={() => setText(name)} />
+        <Button label={`${name}　なおす`} disabled={!!starting.kept} onPress={() => setText(name)} />
         <View style={styles.price}>
           {plain && free && <View style={styles.dot} />}
           <Text style={words.note} accessibilityLiveRegion="polite">
             {starting.unsure
-              ? '電波が切れました。\n始まったかどうか、まだ分かりません。'
+              ? (starting.error ? messages[starting.error.code] : '返事が、届いていません。') +
+                '\n始まったかどうか、まだ分かりません。' +
+                (starting.busy ? '\nつながったら、確かめます。' : '\nもう一度おしても、1台だけです。')
               : starting.error
-                ? messages[starting.error.code] +
-                  (starting.undone ? '\nまだ始まっていません。\nコインも減っていません。' : '')
+                ? messages[starting.error.code] + '\nまだ始まっていません。\nコインも減っていません。'
                 : notice
                   ? messages[notice.code]
                   : free
@@ -238,7 +238,7 @@ function Start({
 const styles = StyleSheet.create({
   head: { paddingHorizontal: space.side, paddingBottom: space.medium },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
-  title: { flexGrow: 1, color: color.ink, fontSize: size.title, fontWeight: '800', letterSpacing: -1 },
+  title: { flexGrow: 1, color: color.ink, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
   lead: { paddingHorizontal: space.side, paddingTop: space.small },
   line: { color: color.ink, fontSize: size.note, fontWeight: '700' },
   earned: { flexDirection: 'row', alignItems: 'center', gap: space.small, minHeight: 44 },
@@ -250,7 +250,7 @@ const styles = StyleSheet.create({
     borderColor: color.ink,
     transform: [{ rotate: '45deg' }],
   },
-  foot: { paddingHorizontal: space.side, paddingVertical: space.small },
+  foot: { paddingHorizontal: space.side, paddingTop: space.small, paddingBottom: space.side },
   price: {
     flexDirection: 'row',
     alignItems: 'center',

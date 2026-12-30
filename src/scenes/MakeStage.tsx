@@ -46,7 +46,7 @@ const css =
 .play .shopfront { display:flex; align-items:center; width:100%; padding:0 ${space.side}px 0 ${space.small}px; text-align:left }
 .shopfront .photo { flex:0 1 ${MACHINE}px; width:45% }
 .shopfront > div { flex:1; min-width:0; word-break:keep-all }
-.play h1 { margin:0; white-space:pre-line; font-weight:800; line-height:1.3; letter-spacing:-1px }
+.play h1 { margin:0; white-space:pre-line; font-weight:900; line-height:1.3; letter-spacing:-1px }
 .play .shopfront p { margin:0; padding:${space.small}px 0 0; white-space:pre-line }
 .play .shopfront button { padding:0; text-align:left }
 .play .message { width:100%; margin:0; padding:${space.medium}px ${space.side}px; border-top:1px solid ${color.line}; text-align:left; white-space:pre-line }

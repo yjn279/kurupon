@@ -9,14 +9,12 @@ import { percent } from '@/ui/format'
 import { MachineMenu } from '@/ui/MachineMenu'
 import { messages, openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
+import { untilReply } from '@/ui/reply'
 import { useScene } from '@/ui/scene'
 import { useSession } from '@/ui/session'
 import { Shop } from '@/ui/Shop'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { endTurn, startTurn, unsettledTurn, type Turn } from '@/ui/turns'
-
-/** 返事が届かなかったときに、送り直す間隔（ミリ秒） */
-const ASK_AGAIN = 2000
 
 export default function MachineScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -59,29 +57,26 @@ export default function MachineScreen() {
 
   /** 1回の結果を受け取る。返事が届かなければ、この画面にいる間、同じ番号で送り直す */
   async function settle(turn: Turn) {
-    for (let lost = 0; here.current; lost++) {
-      try {
-        setCapsule(await roll(turn.id, id, turn.pay))
-        setPhase('ready')
-        // 離れていた間の分は、取り直した残高からもう減っていることがある
-        if (turn !== left) spend(turn.pay)
-      } catch (e) {
-        if (replyLost(e as ApiError)) {
-          if (lost > 0) {
-            setUnsure(true)
-            await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN))
-          }
-          continue
-        }
-        setNotice(e as ApiError)
-        setPhase('waiting')
-        setPaid(undefined)
-      }
-      endTurn(turn.id)
-      setUnsure(false)
-      await refreshMe().catch(setNotice)
-      return
+    try {
+      const next = await untilReply(
+        () => roll(turn.id, id, turn.pay),
+        () => here.current,
+        replyLost,
+        () => setUnsure(true),
+      )
+      if (!next) return
+      setCapsule(next)
+      setPhase('ready')
+      // 離れていた間の分は、取り直した残高からもう減っていることがある
+      if (turn !== left) spend(turn.pay)
+    } catch (e) {
+      setNotice(e as ApiError)
+      setPhase('waiting')
+      setPaid(undefined)
     }
+    endTurn(turn.id)
+    setUnsure(false)
+    await refreshMe().catch(setNotice)
   }
   async function insert() {
     if (!coin || phase !== 'waiting') return
