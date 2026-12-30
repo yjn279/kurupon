@@ -5,6 +5,7 @@ import { buildCoin, buildMachine, COIN_VIEW, MACHINE_VIEW } from '@/recipe/machi
 import { toyPhoto } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 import { color, size, space, stageCss, motion } from '@/ui/theme'
+import ItemStage, { type Origin } from './ItemStage'
 import { clamp, drag, ease, mount, useLive, type Common } from './live'
 
 type Props = Common & {
@@ -13,39 +14,68 @@ type Props = Common & {
   lineup: SceneItem[]
   coin: 'free' | 'coin' | null
   phase: 'waiting' | 'checking' | 'ready'
+  /** 返事が届かず、コインを使ったかを確かめている */
+  unsure: boolean
+  /** 取り出したカプセルから出た品 */
+  item: SceneItem | null
+  secret?: boolean
+  failures: number
   onCoinIn: () => Promise<void>
-  onDropped: () => Promise<void>
-  onTake: () => Promise<void>
   onShop: () => Promise<void>
+  onTake: () => Promise<void>
+  onTwisted: () => Promise<void>
+  onAgain: () => Promise<void>
+  onShelf: () => Promise<void>
 }
 
 const css =
   stageCss +
   `
-.play .cabinet { position:relative; width:100%; aspect-ratio:390/368; max-width:390px; overflow:hidden }
+.play .cabinet { position:relative; flex:0 1 calc(min(100vw, 440px) * 368 / 390); min-height:220px; aspect-ratio:390/368 }
 .cabinet .machine { left:-10.77%; width:94.36% }
-.cabinet .coin { pointer-events:auto; width:24.62%; height:26.09%; top:45.65%; left:70.77%; will-change:transform }
-.cabinet .hint { position:absolute; width:31%; right:1.4%; top:72%; font-size:${size.note}px; color:${color.quiet}; line-height:1.42 }
-.cabinet .price { top:auto; bottom:56%; color:${color.ink}; font-size:${size.note + 1}px }
+.cabinet .coin, .cabinet .trace { width:24.62%; height:26.09%; top:45.65%; left:70.77% }
+.cabinet .coin { pointer-events:auto; will-change:transform }
+.cabinet .trace { position:absolute; padding:1% }
+.trace:after { content:''; display:block; height:100%; border:2px solid ${color.line}; border-radius:50% }
+.cabinet .hint { position:absolute; left:84.5%; top:72%; translate:-50%; white-space:nowrap; color:${color.quiet}; line-height:1.42 }
+.cabinet .price { top:auto; bottom:56%; color:${color.ink} }
 .cabinet .handle { left:11%; top:46%; width:34%; height:36%; border-radius:50% }
 .cabinet .outlet { left:15%; top:74%; width:39%; height:18% }
-.cabinet .hint.next { top:49%; color:${color.ink}; width:27% }
-.play .odds { display:flex; flex-wrap:wrap; justify-content:center; gap:0 1.4em; width:100%; border-top:1px solid ${color.line}; padding:${space.medium}px ${space.medium}px ${space.small}px; font-size:14px }
-.play .prizes { display:flex; width:100%; justify-content:center; flex-wrap:wrap; gap:6px 0; padding:0 ${space.medium}px; font-size:${size.note}px; line-height:1.24; letter-spacing:-.05em; margin-bottom:${space.small}px }
+.cabinet .hint.next { top:49%; color:${color.ink} }
+.cabinet .hint.below { top:auto; bottom:19% }
+.play .odds { display:flex; flex-wrap:wrap; justify-content:center; gap:0 1.4em; width:100%; border-top:1px solid ${color.line}; padding:${space.medium}px ${space.medium}px ${space.small}px }
+.play .prizes { display:flex; width:100%; justify-content:center; flex-wrap:wrap; gap:6px 0; padding:0 ${space.medium}px ${space.small}px; line-height:1.24; letter-spacing:-.05em }
 .prizes > div { width:25%; padding:0 2px }
 .prizes img, .prizes .empty { display:block; width:min(74px,100%); aspect-ratio:1; margin:auto }
 .prizes.wide > div { width:33.33% }
 @media(max-width:340px){.prizes > div { width:33.33% }}
-.play .steps { display:flex; flex-wrap:wrap; gap:0 26px; justify-content:center; margin:auto 0 0; color:${color.quiet}; font-size:${size.machine}px }
+.play .steps { display:flex; flex-wrap:wrap; gap:0 26px; justify-content:center; color:${color.quiet} }
 .steps span { position:relative }
 .steps span+span:before { content:''; position:absolute; width:10px; height:2px; background:${color.line}; top:50%; left:-18px }
 .steps [aria-current] { color:${color.ink}; font-weight:850; box-shadow:0 3px ${color.press} }
-.play .detail { margin-top:${space.small}px; font-size:${size.note}px }
+.play .detail { margin-top:${space.small}px; padding:0 ${space.side}px; word-break:keep-all; overflow-wrap:anywhere }
+.play button.wait { color:${color.ink}; background:${color.line} }
+.play .gone { opacity:0; visibility:hidden; transition:opacity ${motion.quick}ms, visibility 0s ${motion.quick}ms }
 `
 const circle = 2 * Math.PI
 const teeth = 12
-const arrow = 'M270 234Q240 258 204 242M218 240L203 241L206 256'
-const crank = 'M67 211A49 49 0 0 1 156 225M143 217L157 226L163 210'
+/** 機械の絵を幅390に置いたときの位置。コインは手元からのずれ */
+const RIM = { x: -134, y: 22 }
+const KNOB = { x: 109, y: 235, radius: 51 }
+const OUTLET = { x: 161, y: 309, size: 32 }
+const toSlot = 'M270 234Q240 258 204 242M218 240L203 241L206 256'
+const fromOutlet = 'M290 304Q240 334 188 316M203 311L187 315L193 330'
+
+/** 残りの分だけ、取っ手の周りを右へ回る矢印 */
+function toTurn(left: number) {
+  const at = (degree: number, radius = KNOB.radius) => {
+    const a = (degree * Math.PI) / 180
+    return `${(KNOB.x + radius * Math.cos(a)).toFixed(1)} ${(KNOB.y + radius * Math.sin(a)).toFixed(1)}`
+  }
+  const end = 165 + 290 * left
+  const { radius } = KNOB
+  return `M${at(165)}A${radius} ${radius} 0 ${left > 0.62 ? 1 : 0} 1 ${at(end)}M${at(end - 16, radius + 11)}L${at(end)}L${at(end - 19, radius - 10)}`
+}
 
 function Odds({ lineup, scale, urls }: { lineup: SceneItem[]; scale: number; urls: string[] }) {
   const regular = lineup.filter((x) => !x.silhouette)
@@ -76,24 +106,34 @@ function Odds({ lineup, scale, urls }: { lineup: SceneItem[]; scale: number; url
 }
 
 export default function MachineStage(props: Props) {
-  const { color: paint, coin, lineup, phase, fontScale } = props
-  const { animate, feel, unlock, fail, roll } = useLive(props)
+  const { color: paint, coin, lineup, phase, fontScale, reduceMotion } = props
+  const { stop, animate, wait, feel, play, unlock, fail } = useLive(props)
   const canvas = useRef<HTMLCanvasElement>(null)
   const token = useRef<HTMLCanvasElement>(null)
+  const page = useRef<HTMLElement>(null)
   const money = useRef<ReturnType<typeof mount> | null>(null)
   const machine = useRef<ReturnType<typeof mount> | null>(null)
   const angle = useRef(0)
+  const asked = useRef(false)
   const [urls, setUrls] = useState<string[]>([])
+  const [drawn, setDrawn] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [dropped, setDropped] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const [turning, setTurning] = useState(false)
-  const [loaded, setLoaded] = useState(false)
-  const waiting = phase === 'waiting'
-  const ready = phase === 'ready'
+  /** コインが投入口に吸い寄せられている */
+  const [caught, setCaught] = useState(false)
+  /** コインが機械の中にある。settled は、中に落ちて止まった後 */
+  const [inside, setInside] = useState(false)
+  const [settled, setSettled] = useState(false)
+  /** 越えた段の数 */
+  const [passed, setPassed] = useState(0)
+  const [dropped, setDropped] = useState(false)
+  const [origin, setOrigin] = useState<Origin | null>(null)
+  const loaded = urls.length === lineup.length
   const free = coin === 'free'
+  const turnable = settled && phase === 'ready' && !dropped
+  const idle = loaded && !busy && !dragging
+  const available = idle && (!inside || turnable || dropped)
   const sample = lineup[0]
-  const available = loaded && !busy && !dragging && phase !== 'checking'
 
   useEffect(() => {
     let active = true
@@ -101,19 +141,19 @@ export default function MachineStage(props: Props) {
       const model = buildMachine(paint, sample.recipe, true)
       // 撮影台で影を焼き込む前に隠す。落ちてきた後の影は主照明が描く
       model.live.ball[0].visible = false
-      const body = mount(canvas.current!, model, MACHINE_VIEW)
-      machine.current = body
-      body.draw()
+      machine.current = mount(canvas.current!, model, MACHINE_VIEW)
+      machine.current.draw()
+      money.current = mount(token.current!, buildCoin(), COIN_VIEW)
+      money.current.draw()
+      setDrawn(true)
       for (const { recipe, silhouette } of lineup) {
         const url = await toyPhoto(recipe, silhouette, Math.round(74 * devicePixelRatio))
-        if (!active) return
         const image = new Image()
         image.src = url
         await image.decode()
         if (!active) return
         setUrls((all) => [...all, url])
       }
-      setLoaded(true)
     }
     void setup().catch((e) => {
       if (active) fail(e)
@@ -121,128 +161,166 @@ export default function MachineStage(props: Props) {
     return () => {
       active = false
       machine.current?.dispose()
+      money.current?.dispose()
     }
   }, [paint, sample.id])
 
-  useEffect(() => {
-    if (ready || !coin) return
-    try {
-      money.current = mount(token.current!, buildCoin(), COIN_VIEW)
-      money.current.draw()
-    } catch (e) {
-      fail(e)
-    }
-    return () => {
-      money.current?.dispose()
-      money.current = null
-    }
-  }, [ready, coin])
-
-  function position(x: number, y: number, depth: number) {
-    const tokenModel = money.current
-    if (!tokenModel) return
-    tokenModel.turn(COIN_VIEW.yaw - 70 * depth, COIN_VIEW.pitch * (1 - depth))
-    tokenModel.draw(depth > 0)
-    token.current!.style.transform = `translate(${(x / 96) * 100}%,${(y / 96) * 100}%) scale(${1 - 0.42 * depth})`
+  /** depth は投入口に向いて縦になる度合い、sunk は沈んだ度合い */
+  function place(x: number, y: number, depth: number, sunk = 0) {
+    money.current!.turn(COIN_VIEW.yaw - 70 * depth, COIN_VIEW.pitch * (1 - depth))
+    money.current!.draw(depth > 0)
+    token.current!.style.transform =
+      `translate(${(x / 96) * 100}%,${(y / 96) * 100}%) scale(${1 - 0.42 * depth})` +
+      ` translateX(${-3 * sunk}%) scaleX(${1 - 0.8 * sunk})`
   }
-  function insert(x = 0, y = 0) {
+  const tilt = (x: number) => 0.55 * clamp(x / RIM.x)
+  /** コインを手元へ戻す */
+  function goBack(x: number, y: number, depth: number, from?: number) {
     setBusy(true)
-    const tilt = 0.55 * clamp(-x / 134)
     animate(
-      x === 0 ? motion.insert : motion.appear,
+      motion.appear,
+      (t) => place(x * (1 - ease(t)), y * (1 - ease(t)), depth * (1 - ease(t))),
+      () => setBusy(false),
+      from,
+    )
+  }
+  function insert(x = 0, y = 0, depth = 0) {
+    setBusy(true)
+    const byHand = x !== 0
+    animate(
+      byHand ? motion.quick : motion.carry,
       (t) => {
         const p = ease(t)
-        position(x + (-134 - x) * p, y + (22 - y) * p - 9 * Math.sin(t * Math.PI), tilt + (1 - tilt) * p)
+        const arc = byHand ? 0 : 9 * Math.sin(t * Math.PI)
+        place(x + (RIM.x - x) * p, y + (RIM.y - y) * p - arc, depth + (1 - depth) * p)
       },
-      () => {
-        feel('thud', 'coin')
-        void props
-          .onCoinIn()
-          .catch(fail)
-          .finally(() => {
-            if (token.current) position(0, 0, 0)
-            setBusy(false)
-          })
+      (rim) => {
+        feel('soft', 'rim')
+        wait(
+          motion.rim,
+          (sink) => {
+            feel('thud', 'coin')
+            void props.onCoinIn().catch(fail)
+            animate(
+              motion.sink,
+              (t) => place(RIM.x, RIM.y, 1, t * t),
+              (end) => {
+                setInside(true)
+                setBusy(false)
+                wait(motion.settle, () => setSettled(true), end)
+              },
+              sink,
+            )
+          },
+          rim,
+        )
       },
     )
   }
   function grab(e: PointerEvent) {
-    if (!available || !e.isPrimary) return
+    if (!available || inside || !e.isPrimary) return
     setDragging(true)
     feel('soft')
     const scale = 390 / e.currentTarget.parentElement!.clientWidth
     let x = 0,
-      y = 0
+      y = 0,
+      depth = 0,
+      near = false
     drag(
       e,
       (dx, dy) => {
         x = dx * scale
         y = dy * scale
-        position(x, y, 0.55 * clamp(-x / 134))
+        // 近づくほど投入口に吸い寄せ、縁で止める
+        const far = Math.hypot(x - RIM.x, y - RIM.y)
+        const pull = 1 - ease(clamp((far - 18) / 52))
+        if (near !== far < (near ? 60 : 46)) {
+          near = !near
+          setCaught(near)
+          if (near) feel('soft')
+        }
+        x += (RIM.x - x) * pull
+        y += (RIM.y - y) * pull
+        depth = Math.max(tilt(x), pull)
+        place(x, y, depth)
       },
       (cancelled) => {
         setDragging(false)
-        if (!cancelled && Math.hypot(x + 134, y - 22) < 45) insert(x, y)
-        else {
-          setBusy(true)
-          animate(
-            motion.appear,
-            (t) => position(x * (1 - ease(t)), y * (1 - ease(t)), 0.55 * clamp(-x / 134) * (1 - t)),
-            () => setBusy(false),
-          )
-        }
+        setCaught(false)
+        if (near && !cancelled) insert(x, y, depth)
+        else goBack(x, y, depth)
       },
     )
   }
 
-  function drop() {
-    setTurning(false)
-    setDragging(false)
-    setBusy(true)
-    let hit = false
-    const body = machine.current!
-    const ball = body.model.live.ball[0]
-    ball.visible = true
-    roll()
-    animate(
-      motion.drop,
-      (t) => {
-        const fall = clamp(t / 0.38)
-        const travel = 1 - (1 - clamp((t - 0.38) / 0.62)) ** 2
-        if (!hit && fall === 1) {
-          feel('thud')
-          hit = true
-        }
-        const bounce = Math.abs(Math.sin(2.5 * Math.PI * travel)) * (1 - travel) ** 2
-        ball.position.x = -21 + 36 * travel
-        ball.position.y = 31 - 12 * fall ** 2 + 5 * bounce
-        ball.position.z = ball.userData.home.z - 22 * (1 - fall)
-        ball.rotation.z = -0.22 + 3.5 * (1 - travel)
-        body.draw(t !== 1)
-      },
-      () => {
-        setBusy(false)
-        setDropped(true)
-        void props.onDropped().catch(fail)
-      },
-    )
-  }
+  useEffect(() => {
+    if (phase !== 'waiting') {
+      asked.current = true
+      return
+    }
+    if (!asked.current) return
+    asked.current = false
+    stop()
+    setInside(false)
+    setSettled(false)
+    if (!origin) {
+      // 使われなかったコインが、投入口から戻ってくる
+      feel('soft', 'rim')
+      goBack(RIM.x, RIM.y, 1)
+      return
+    }
+    // もう一度まわす。機械と品ぞろえの絵はそのまま使う
+    setOrigin(null)
+    setDropped(false)
+    setPassed(0)
+    angle.current = 0
+    const { live } = machine.current!.model
+    live.ball[0].visible = false
+    live.handle[0].rotation.z = 0
+    machine.current!.draw()
+    place(0, 0, 0)
+  }, [phase])
 
-  // 段の手前で重く、越えると次の谷へ。戻す力では軸は回らない
-  function turn(value: number) {
-    const units = clamp(value / circle) * teeth
-    const passed = Math.floor(units) - Math.floor((angle.current / circle) * teeth)
-    if (passed > 0) feel('tick')
-    angle.current = Math.min(circle, value)
-    const resistance = (1 - Math.cos(units * circle)) * 0.1
-    machine.current!.model.live.handle[0].rotation.z = (-(units - resistance) * circle) / teeth
-    machine.current!.draw(true)
+  useEffect(() => {
+    if (!settled || dropped) return
+    if (phase === 'ready') {
+      // 掛け金が外れて、取っ手が動くようになる
+      feel('tick', 'set')
+      const handle = machine.current!.model.live.handle[0]
+      animate(motion.appear, (t) => {
+        handle.rotation.z = -0.07 * Math.sin(circle * t) * (1 - t)
+        machine.current!.draw(t < 1)
+      })
+    }
+    if (phase === 'checking') {
+      let times = 0
+      const timer = setInterval(() => {
+        play('bounce', 0, { speed: 1.7 })
+        play('bounce', 130, { speed: 1.9, level: 0.6 })
+        if (++times === 4) clearInterval(timer)
+      }, 900)
+      return () => clearInterval(timer)
+    }
+  }, [settled, phase])
+
+  /** 段の手前で重く、越えると次の谷へ。最後の段は、いちばん重い */
+  function turn(units: number) {
+    const before = Math.floor(angle.current)
+    const now = Math.floor(units)
+    if (now > before && now < teeth) {
+      play('tick', 0, { speed: 1 + 0.02 * now })
+      feel('tick', null)
+    }
+    if (now === teeth - 1 && units - now > 0.3 && angle.current - now <= 0.3) play('strain')
+    angle.current = units
+    const lag = (1 - Math.cos(units * circle)) * (now === teeth - 1 ? 0.15 : 0.1)
+    machine.current!.model.live.handle[0].rotation.z = (-(units - lag) * circle) / teeth
+    machine.current!.draw(units % 1 > 0 || units === teeth)
   }
   function crankByHand(e: PointerEvent) {
-    if (!e.isPrimary || !available) return
+    if (!e.isPrimary || !idle || !turnable) return
+    stop()
     setDragging(true)
-    setTurning(true)
-    const startAngle = angle.current
     const rect = e.currentTarget.getBoundingClientRect()
     const x = e.clientX - rect.left - rect.width / 2,
       y = e.clientY - rect.top - rect.height / 2
@@ -250,7 +328,7 @@ export default function MachineStage(props: Props) {
     drag(
       e,
       (dx, dy) => {
-        if (angle.current === circle) return
+        if (angle.current === teeth) return
         if (Math.hypot(x + dx, y + dy) < 10) {
           last = undefined
           return
@@ -259,135 +337,278 @@ export default function MachineStage(props: Props) {
         if (last !== undefined) {
           const delta = Math.atan2(Math.sin(next - last), Math.cos(next - last))
           if (delta > 0 && delta < Math.PI * 0.75) {
-            const a = angle.current + delta
-            turn(a > circle - 0.07 ? circle : a)
-            if (angle.current === circle) drop()
+            // 最後の段は、指を倍ほど動かさないと進まない
+            const step = ((delta / circle) * teeth) / (angle.current >= teeth - 1 ? 1.8 : 1)
+            turn(Math.min(teeth, angle.current + step))
+            if (angle.current === teeth) drop()
           }
         }
         last = next
       },
       () => {
         setDragging(false)
-        if (angle.current < circle) {
-          setTurning(false)
-          if (startAngle !== angle.current) machine.current!.draw()
-        }
+        const from = angle.current
+        if (from === teeth) return
+        // 越えられなかった段の分は、手前の段へ戻る
+        const notch = Math.floor(from)
+        setPassed(notch)
+        if (from > notch)
+          animate(
+            motion.notch,
+            (t) => turn(t < 1 ? from + (notch - from) * ease(t) : notch),
+            () => feel('soft'),
+          )
       },
     )
   }
-  function action() {
-    unlock()
-    if (dropped) void props.onTake()
-    else if (ready) {
-      setBusy(true)
-      setTurning(true)
-      const start = angle.current
-      animate(motion.turn * (1 - start / circle), (t) => turn(start + (circle - start) * ease(t)), drop)
-    } else if (coin) insert()
-    else void props.onShop()
+  function crank() {
+    setBusy(true)
+    const start = angle.current
+    const light = (motion.turn * (teeth - 1 - start)) / (teeth - 1)
+    const all = light + motion.heavy
+    animate(
+      all,
+      (t) => {
+        const heavy = (t * all - light) / motion.heavy
+        turn(t === 1 ? teeth : heavy < 0 ? start + ((teeth - 1 - start) * t * all) / light : teeth - 1 + heavy ** 2.2)
+      },
+      () => drop(),
+    )
   }
-  const showCoin = waiting && !!coin
-  const step = dropped ? 2 : ready ? 1 : 0
+
+  function drop() {
+    setBusy(true)
+    setPassed(teeth)
+    feel('thud', 'last')
+    // 見えない所を転がる。中の2つの当たりで、機械もわずかに揺れる
+    play('inside', 60)
+    for (const at of [210, 390]) feel('soft', null, at)
+    if (!reduceMotion) {
+      canvas.current!.animate(
+        [
+          { transform: 'none', offset: 0 },
+          { transform: 'none', offset: 0.44 },
+          { transform: 'translate(-1.5px,1px)', offset: 0.5 },
+          { transform: 'none', offset: 0.6 },
+          { transform: 'none', offset: 0.83 },
+          { transform: 'translate(1.5px,1px)', offset: 0.89 },
+          { transform: 'none', offset: 1 },
+        ],
+        motion.inside,
+      )
+      const land = motion.inside + motion.fall
+      feel('thud', 'thud', land)
+      play('roll', land + 20)
+      feel('soft', 'bounce', land + motion.bounce)
+      play('bounce', land + motion.bounce + motion.hop, { speed: 0.92, level: 0.55 })
+    } else feel('thud', 'thud', motion.inside + motion.quick)
+    // きれいな1枚は描くのに時間がかかる。音と振動を予約した後、何も動かない間に描く
+    const body = machine.current!
+    body.draw()
+    const [ball] = body.model.live.ball
+    const { home } = ball.userData
+    /** はねている高さ。at は、はね始めてからの割合 */
+    const hop = (at: number, height: number) => 4 * height * at * (1 - at)
+    wait(
+      motion.inside,
+      (start) => {
+        ball.visible = true
+        animate(
+          motion.drop,
+          (t) => {
+            const at = t * motion.drop - motion.fall
+            const fall = clamp(at / motion.fall + 1)
+            const left = (1 - clamp(at / (motion.drop - motion.fall))) ** 2
+            const second = at - motion.bounce
+            const height =
+              at < 0 ? 7 * (1 - fall ** 2) : second < 0 ? hop(at / motion.bounce, 4) : hop(clamp(second / motion.hop), 1.4)
+            ball.position.set(home.x - 24 * left, home.y + height, home.z - 18 * (1 - fall))
+            ball.rotation.z = 3.2 * left
+            body.draw(t < 1)
+          },
+          () => {
+            setBusy(false)
+            setDropped(true)
+          },
+          start,
+        )
+      },
+    )
+  }
+
+  /** 受け口の玉が、そのまま手元へ来る */
+  function take() {
+    if (!dropped || origin) return
+    const rect = canvas.current!.parentElement!.getBoundingClientRect()
+    const scale = rect.width / 390
+    feel('soft')
+    setOrigin({ x: rect.left + OUTLET.x * scale, y: rect.top + OUTLET.y * scale, size: OUTLET.size * scale })
+    machine.current!.model.live.ball[0].visible = false
+    machine.current!.draw(true)
+    void props.onTake().catch(fail)
+  }
+  function action() {
+    page.current!.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
+    if (dropped) take()
+    else if (turnable) crank()
+    else if (coin) insert()
+    else void props.onShop().catch(fail)
+  }
+
+  const holding = !!coin && !inside
+  const text = (value: number) => ({ fontSize: value * fontScale })
+  // コインと取っ手の横は幅が決まっているので、入る大きさまで広げる。同じことは下の段に、制限なしの大きさでも出す
+  const beside = (value: number) => ({ fontSize: Math.min(value * fontScale, 27) })
+  const left = 1 - passed / teeth
   const label = !loaded
     ? '品ぞろえを確認中…'
     : dropped
       ? 'カプセルを取り出す'
-      : ready
+      : inside || turnable
         ? '取っ手をまわす'
         : !coin
           ? 'コインを買う'
           : free
             ? '無料コインを入れる'
             : 'コインを1枚入れる'
+  const detail = dropped
+    ? 'ころん。出てきました。'
+    : inside && !turnable
+      ? props.unsure
+        ? '入ったか確かめています'
+        : settled
+          ? 'コインを確認中…'
+          : 'ちゃりん。'
+      : inside && !free
+        ? 'コインを1枚使いました'
+        : free
+          ? 'きょうの無料　手持ちは減りません'
+          : coin
+            ? `コイン1枚（${props.price}円）`
+            : `きょうの無料は使いました。つぎは1枚${props.price}円`
+  const arrow = dropped ? fromOutlet : turnable ? toTurn(left) : holding ? toSlot : null
   return (
-    <div className="play" style={{ height: props.height }} onPointerDownCapture={unlock}>
+    <div
+      className="play stage"
+      style={{ height: props.height }}
+      onPointerDownCapture={unlock}
+      onPointerUpCapture={unlock}
+    >
       <style>{css}</style>
-      <section>
+      <section ref={page} className={origin ? 'gone' : ''}>
         <div className="cabinet" aria-hidden="true">
           <canvas ref={canvas} className="machine" />
-          {loaded && !busy && !dragging && (showCoin || (ready && !dropped)) && (
+          {idle && arrow && (
             <svg viewBox="0 0 390 368" fill="none" strokeLinecap="round" strokeLinejoin="round">
               {[color.ground, color.free].map((c, i) => (
-                <path key={c} d={ready ? crank : arrow} stroke={c} strokeWidth={i ? 4 : 9} />
+                <path key={c} d={arrow} stroke={c} strokeWidth={i ? 4 : 9} />
               ))}
             </svg>
           )}
+          {!coin && <div className="trace" />}
           <canvas
             ref={token}
             className="grasp coin"
-            style={{ visibility: showCoin ? 'visible' : 'hidden' }}
+            style={{ visibility: holding ? 'visible' : 'hidden' }}
             onPointerDown={grab}
           />
-          {showCoin && !dragging && !busy && fontScale < 1.65 && (
-            <>
-              <div className="hint price" style={{ fontSize: size.odds * fontScale }}>
-                {free ? (
-                  <>
-                    <i className="dot" />
-                    無料
-                  </>
-                ) : (
-                  '1枚'
-                )}
-              </div>
-              <div className="hint" style={{ fontSize: size.note * fontScale }}>
-                つまんで
-                <br />
-                投入口へ
-              </div>
-            </>
-          )}
-          {ready && !dropped && <div className="grasp handle" onPointerDown={crankByHand} />}
-          {ready && !turning && !busy && fontScale < 1.65 && (
-            <div className="hint next" style={{ fontSize: size.note * fontScale }}>
-              {dropped ? (
+          {holding && !busy && !dragging && (
+            <div className="hint price" style={beside(size.odds)}>
+              {free ? (
                 <>
-                  下から
-                  <br />
-                  取り出す
+                  <i className="dot" />
+                  無料
                 </>
               ) : (
+                `1枚 ${props.price}円`
+              )}
+            </div>
+          )}
+          {holding && loaded && !busy && (
+            <div className="hint" style={beside(size.note)}>
+              {caught ? (
+                <>
+                  はなすと
+                  <br />
+                  入ります
+                </>
+              ) : (
+                <>
+                  つまんで
+                  <br />
+                  投入口へ
+                </>
+              )}
+            </div>
+          )}
+          {turnable && <div className="grasp handle" onPointerDown={crankByHand} />}
+          {turnable && idle && (
+            <div className="hint next" style={beside(size.note)}>
+              {left === 1 ? (
                 <>
                   右に
                   <br />
                   ひとまわし
                 </>
+              ) : left > 0.6 ? (
+                'つづけて右へ'
+              ) : left > 0.35 ? (
+                'あと半分'
+              ) : (
+                'あと少し'
               )}
             </div>
           )}
-          {dropped && <div className="grasp outlet" onClick={() => void props.onTake()} />}
+          {dropped && (
+            <div className="hint next below" style={beside(size.note)}>
+              ここから
+              <br />
+              取り出す
+            </div>
+          )}
+          {dropped && <div className="grasp outlet" onClick={take} />}
         </div>
         <Odds lineup={lineup} scale={fontScale} urls={urls} />
-        <div className="steps" style={{ fontSize: size.machine * fontScale }}>
+      </section>
+      <div className={origin ? 'foot gone' : 'foot'}>
+        <div className="steps" style={text(size.machine)}>
           {['入れる', 'まわす', 'あける'].map((word, i) => (
-            <span key={i} aria-current={step === i ? 'step' : undefined}>
+            <span key={i} aria-current={(dropped ? 2 : inside ? 1 : 0) === i ? 'step' : undefined}>
               {word}
             </span>
           ))}
         </div>
-        <div aria-live="polite" className="detail" style={{ fontSize: size.note * fontScale }}>
-          {phase === 'checking'
-            ? 'コインを確認中…'
-            : ready
-              ? dropped
-                ? 'ころん。出てきました。'
-                : free
-                  ? 'きょうの無料　手持ちは減りません'
-                  : 'コインを1枚使いました'
-              : free
-                ? 'きょうの無料　手持ちは減りません'
-                : 'コイン1枚（' + props.price + '円）'}
+        <div aria-live="polite" className="detail" style={text(size.note)}>
+          {detail}
         </div>
         <button
           type="button"
-          className="main"
+          className={loaded && !(settled && phase === 'checking') ? 'main' : 'main wait'}
           disabled={!available}
-          style={{ fontSize: size.body * fontScale }}
+          style={text(size.body)}
           onClick={action}
         >
           {label}
         </button>
-      </section>
+      </div>
+      {drawn && (
+        <ItemStage
+          fontScale={fontScale}
+          reduceMotion={reduceMotion}
+          height={props.height}
+          onError={props.onError}
+          onHaptic={props.onHaptic}
+          capsuleColor={paint}
+          making={false}
+          item={props.item}
+          secret={props.secret}
+          failures={props.failures}
+          origin={origin}
+          onTwisted={props.onTwisted}
+          onAgain={props.onAgain}
+          onShelf={props.onShelf}
+        />
+      )}
     </div>
   )
 }

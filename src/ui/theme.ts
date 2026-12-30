@@ -34,18 +34,46 @@ export const size = {
 /** 動きの長さ（ミリ秒） */
 export const motion = {
   appear: 220,
-  insert: 360,
-  turn: 1240,
-  drop: 860,
-  twist: 470,
-  hold: 260,
-  split: 280,
-  reveal: 410,
-  touch: 540,
-  press: 160,
-  coast: 460,
-  swap: 720,
   quick: 90,
+  /** 入れる：手元から投入口へ、縁で止まる、沈む、中へ落ちて取っ手が動かせるようになる */
+  carry: 300,
+  rim: 120,
+  sink: 90,
+  settle: 420,
+  /** まわす：段の途中で離すと手前へ戻る、ボタンで回す軽い11段、重い最後の段 */
+  notch: 120,
+  turn: 1000,
+  heavy: 480,
+  /** 落ちる：見えない所を転がる、受け口へ落ちる、1度目と2度目にはねている間、落ち始めから止まるまで */
+  inside: 460,
+  fall: 140,
+  bounce: 152,
+  hop: 100,
+  drop: 780,
+  /** 取り出す */
+  take: 420,
+  /** ひねる */
+  twist: 470,
+  /** ため：カチッのあとの間、こわばり1回、開く直前の静けさ */
+  click: 110,
+  strain: 205,
+  hush: 180,
+  hushSecret: 325,
+  /** 開く：上下が離れる、品がふくらむ、名前が出る、シークレットに色が付く */
+  split: 300,
+  reveal: 410,
+  name: 300,
+  color: 420,
+  /** 触る：揺れる、跳ねる。着地でつぶれて戻る。押し込む、押した所が戻る */
+  touch: 540,
+  land: 190,
+  press: 90,
+  rise: 160,
+  /** 回す：ボタンで45度、指を離した後に勢いが約3分の1になるまで */
+  look: 300,
+  coast: 320,
+  /** 交換で、行き違う */
+  swap: 720,
 }
 
 export const stageCss = `
@@ -56,7 +84,11 @@ body { margin:0 }
 .play button { border:0; font:inherit; color:${color.press}; background:none; padding:${space.small}px; min-height:44px; min-width:44px; font-size:${size.body}px; font-weight:800; -webkit-tap-highlight-color:transparent; cursor:pointer }
 .play button:active { opacity:.76 }
 .play button.main { min-height:${size.button}px; border-radius:${size.button / 2}px; color:${color.onPress}; background:${color.press}; margin-top:${space.small}px; width:calc(100% - ${space.side * 2}px) }
-.play button:disabled { opacity:.6; cursor:default }
+.play button:disabled { cursor:default }
+.play button:disabled:active { opacity:1 }
+.stage { position:relative; display:flex; flex-direction:column; overflow:hidden }
+.play.stage section { flex:1 1 0; min-height:0; width:100%; overflow:hidden auto; overscroll-behavior:contain }
+.play .foot { width:100%; max-width:480px; margin:0 auto; padding-top:${space.small}px; background:${color.ground} }
 .play .dot { display:inline-block; height:.62em; width:.62em; border-radius:50%; background:${color.free}; margin-right:.4em }
 .play canvas, .play svg { display:block; position:absolute; width:100%; height:100%; inset:0; pointer-events:none }
 .play .grasp { position:absolute; touch-action:none; cursor:grab; -webkit-touch-callout:none }

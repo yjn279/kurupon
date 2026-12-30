@@ -12,19 +12,32 @@ const strength = {
   pop: Haptics.ImpactFeedbackStyle.Medium,
   soft: Haptics.ImpactFeedbackStyle.Soft,
 }
-export function useScene(setError: (error: ApiError) => void) {
-  const { fontScale } = useWindowDimensions()
+export function useReduceMotion() {
   const [reduceMotion, setReduceMotion] = useState(false)
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion)
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion)
     return () => subscription.remove()
   }, [])
+  return reduceMotion
+}
+
+export function useScene(setError: (error: ApiError) => void) {
+  const { fontScale } = useWindowDimensions()
+  const reduceMotion = useReduceMotion()
   return {
     fontScale,
     reduceMotion,
     onHaptic: async (kind: Feedback) => Haptics.impactAsync(strength[kind]),
     onError: async (message: string) => setError(new ApiError('unexpected', { cause: message })),
-    dom: { style: { flex: 1 }, scrollEnabled: false },
+    dom: {
+      style: { flex: 1 },
+      scrollEnabled: false,
+      // 画面の側が余白を取った中に置くので、部品の中でもう一度空けない
+      contentInsetAdjustmentBehavior: 'never' as const,
+      automaticallyAdjustContentInsets: false,
+      // 指を離す前の操作でも音を鳴らす
+      mediaPlaybackRequiresUserAction: false,
+    },
   }
 }

@@ -48,6 +48,10 @@ export function createStage(center: T.Vector3, reach: number) {
     spread: { value: reach * 2.2 },
     /** 粒の並びをずらす値 */
     seed: { value: 0 },
+    /** 描く範囲を広げた割合。床の影は、広げる前の左右の端で消える */
+    room: { value: 1 },
+    /** 床から離れた高さ。品の大きさを1とする */
+    lift: { value: 0 },
   }
 }
 export type Stage = ReturnType<typeof createStage>
@@ -326,10 +330,13 @@ export const floorMaterial = (stage: Stage) =>
     vertexShader: `uniform float spread;varying vec3 P;varying vec2 at;varying vec4 film;
 void main(){P=position*spread;at=position.xz;vec4 w=vec4(P.x,-.05,P.z,1.);film=gl_Position=projectionMatrix*viewMatrix*w;}`,
     fragmentShader: `${EXPOSE}
+uniform float room,lift;
 varying vec3 P;varying vec2 at;varying vec4 film;
 void main(){
-  vec2 e=abs(film.xy/film.w);
-  vec4 g=texture2D(ground,at*.5+.5);
+  vec2 e=abs(film.xy/film.w)*vec2(room,1.);
+  // 離れるほど、接した所の影が薄く広がる
+  vec4 g=texture2D(ground,at/(1.+1.2*lift)*.5+.5);
+  g.rgb=mix(g.rgb,vec3(1.),min(.6,3.4*lift));g.a*=max(0.,1.-5.*lift);
   float lit=keyLight((P+vec3(0.,.1,0.)-center)/reach,vec3(0.,1.,0.),6.283*fract(grain(gl_FragCoord.xy)+seed)),shut=1.-g.r;
   // 底に接する所を締め、離れた所のうすいもやは残さない
   float dark=.55*smoothstep(.3,1.,shut)+.13*(1.-lit)*smoothstep(.12,.4,shut);

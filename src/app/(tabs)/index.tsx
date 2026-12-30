@@ -39,7 +39,7 @@ export default function Machines() {
         <View style={styles.free}>
           {me.freeRoll && <View style={styles.dot} />}
           <Text style={styles.freeWords}>
-            {me.freeRoll ? 'きょうの無料　どれか1台で1回' : 'きょうの無料は、またあした'}
+            {me.freeRoll ? 'きょうの無料　全部の機械で1回' : 'きょうの無料は、またあした'}
           </Text>
         </View>
       </View>
@@ -59,12 +59,12 @@ export default function Machines() {
 }
 
 const styles = StyleSheet.create({
-  head: { paddingHorizontal: space.side, paddingBottom: space.medium, gap: space.medium },
+  head: { paddingHorizontal: space.side, paddingBottom: space.large, gap: space.medium },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   mark: { width: 32, height: 32 },
   brandWords: { color: color.ink, fontSize: size.brand, fontWeight: '900', letterSpacing: -2 },
-  title: { color: color.ink, fontSize: size.title, fontWeight: '800', letterSpacing: -1 },
+  title: { color: color.ink, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
   free: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: color.free },
   freeWords: { flexShrink: 1, color: color.ink, fontSize: size.note, fontWeight: '700' },

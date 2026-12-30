@@ -3,49 +3,83 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { buildCapsule, CAPSULE_VIEW, marker } from '@/recipe/machine'
 import { buildToy, type Toy } from '@/recipe/model'
-import { TOY_VIEW } from '@/recipe/studio'
+import { LEAN, TOY_VIEW } from '@/recipe/studio'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
 import { clamp, drag, ease, mount, useLive, type Common } from './live'
+
+/** 受け口の玉の中心と直径。画面の左上からの長さ */
+export type Origin = { x: number; y: number; size: number }
 
 type Props = Common & {
   capsuleColor: string | null
   item: SceneItem | null
   making: boolean
   secret?: boolean
+  /** 開ける通信に失敗した回数。増えたら、カプセルを閉じたまま、もう一度を待つ */
+  failures?: number
+  /** 機械の画面に重ねるときだけ渡す。null の間は隠し、値が入ると、その場所から手元へ来る */
+  origin?: Origin | null
   onTwisted: () => Promise<void>
   onAgain?: () => Promise<void>
   onShelf?: () => Promise<void>
 }
+/** 指1px で回す角度と、勢いが止まったとみなす速さ（度、ミリ秒あたりの度） */
+const TURN = 0.72
+const SLOW = 0.02
+
 const css =
   stageCss +
   `
-.play .question { font-weight:850; line-height:1.3; margin:auto ${space.side}px; padding:${space.medium}px 0 }
-.play .inHand { width:100%; aspect-ratio:1; position:relative; margin:auto }
-.inHand .grasp { inset:7%; border-radius:50% }
-.play .explain { margin:0 ${space.side}px auto; padding-bottom:${size.button}px }
-.play .choices { display:flex; flex-wrap:wrap; justify-content:center; gap:0 ${space.medium}px; margin-top:auto }
+/* 品は、枠の外の名前やボタンの所まで動いても切れない。全部が入りきらない大きな文字のときだけ、画面ごと送る */
+.play.held { position:relative; display:grid; grid-template:1fr minmax(220px, min(100vw, 440px)) auto / 100%; justify-items:center; overflow:hidden auto }
+.play.hand { position:absolute; inset:0 }
+.held .foot { position:relative; background:none }
+.hand .question > span, .hand .explain { animation-delay:${motion.quick}ms; animation-fill-mode:backwards }
+.play .question { max-width:480px; display:flex; flex-direction:column; justify-content:center; min-height:2.6em; padding:${space.small}px ${space.side}px; font-weight:850; line-height:1.3 }
+.question > span { animation:appear ${motion.appear}ms }
 .play .rare { display:block; color:${color.press}; margin-bottom:${space.small}px; font-size:.55em }
-.play .turn { font-size:inherit }
+.play .inHand { height:100%; aspect-ratio:1; position:relative }
+.inHand canvas { will-change:transform }
+.inHand .grasp { inset:7%; border-radius:50% }
+.play .aside { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; min-height:${size.button + space.large}px; padding:0 ${space.side}px }
+.play .choices { display:flex; flex-wrap:wrap; justify-content:center; gap:0 ${space.small}px }
+.play .choices button { font-size:inherit }
+.play .explain { padding-bottom:${space.large}px; word-break:keep-all; overflow-wrap:anywhere }
+.play .explain:not(.quiet) { animation:appear ${motion.appear}ms }
+.play .quiet { visibility:hidden }
+@keyframes appear { from { opacity:0 } }
 `
 
 export default function ItemStage(props: Props) {
-  const { item, capsuleColor, reduceMotion, fontScale, secret, making } = props
-  const { stop, animate, feel, fail, unlock } = useLive(props)
+  const { item, capsuleColor, reduceMotion, fontScale, secret, making, origin, failures = 0 } = props
+  const { stop, animate, wait, feel, play, fail, unlock } = useLive(props)
+  const latest = useRef(props)
+  latest.current = props
   const shell = useRef<HTMLCanvasElement>(null)
+  const shade = useRef<HTMLCanvasElement>(null)
   const prize = useRef<HTMLCanvasElement>(null)
   const capsule = useRef<ReturnType<typeof mount> | null>(null)
   const toy = useRef<ReturnType<typeof mount<Toy>> | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [revealed, setRevealed] = useState(false)
   const [dragging, setDragging] = useState(false)
+  /** 閉じている、ためている、シークレットの影だけが見えている、開いた */
+  const [scene, setScene] = useState<'closed' | 'hush' | 'shade' | 'open'>(capsuleColor ? 'closed' : 'hush')
   const direction = useRef({ ...TOY_VIEW })
-  const twisting = useRef(0)
-  const waiting = !!capsuleColor && !revealed
+  /** 三角がそろうまでの進み具合と、回している側 */
+  const twisted = useRef(0)
+  const half = useRef<'lid' | 'base'>('lid')
+  /** 押せる品の、沈んだ割合と、指を置いているか */
+  const pressed = useRef({ depth: 0, held: false })
+  /** 回しているのは、指か、離した後の勢いとボタンか */
+  const turning = useRef<'hand' | 'coast' | null>(null)
   const locked = busy || !loaded || dragging
+  const closed = scene === 'closed'
+  const open = scene === 'open'
+
   useEffect(() => {
-    if (!capsuleColor || item) return
+    if (!capsuleColor) return
     try {
       capsule.current = mount(shell.current!, buildCapsule(capsuleColor), CAPSULE_VIEW)
       capsule.current.draw()
@@ -59,321 +93,479 @@ export default function ItemStage(props: Props) {
     }
   }, [capsuleColor])
 
-  function twist(t: number, still = false) {
-    const cap = capsule.current!
-    cap.model.live.lid[0].rotateY(((twisting.current - t) * 22 * Math.PI) / 180)
-    twisting.current = t
-    cap.draw(!still)
-  }
-  function open(from = 0) {
+  useEffect(() => {
+    if (origin === undefined) return
+    // 手元に届くまでは受け付けない。取り出すボタンの二度押しで、ひねり始めない
     setBusy(true)
-    animate(
-      Math.max(motion.quick, motion.twist * (1 - from)),
-      (t) => twist(from + (1 - from) * ease(t)),
+    if (!origin) return
+    wait(motion.take, () => setBusy(false))
+    const rect = shell.current!.getBoundingClientRect()
+    const x = origin.x - rect.left - rect.width / 2
+    const y = origin.y - rect.top - rect.height / 2
+    if (!reduceMotion)
+      shell.current!.animate(
+        [
+          { transform: `translate(${x}px,${y}px) scale(${origin.size / (rect.width * CAPSULE_VIEW.zoom!)})` },
+          { transform: 'scale(1.03)', offset: 0.8, easing: 'ease-out' },
+          { transform: 'none' },
+        ],
+        { duration: motion.take, easing: 'cubic-bezier(.3,0,.2,1)' },
+      )
+    feel('soft', 'bounce', motion.take * 0.8)
+  }, [origin])
+
+  /** 進み具合 t まで、上は左へ、下は右へ回す。power はふたの浮き */
+  function pose(t: number, power = 0) {
+    const { model, draw } = capsule.current!
+    const { lid, base } = model.live
+    const part = half.current === 'lid' ? lid[0] : base[0]
+    part.rotateY(((twisted.current - t) * (Math.PI * 22)) / 180)
+    if (Math.floor(t * 4) > Math.floor(twisted.current * 4) && t < 1) feel('soft', 'creak')
+    twisted.current = t
+    const { position, userData } = lid[0]
+    position.copy(userData.home)
+    position.x += 0.7 * power
+    position.y += 3 * power
+    draw(true)
+  }
+  /** ひねり切る。ここで開けることが決まるので、通信も始める */
+  function commit(from = performance.now()) {
+    setBusy(true)
+    const start = twisted.current
+    const before = latest.current.failures
+    void props.onTwisted().catch(fail)
+    const click = (end: number) => {
+      feel('tick', 'click')
+      setScene('hush')
+      wait(motion.click, (at) => strain(at, 0, before), end)
+    }
+    if (start === 1) click(from)
+    else animate(Math.max(motion.quick, motion.twist * (1 - start)), (t) => pose(start + (1 - start) * ease(t)), click, from)
+  }
+  /** ため。こわばりを2回、シークレットは3回。品がまだ届かなければ、届くまで小さくこわばり続ける */
+  function strain(from: number, times: number, before?: number) {
+    const { item, secret, failures } = latest.current
+    if (failures !== before) {
+      capsule.current!.draw()
+      setScene('closed')
+      setBusy(false)
+      return
+    }
+    if (item && times >= (secret ? 3 : 2)) {
+      hush(from)
+      return
+    }
+    const late = times >= 2 && !item
+    const power = late ? 0.35 : 0.6 + 0.4 * times
+    feel('soft', null)
+    play('strain', 0, { speed: 1 + 0.12 * times, level: late ? 0.5 : 0.7 + 0.3 * times })
+    const next = (end: number) => strain(end, late ? times : times + 1, before)
+    const long = motion.strain * (late ? 2 : 1)
+    if (reduceMotion) wait(long, next, from)
+    else animate(long, (t) => pose(1, power * Math.sin(Math.PI * t)), next, from)
+  }
+  /** 開く直前の一拍。動きも音も止めて、その間に品を組み立てる */
+  function hush(from: number) {
+    const { item, secret } = latest.current
+    pose(1)
+    capsule.current!.draw()
+    wait(
+      0,
       () => {
-        feel('tick')
-        void props.onTwisted().catch(fail)
+        set(item!)
+        wait(secret ? motion.hushSecret : motion.hush, () => burst(!!secret), from)
+      },
+      from,
+    )
+  }
+  /** 品を、見せる前に組み立てて描いておく */
+  function set(item: SceneItem) {
+    direction.current = { ...TOY_VIEW }
+    pressed.current = { depth: 0, held: false }
+    turning.current = null
+    const place = (canvas: HTMLCanvasElement, silhouette: boolean) => {
+      const model = buildToy(item.recipe, { silhouette })
+      const placed = mount(canvas, model, TOY_VIEW, model)
+      placed.draw()
+      return placed
+    }
+    toy.current = place(prize.current!, item.silhouette)
+    if (!latest.current.secret || !capsuleColor) return
+    place(shade.current!, true).dispose()
+  }
+  /** ふくらんで現れる。カプセルから出るときは、合わせ目の奥の小さな点から手前へ飛び出す */
+  function swell(target: HTMLCanvasElement) {
+    if (reduceMotion) return
+    target.animate(
+      [
+        { transform: `scale(${capsuleColor ? 0.1 : 0.6})`, easing: 'cubic-bezier(.4,0,.4,1)' },
+        { transform: 'scale(1.035)', offset: 0.7, easing: 'ease-in-out' },
+        { transform: 'scale(1)' },
+      ],
+      { duration: motion.reveal },
+    )
+  }
+  function burst(rare: boolean) {
+    const { model, draw } = capsule.current!
+    const halves = [model.live.lid[0], model.live.base[0]]
+    const first = rare ? shade.current! : prize.current!
+    feel('pop', 'open')
+    if (rare) setScene('shade')
+    first.style.visibility = 'visible'
+    swell(first)
+    animate(
+      motion.split,
+      (t) => {
+        // 上下の縁が画面から切れないように、開きながら奥へ引く
+        const gap = ease(t)
+        shell.current!.style.opacity = String(1 - ease(clamp((t - 0.3) / 0.7)))
+        halves.forEach((part, i) => {
+          const sign = i ? -1 : 1
+          part.position.copy(part.userData.home)
+          part.position.x += sign * gap * 7
+          part.position.y += sign * gap * 29
+          part.scale.setScalar(1 - gap * 0.48)
+        })
+        if (t < 1) draw(true)
+      },
+      (end) => {
+        if (!rare) wait(motion.name - motion.split, show, end)
+        else wait(motion.color - motion.split, reveal, end)
       },
     )
   }
-  function twistByHand(e: PointerEvent) {
-    if (locked || !e.isPrimary) return
-    setDragging(true)
-    feel('soft')
-    const width = e.currentTarget.clientWidth
-    drag(
-      e,
-      (dx, dy) => twist(clamp((-dx - 0.22 * dy) / (0.25 * width))),
-      (cancel) => {
-        setDragging(false)
-        const start = twisting.current
-        if (!cancel && start >= 0.82) open(start)
-        else {
-          setBusy(true)
-          animate(
-            motion.appear,
-            (t) => twist(start * (1 - ease(t)), t === 1),
-            () => setBusy(false),
-          )
-        }
-      },
-    )
+  /** シークレットの影に、下から色が付く */
+  function reveal() {
+    feel('thud', 'secret')
+    for (const at of [190, 360]) feel('soft', null, at)
+    prize.current!.style.visibility = 'visible'
+    if (!reduceMotion) {
+      prize.current!.animate([{ clipPath: 'inset(100% 0 0)' }, { clipPath: 'inset(0)' }], {
+        duration: motion.reveal,
+        easing: 'ease-out',
+      })
+    }
+    wait(motion.name, show)
+  }
+  function show() {
+    setScene('open')
+    setLoaded(true)
+    setBusy(false)
   }
 
   useEffect(() => {
-    if (!item) {
-      setRevealed(false)
-      return
+    if (!item || capsuleColor) return
+    // カプセルから出すのでなければ、その場に現れる
+    try {
+      set(item)
+      prize.current!.style.visibility = 'visible'
+      if (making) {
+        feel('pop')
+        swell(prize.current!)
+      }
+      show()
+    } catch (e) {
+      fail(e)
     }
-    let active = true
-    const timer = setTimeout(
-      () => {
-        if (!active) return
-        try {
-          const current = mount(prize.current!, buildToy(item.recipe, { silhouette: item.silhouette }), TOY_VIEW)
-          toy.current = current
-          direction.current = { ...TOY_VIEW }
-          current.draw()
-          const cap = capsule.current
-          const show = () => {
-            setRevealed(true)
-            if (cap || making) feel('pop', secret ? 'secret' : 'pop')
-            if (!reduceMotion) {
-              prize.current!.animate(
-                [{ transform: 'scale(.52)' }, { transform: 'scale(1.035)', offset: 0.68 }, { transform: 'scale(1)' }],
-                { duration: motion.reveal, easing: 'ease-out' },
-              )
-            }
-          }
-          const finish = () => {
-            if (cap) {
-              cap.dispose()
-              capsule.current = null
-            }
-            setLoaded(true)
-            setBusy(false)
-          }
-          if (!cap || reduceMotion) {
-            show()
-            finish()
-            return
-          }
-          const { lid, base } = cap.model.live
-          let visible = false
-          animate(
-            motion.split,
-            (t) => {
-              // 上下の縁が画面から切れないように、開きながら奥へ引く
-              const gap = ease(t)
-              const fade = ease(clamp((t - 0.34) / 0.38))
-              shell.current!.style.opacity = String(1 - fade)
-              if (fade < 1) {
-                for (const half of [lid[0], base[0]]) {
-                  const sign = half === lid[0] ? 1 : -1
-                  half.position.copy(half.userData.home)
-                  half.position.y += sign * gap * 29
-                  half.position.x += sign * gap * 7
-                  half.scale.setScalar(1 - gap * 0.48)
-                }
-                cap.draw(true)
-              }
-              if (t >= 0.42 && !visible) {
-                visible = true
-                show()
-              }
-            },
-            finish,
-          )
-        } catch (e) {
-          fail(e)
-        }
-      },
-      capsule.current ? motion.hold : 0,
-    )
     return () => {
-      active = false
-      clearTimeout(timer)
       stop()
       toy.current?.dispose()
       toy.current = null
+      setScene('hush')
     }
-  }, [item?.id])
+  }, [item?.id, capsuleColor])
 
+  useEffect(() => {
+    if (item || !toy.current || !capsule.current) return
+    // 次のカプセルのために、閉じた姿へ戻す
+    stop()
+    toy.current.dispose()
+    toy.current = null
+    const { lid, base } = capsule.current.model.live
+    for (const part of [lid[0], base[0]]) {
+      part.position.copy(part.userData.home)
+      part.scale.setScalar(1)
+    }
+    pose(0)
+    capsule.current.draw()
+    for (const canvas of [shade.current!, prize.current!]) canvas.style.visibility = 'hidden'
+    shell.current!.style.opacity = '1'
+    setScene('closed')
+    setBusy(false)
+  }, [item])
+
+  function twistByHand(e: PointerEvent) {
+    if (locked || !e.isPrimary) return
+    if (twisted.current === 1) {
+      commit()
+      return
+    }
+    setDragging(true)
+    feel('soft')
+    const rect = e.currentTarget.getBoundingClientRect()
+    const x = e.clientX - rect.left - rect.width / 2
+    const y = e.clientY - rect.top - rect.height / 2
+    // 合わせ目は右下がり。その上をつまめば左へ、下をつまめば右へひねる
+    half.current = y < 0.22 * x ? 'lid' : 'base'
+    const way = half.current === 'lid' ? -1 : 1
+    let done = false
+    const finish = () => {
+      done = true
+      setDragging(false)
+      commit()
+    }
+    drag(
+      e,
+      (dx, dy) => {
+        if (done) return
+        const t = clamp((way * (dx + 0.22 * dy)) / (0.25 * rect.width))
+        pose(t)
+        // そろったら、指を離すのを待たない
+        if (t === 1) finish()
+      },
+      (cancel) => {
+        if (done) return
+        const start = twisted.current
+        if (!cancel && start >= 0.82) {
+          finish()
+          return
+        }
+        setDragging(false)
+        setBusy(true)
+        animate(
+          motion.appear,
+          (t) => pose(start * (1 - ease(t))),
+          () => {
+            capsule.current!.draw()
+            setBusy(false)
+          },
+        )
+      },
+    )
+  }
+  /** 横と縦に、度で回す */
   function rotate(dx: number, dy: number, still = false) {
     const view = direction.current
     view.yaw -= dx
-    view.pitch = Math.max(-85, Math.min(85, view.pitch + dy))
-    toy.current!.model.react(0)
+    view.pitch = Math.max(-LEAN, Math.min(LEAN, view.pitch + dy))
     toy.current!.turn(view.yaw, view.pitch)
     toy.current!.draw(!still)
   }
-  /** 反応の途中の姿。0.5 で押し切り、0 と 1 で元に戻る */
-  function pose(progress: number, still = progress === 1) {
-    toy.current!.model.react(progress)
-    toy.current!.draw(!still)
+  function look() {
+    turning.current = 'coast'
+    act(0)
+    let last = 0
+    animate(motion.look, (t) => {
+      const now = 45 * ease(t)
+      rotate(now - last, 0, t === 1)
+      last = now
+    })
+  }
+  /** 反応の途中の姿。0.5 でいちばん大きく動き、0 と 1 で元に戻る。squash は着地でつぶれた割合 */
+  function act(progress: number, squash = 0, still = progress === 1) {
+    const { model, draw } = toy.current!
+    model.react(progress)
+    model.object.scale.set(1 + 0.5 * squash, 1 - squash, 1 + 0.5 * squash)
+    draw(!still || turning.current === 'hand')
   }
   function react() {
     const { touch } = item!.recipe
-    if (touch === 'press') feel('tick', 'press')
-    else feel(touch === 'flash' ? 'pop' : 'soft')
-    if (reduceMotion) {
-      if (touch === 'rock' || touch === 'hop') return
-      pose(0.5)
+    if (touch === 'press') {
+      push()
+      release()
+      return
     }
+    feel(touch === 'flash' ? 'pop' : 'soft')
+    if (reduceMotion && touch !== 'flash') return
     let swings = 0
     animate(
       motion.touch,
       (t) => {
-        pose(t)
+        act(reduceMotion ? 0.5 : t)
         // 揺れて足元に戻るたびに、床が鳴る
         const passed = Math.floor(3.5 * t + 0.5)
         if (touch === 'rock' && passed > swings && t < 1) feel('soft')
         swings = passed
       },
-      () => {
-        if (touch === 'hop') feel('pop', 'tick')
+      (end) => {
+        if (reduceMotion) wait(motion.touch, () => act(1), end)
+        if (touch !== 'hop') return
+        feel('pop', 'bounce')
+        animate(motion.land, (t) => act(1, 0.09 * Math.sin(Math.PI * t ** 0.6), t === 1), undefined, end)
       },
     )
   }
-  /** 押せる品は、指を置いている間だけ押し込まれる */
-  function press() {
-    feel('tick', 'press')
-    animate(motion.quick, (t) => pose(t / 2, t === 1))
+  /** 触れた瞬間に沈み始め、沈みきる所で音と振動を返す */
+  function push() {
+    const from = pressed.current.depth
+    pressed.current = { held: true, depth: from }
+    animate(
+      motion.press,
+      (t) => sink(from + (1 - from) * ease(t)),
+      () => {
+        feel('tick', 'press')
+        if (!pressed.current.held) rise()
+      },
+    )
   }
+  function sink(depth: number) {
+    pressed.current.depth = depth
+    act(Math.asin(depth) / Math.PI, 0, depth === 0)
+  }
+  /** 離す。沈みきる前なら、沈みきってから戻る */
   function release() {
+    pressed.current.held = false
+    if (pressed.current.depth < 1) return
     feel('soft', 'tick')
-    animate(motion.press, (t) => pose(0.5 + t / 2))
+    rise()
+  }
+  function rise() {
+    const from = pressed.current.depth
+    animate(motion.rise, (t) => sink(from * (1 - ease(t))))
   }
   function turnByHand(e: PointerEvent) {
     if (locked || !e.isPrimary) return
-    stop()
+    if (turning.current) stop()
+    turning.current = null
     setDragging(true)
+    const button = item!.recipe.touch === 'press'
+    if (button) push()
     let x = 0,
       y = 0,
       vx = 0,
       vy = 0,
       at = performance.now(),
-      moved = false,
-      held = false
-    const hold = setTimeout(() => {
-      if (item!.recipe.touch !== 'press') return
-      held = true
-      press()
-    }, motion.press)
+      moved = false
     drag(
       e,
       (dx, dy) => {
-        if (held || (!moved && Math.hypot(dx, dy) < 5)) return
-        clearTimeout(hold)
+        if (!moved && Math.hypot(dx, dy) < 5) return
+        // なぞり始めたら、押すのをやめて回す
+        if (!moved && button) {
+          pressed.current.held = false
+          rise()
+        }
         moved = true
+        turning.current = 'hand'
         const now = performance.now()
-        const scale = Math.min(2, 24 / Math.max(1, now - at))
-        vx = (dx - x) * scale
-        vy = (dy - y) * scale
-        rotate((dx - x) * 0.72, (dy - y) * 0.72)
+        const time = Math.max(4, now - at)
+        vx += (((dx - x) * TURN) / time - vx) * 0.6
+        vy += (((dy - y) * TURN) / time - vy) * 0.6
+        rotate((dx - x) * TURN, (dy - y) * TURN)
         x = dx
         y = dy
         at = now
       },
       (cancel) => {
-        clearTimeout(hold)
         setDragging(false)
-        if (held) {
-          release()
+        if (!moved) {
+          if (button) release()
+          else if (!cancel) react()
           return
         }
-        if (!moved && !cancel) {
-          react()
+        const speed = Math.hypot(vx, vy)
+        const time = motion.coast * Math.log(speed / SLOW)
+        turning.current = null
+        if (reduceMotion || cancel || performance.now() - at > 80 || !(time > 0)) {
+          toy.current!.draw()
           return
         }
-        if (reduceMotion || cancel || performance.now() - at > 100) {
-          rotate(0, 0, true)
-          return
-        }
+        // 離したときの速さから始め、だんだん遅くする。強くはじくほど、長く回る
+        turning.current = 'coast'
+        act(0)
         let last = 0
-        animate(motion.coast, (t) => {
-          const p = 1 - (1 - t) ** 3
-          rotate(vx * (p - last) * 3, vy * (p - last) * 3, t === 1)
-          last = p
+        animate(time, (t) => {
+          const now = motion.coast * (1 - Math.exp((-t * time) / motion.coast))
+          rotate(vx * (now - last), vy * (now - last), t === 1)
+          last = now
         })
       },
     )
   }
+
   const body = { fontSize: size.body * fontScale }
+  const away = origin === null
+  const heading = away ? '' : open ? item?.label : scene === 'shade' ? '？？？' : making ? 'ただいま成形中…' : capsuleColor ? 'なにが出る？' : ''
+  // 一度ひねったカプセルが閉じたままなら、開ける通信に失敗している
+  const again = closed && failures > 0 && twisted.current === 1
   return (
-    <div className="play" style={{ height: props.height }} onPointerDownCapture={unlock}>
+    <div
+      className={origin === undefined ? 'play held' : 'play held hand'}
+      style={{ height: props.height, visibility: away ? 'hidden' : undefined }}
+      onPointerDownCapture={unlock}
+      onPointerUpCapture={unlock}
+    >
       <style>{css}</style>
-      <section>
-        <div
-          className="question"
-          role="heading"
-          aria-level={2}
-          aria-live="polite"
-          style={{ fontSize: size.reveal * fontScale }}
-        >
-          {revealed && secret && <span className="rare">シークレット</span>}
-          {revealed ? item?.label : making ? 'ただいま成形中…' : waiting ? 'なにが出る？' : ''}
-        </div>
-        {/* 低い画面では、下のボタンが見えるところまで縮める */}
-        <div
-          className="inHand"
-          aria-hidden="true"
-          style={{ maxWidth: capsuleColor ? undefined : props.height - 110 * fontScale }}
-        >
-          <canvas ref={shell} style={{ visibility: revealed && (!busy || reduceMotion) ? 'hidden' : 'visible' }} />
-          <canvas ref={prize} style={{ visibility: revealed ? 'visible' : 'hidden' }} />
-          {waiting && loaded && !busy && !dragging && (
-            <svg
-              viewBox="0 0 390 390"
-              fill="none"
-              stroke={marker(capsuleColor)}
-              strokeWidth="5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M203 193Q180 188 157 180M169 172L156 179L165 191" />
-            </svg>
-          )}
-          {(waiting || revealed) && <div className="grasp" onPointerDown={waiting ? twistByHand : turnByHand} />}
-        </div>
-        {waiting ? (
-          <>
-            <div className="explain" style={body}>
-              三角をそろえる
-            </div>
-            <button
-              className="main"
-              style={body}
-              disabled={locked}
-              onClick={() => {
-                unlock()
-                open()
-              }}
-            >
-              ひねってあける
-            </button>
-          </>
-        ) : (
-          revealed && (
+      <div
+        className="question"
+        role="heading"
+        aria-level={2}
+        aria-live="polite"
+        style={{ fontSize: `min(${size.reveal * fontScale}px, 12vw)` }}
+      >
+        <span key={heading}>
+          {open && secret && <span className="rare">シークレット</span>}
+          {heading}
+        </span>
+      </div>
+      <div className="inHand" aria-hidden="true">
+        <canvas ref={shell} />
+        <canvas ref={shade} style={{ visibility: 'hidden' }} />
+        <canvas ref={prize} style={{ visibility: 'hidden' }} />
+        {closed && capsuleColor && !locked && !again && (
+          <svg
+            viewBox="0 0 390 390"
+            fill="none"
+            stroke={marker(capsuleColor)}
+            strokeWidth="5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M203 193Q180 188 157 180M169 172L156 179L165 191" />
+          </svg>
+        )}
+        {(closed || open) && <div className="grasp" onPointerDown={closed ? twistByHand : turnByHand} />}
+      </div>
+      <div className="foot">
+        <div className="aside" style={body}>
+          {open ? (
             <>
               {item?.sub && <div style={{ fontSize: size.note * fontScale }}>{item.sub}</div>}
-              <div className="choices" style={body}>
-                <button
-                  className="turn"
-                  disabled={locked}
-                  onClick={() => {
-                    stop()
-                    rotate(45, 0, true)
-                  }}
-                >
+              <div className="choices">
+                <button disabled={locked} onClick={look}>
                   回して見る
                 </button>
-                <button
-                  className="turn"
-                  disabled={locked}
-                  onClick={() => {
-                    unlock()
-                    stop()
-                    react()
-                  }}
-                >
+                <button disabled={locked} onClick={react}>
                   さわる
                 </button>
+                {props.onShelf && <button onClick={() => void props.onShelf!().catch(fail)}>たなへ</button>}
               </div>
-              {props.onAgain && (
-                <button className="main" style={body} onClick={() => void props.onAgain!()}>
-                  もう一度まわす
-                </button>
-              )}
-              {props.onShelf && (
-                <button style={body} onClick={() => void props.onShelf!()}>
-                  たなへ
-                </button>
-              )}
             </>
-          )
-        )}
-      </section>
+          ) : (
+            capsuleColor && (
+              <div className={closed && !away ? 'explain' : 'explain quiet'}>
+                {again ? 'カプセルは、ここにあります' : '上をひねって、三角をそろえる'}
+              </div>
+            )
+          )}
+        </div>
+        {open
+          ? props.onAgain && (
+              <button className="main" style={body} onClick={() => void props.onAgain!().catch(fail)}>
+                もう一度まわす
+              </button>
+            )
+          : capsuleColor && (
+              <button
+                className={closed ? 'main' : 'main quiet'}
+                style={body}
+                disabled={locked}
+                onClick={() => commit()}
+              >
+                {again ? 'もう一度あける' : 'ひねってあける'}
+              </button>
+            )}
+      </div>
     </div>
   )
 }

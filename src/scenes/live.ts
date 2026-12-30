@@ -1,11 +1,11 @@
 import type { DOMProps } from 'expo/dom'
 import { useEffect, useRef, type PointerEvent } from 'react'
-import type { Model } from '@/recipe/model'
+import type { Model, Toy } from '@/recipe/model'
 import { getStudio } from '@/recipe/photos'
 import type { View } from '@/recipe/studio'
 import type { Feedback } from '@/ui/scene'
 import { motion } from '@/ui/theme'
-import { createSound } from './sound'
+import { play, unlock, type Sound } from './sound'
 
 export type Common = {
   fontScale: number
@@ -16,23 +16,66 @@ export type Common = {
   dom?: DOMProps
 }
 
-/** 撮影台を静止画と共用するので、いまの1枚を手元に残す */
-export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view: View) {
-  const size = Math.min(1000, Math.round(canvas.getBoundingClientRect().width * devicePixelRatio))
-  const frame = getStudio().frame(model, size, view)
+/** 動かしている間の1辺の画素の数。描く速さに余裕がある間は、ここから増やす */
+const MOVING = 420
+
+/** 撮影台を静止画と共用するので、いまの1枚を手元に残す。手に取って回す品は toy にも渡す */
+export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view: View, toy: Toy | null = null) {
+  Object.assign(canvas.style, { inset: '', width: '', height: '' })
+  const frame = getStudio().frame(
+    model,
+    Math.min(1000, Math.round(canvas.getBoundingClientRect().width * devicePixelRatio)),
+    view,
+    toy,
+  )
+  const { size, room } = frame
+  if (toy) {
+    // 品の大きさはそのままで、描く範囲を広げた分だけ、置き場所からはみ出させる
+    const side = `${100 * room}%`
+    Object.assign(canvas.style, { inset: `${-50 * (room - 1)}%`, width: side, height: side })
+  }
   const context = canvas.getContext('2d')!
-  function draw(moving = false) {
-    const pixels = moving ? Math.min(420, size) : size
-    const image = frame.draw(moving ? 1 : 3, pixels)
+  const least = Math.min(size, Math.round(MOVING * room))
+  let moving = least
+  let next = 0
+  let timing = false
+  function paint(passes: number, pixels: number) {
+    const image = frame.draw(passes, pixels)
     if (canvas.width !== pixels || canvas.height !== pixels) canvas.width = canvas.height = pixels
     context.clearRect(0, 0, pixels, pixels)
     context.drawImage(image, 0, 0)
   }
+  /** 描いた後の、画面の更新1回にかかった時間で画素の数を決める */
+  function time() {
+    if (timing) return
+    timing = true
+    requestAnimationFrame((from) =>
+      requestAnimationFrame((to) => {
+        timing = false
+        if (to - from < 18) moving = Math.min(size, Math.round(moving * 1.12))
+        else if (to - from > 24) moving = Math.min(size, Math.max(least, Math.round(moving * 0.8)))
+      }),
+    )
+  }
   return {
     model,
-    draw,
+    /** moving が真なら動かしている間の1枚。画面の更新1回に1枚だけ描く */
+    draw(quick = false) {
+      if (!quick) {
+        cancelAnimationFrame(next)
+        next = 0
+        paint(3, size)
+      } else {
+        next ||= requestAnimationFrame(() => {
+          next = 0
+          paint(1, moving)
+          time()
+        })
+      }
+    },
     turn: frame.turn,
     dispose() {
+      cancelAnimationFrame(next)
       frame.dispose()
       model.dispose()
     },
@@ -61,48 +104,61 @@ export function drag(event: PointerEvent, move: (dx: number, dy: number) => void
 export function useLive(props: Common) {
   const latest = useRef(props)
   latest.current = props
-  const audio = useRef<ReturnType<typeof createSound> | null>(null)
   const request = useRef(0)
+  const buzzes = useRef(new Set<ReturnType<typeof setTimeout>>())
   function stop() {
     cancelAnimationFrame(request.current)
   }
-  useEffect(() => {
-    audio.current = createSound()
-    return () => {
+  useEffect(
+    () => () => {
       stop()
-      void audio.current?.close()
-      audio.current = null
-    }
-  }, [])
+      buzzes.current.forEach(clearTimeout)
+    },
+    [],
+  )
   function fail(error: unknown) {
     void latest.current.onError(String(error))
   }
-  function animate(duration: number, update: (t: number) => void, done?: () => void) {
+  /** 時計で進め、遅れた分のコマは飛ばす。done は終わるはずだった時刻を受け取り、続きの動きの from に渡せる */
+  function run(duration: number, update: (t: number) => void, done: (end: number) => void, from: number) {
     stop()
-    const short = latest.current.reduceMotion
-    const start = performance.now()
-    function tick(now: number) {
-      const t = duration <= 0 ? 1 : clamp((now - start) / (short ? motion.quick : duration))
+    const end = from + duration
+    function tick() {
+      const now = performance.now()
       try {
-        if (!short || t === 1) update(t)
-        if (t < 1) request.current = requestAnimationFrame(tick)
-        else done?.()
+        update(now < end ? clamp((now - from) / duration) : 1)
+        if (now < end) request.current = requestAnimationFrame(tick)
+        else done(end)
       } catch (error) {
         fail(error)
       }
     }
     request.current = requestAnimationFrame(tick)
   }
-  function feel(kind: Feedback, sound: Parameters<ReturnType<typeof createSound>['play']>[0] = kind) {
-    audio.current?.play(sound)
-    void latest.current.onHaptic(kind).catch(fail)
+  /** 動き。動きを減らす設定では、終わりの姿へ短く切り替える */
+  function animate(
+    duration: number,
+    update: (t: number) => void,
+    done: (end: number) => void = () => {},
+    from = performance.now(),
+  ) {
+    if (!latest.current.reduceMotion) run(duration, update, done, from)
+    else run(Math.min(duration, motion.quick), (t) => t === 1 && update(1), done, from)
   }
-  return {
-    stop,
-    animate,
-    fail,
-    feel,
-    unlock: () => void audio.current?.unlock()?.catch(fail),
-    roll: () => audio.current?.play('roll'),
+  /** 間。動きを減らす設定でも、長さは変わらない */
+  function wait(duration: number, done: (end: number) => void, from = performance.now()) {
+    run(duration, () => {}, done, from)
   }
+  /** 振動と音を、after ミリ秒後に鳴らす。sound が null なら振動だけ */
+  function feel(kind: Feedback, sound: Sound | null = kind, after = 0) {
+    if (sound) play(sound, after)
+    const buzz = () => void latest.current.onHaptic(kind).catch(fail)
+    if (after <= 0) return buzz()
+    const timer = setTimeout(() => {
+      buzzes.current.delete(timer)
+      buzz()
+    }, after)
+    buzzes.current.add(timer)
+  }
+  return { stop, animate, wait, fail, feel, play, unlock }
 }

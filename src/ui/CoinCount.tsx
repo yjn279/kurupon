@@ -1,12 +1,13 @@
 import { router, useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listCapsules, type ApiError } from '@/lib'
 import { Shop } from './Shop'
 import { Button } from './Controls'
 import { messages } from './messages'
-import { Pressable, Image, StyleSheet, Text, View } from 'react-native'
+import { Animated, Pressable, Image, StyleSheet, Text, View } from 'react-native'
+import { useReduceMotion } from './scene'
 import { useSession } from './session'
-import { color, size } from './theme'
+import { color, motion, size } from './theme'
 
 /** 手持ちのコインの枚数 */
 export function CoinCount({ machine = false, locked = false }: { machine?: boolean; locked?: boolean }) {
@@ -39,11 +40,27 @@ export function CoinCount({ machine = false, locked = false }: { machine?: boole
         onPress={() => setShop(true)}
       >
         <Image source={require('./images/coin.png')} style={styles.coin} />
-        <Text style={styles.number}>{coins}</Text>
+        <Count value={coins} />
         <Text style={styles.unit}>枚</Text>
       </Pressable>
     </View>
   )
+}
+
+/** 枚数。変わったときは、増えた側か減った側から数字が入れ替わる */
+function Count({ value }: { value: number }) {
+  const still = useReduceMotion()
+  const [slide] = useState(() => new Animated.Value(0))
+  const last = useRef(value)
+  useEffect(() => {
+    const from = Math.sign(last.current - value) * 14
+    last.current = value
+    if (!from || still) return
+    slide.setValue(from)
+    Animated.timing(slide, { toValue: 0, duration: motion.carry, useNativeDriver: true }).start()
+  }, [value, still, slide])
+  const opacity = slide.interpolate({ inputRange: [-14, 0, 14], outputRange: [0, 1, 0] })
+  return <Animated.Text style={[styles.number, { opacity, transform: [{ translateY: slide }] }]}>{value}</Animated.Text>
 }
 
 const styles = StyleSheet.create({

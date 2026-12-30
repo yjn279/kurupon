@@ -12,7 +12,7 @@ const PICTURE = 172
 
 const css = `
 body { margin: 0 }
-.machines { display: flex; flex-wrap: wrap; row-gap: ${space.small}px; width: 100%; margin: 0; padding: 0; list-style: none; font-family: system-ui, sans-serif; font-weight: 800; line-height: 1.45 }
+.machines { display: flex; flex-wrap: wrap; row-gap: 2px; width: 100%; margin: 0; padding: 0; list-style: none; font-family: system-ui, sans-serif; font-weight: 800; line-height: 1.45 }
 .machines li { flex: 0 1 max(50%, 8em); display: flex; align-items: flex-start }
 .machines button { flex: 1; min-width: 0; padding: 0 ${space.small}px; border: 0; background: none; color: ${color.ink}; font: inherit; text-wrap: balance; -webkit-tap-highlight-color: transparent }
 .machines button:active .picture { transform: scale(.96) }

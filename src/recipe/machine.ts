@@ -202,9 +202,10 @@ export function buildMachine(color: string, recipe: Recipe, playable = false): M
   panel(root, matte(pit), [27, 56, 61.2], [5.4, 25.4, 0.8], [2.6, 0.2])
   face(root, gloss(red), matte(ink), [44, 66, 58.4], 5.2)
   if (playable) {
-    const ball = add(root, capsule(body, 'outlet'), [15, 19, 66])
+    // 受け口のふちの奥で止まる
+    const ball = add(root, capsule(body, 'outlet'), [13, 19.4, 57.5])
     ball.userData.live = 'ball'
-    ball.scale.setScalar(0.205)
+    ball.scale.setScalar(0.18)
   }
   return assemble(root)
 }

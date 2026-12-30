@@ -32,6 +32,10 @@ async function visitor(browser, errors) {
     isMobile: true,
   })
   page.setDefaultTimeout(DRAWING)
+  // iPhone の画面の上下の余白
+  const cdp = await page.context().newCDPSession(page)
+  const insets = { top: 47, topMax: 47, bottom: 34, bottomMax: 34 }
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets })
   page.on('pageerror', (error) => {
     console.error(error)
     errors.push(String(error))
@@ -107,19 +111,32 @@ async function emptyShelf(page, shoot) {
   await tap(page, 'まわしにいく')
 }
 
+/** 次の1回だけ通信を落とす。reaches なら、サーバーには届いて返事だけが失われる */
+const lose = (page, path, reaches) =>
+  page.evaluate(
+    ([path, reaches]) => {
+      const send = window.fetch
+      window.fetch = async function (input, ...args) {
+        if (!String(input).endsWith(path)) return send.call(window, input, ...args)
+        window.fetch = send
+        if (reaches) await send.call(window, input, ...args)
+        throw new TypeError('通信切れ')
+      }
+    },
+    [path, reaches],
+  )
+
 async function byHand(page, shoot) {
   const cdp = await page.context().newCDPSession(page)
-  const touch = (type, x, y) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type: 'touch' + type,
-      touchPoints: type === 'End' ? [] : [{ x, y }],
-    })
-  const arc = async (from, to) => {
-    for (let i = 0; i <= 8; i++) {
-      const a = from + ((to - from) * i) / 8
-      await touch(i ? 'Move' : 'Start', 109 + 36 * Math.cos(a), 302 + 36 * Math.sin(a))
-    }
-    await touch('End')
+  /** 幅390の絵の上の位置で、指を動かす */
+  const finger = async (area) => {
+    const box = await page.locator(area).boundingBox()
+    const scale = box.width / 390
+    return (type, x, y) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type: 'touch' + type,
+        touchPoints: type === 'End' ? [] : [{ x: box.x + x * scale, y: box.y + y * scale }],
+      })
   }
   await tap(page, 'いろいろなカエル')
   await wait(page, '無料コインを入れる')
@@ -128,10 +145,12 @@ async function byHand(page, shoot) {
   await reading(page, 'シークレット　3%')
   assert.doesNotMatch(await page.locator('body').innerText(), /おうさまの休日/)
   await shoot('machine')
-  await touch('Start', 324, 280)
-  await touch('Move', 250, 294)
+  const touch = await finger('.cabinet')
+  await touch('Start', 324, 216)
+  await touch('Move', 250, 230)
   await shoot('coin')
-  await touch('Move', 190, 302)
+  await touch('Move', 190, 238)
+  await reading(page, 'はなすと')
   await touch('End')
   await wait(page, '取っ手をまわす')
   await shoot('inserted')
@@ -142,33 +161,41 @@ async function byHand(page, shoot) {
       return true
     }
   })
+  const arc = async (from, to) => {
+    const steps = Math.ceil(Math.abs(to - from) / 0.4)
+    for (let i = 0; i <= steps; i++) {
+      const a = from + ((to - from) * i) / steps
+      await touch(i ? 'Move' : 'Start', 109 + 36 * Math.cos(a), 235 + 36 * Math.sin(a))
+    }
+    await touch('End')
+  }
+  const ticks = () => page.evaluate(() => window.bumps.filter(([ms]) => ms === 45).length)
   await arc(0, -Math.PI / 2)
-  assert.equal(await page.evaluate(() => window.bumps.length), 0)
+  assert.equal(await ticks(), 0)
   await arc(0, Math.PI)
   await wait(page, '取っ手をまわす')
   await shoot('half')
-  const first = await page.evaluate(() => window.bumps.length)
-  assert.ok(first >= 2)
-  await arc(Math.PI, 2 * Math.PI)
+  assert.ok((await ticks()) >= 5)
+  await arc(Math.PI, 4 * Math.PI)
   await wait(page, 'カプセルを取り出す')
-  const ticks = await page.evaluate(() => window.bumps.filter(([ms]) => ms === 45).length)
-  assert.ok(ticks > first)
-  console.log('取っ手の振動', ticks)
+  assert.ok((await ticks()) >= 11)
   await shoot('dropped')
-  await page.touchscreen.tap(160, 374)
+  await touch('Start', 161, 309)
+  await touch('End')
   await wait(page, 'ひねってあける')
   await shoot('capsule')
-  await touch('Start', 246, 357)
-  await touch('Move', 200, 348)
+  const twist = await finger('.inHand')
+  await twist('Start', 230, 150)
+  await twist('Move', 180, 139)
   await shoot('twist')
-  await touch('Move', 144, 338)
-  await touch('End')
+  await twist('Move', 110, 123)
+  await twist('End')
   await wait(page, 'さわる')
   await page.waitForFunction(() => document.getAnimations().length === 0, undefined, { timeout: DRAWING })
   await shoot('prize')
-  await touch('Start', 204, 380)
-  await touch('Move', 278, 365)
-  await touch('End')
+  await twist('Start', 204, 190)
+  await twist('Move', 278, 175)
+  await twist('End')
   await page.waitForTimeout(650)
   await shoot('turned')
   await tap(page, 'さわる')
@@ -190,17 +217,8 @@ async function shop(page, shoot) {
   await tap(page, ten)
   await reading(page, '買うのをやめました')
   await shoot('cancel')
-  await page.evaluate(() => {
-    localStorage.setItem('web-store', 'pending')
-    const send = window.fetch
-    window.fetch = function (input, ...args) {
-      if (String(input).endsWith('/start_purchase')) {
-        window.fetch = send
-        return Promise.reject(new TypeError('通信切れ'))
-      }
-      return send.call(window, input, ...args)
-    }
-  })
+  await page.evaluate(() => localStorage.setItem('web-store', 'pending'))
+  await lose(page, '/start_purchase', false)
   await tap(page, ten)
   await reading(page, '電波が')
   await shoot('network')
@@ -209,13 +227,25 @@ async function shop(page, shoot) {
   await reading(page, '今月はあと9,000円')
   await shoot('pending')
   await page.evaluate(() => localStorage.removeItem('web-store'))
+  await lose(page, '/confirm-purchase', false)
   await tap(page, ten)
+  await reading(page, 'お支払いは済んでいます')
+  await wait(page, 'コインを受け取る')
+  assert.equal(await button(page, ten).count(), 0)
+  await shoot('unconfirmed')
+  await tap(page, 'コインを受け取る')
   await reading(page, '手持ち　10枚')
   await shoot('bought')
   await tap(page, '閉じる')
   await wait(page, 'コイン 10枚')
   await wait(page, 'コインを1枚入れる')
   await shoot('paid')
+  await lose(page, '/roll', false)
+  await tap(page, 'コインを1枚入れる')
+  await reading(page, '電波が')
+  await wait(page, 'コインを1枚入れる')
+  await shoot('coin-back')
+  await lose(page, '/roll', true)
   await tap(page, 'コインを1枚入れる')
   await wait(page, '取っ手をまわす')
   await page.getByRole('button', { name: 'コイン 9枚' }).waitFor()
@@ -232,7 +262,12 @@ async function resume(page, shoot) {
   await drawn(page, '.toy')
   await shoot('unopened')
   await tap(page, 'いろいろなカエルのカプセルをあける')
+  await lose(page, '/open_capsule', true)
   await tap(page, 'ひねってあける')
+  await reading(page, '電波が')
+  await wait(page, 'もう一度あける')
+  await shoot('open-failed')
+  await tap(page, 'もう一度あける')
   await wait(page, 'さわる')
   await tap(page, 'たなへ')
   await reading(page, 'ぜんぶで2個')
@@ -244,7 +279,7 @@ async function resume(page, shoot) {
   await page.evaluate(() => localStorage.setItem('web-store', 'pending'))
   for (let n = 7; n >= 0; n--) {
     await tap(page, '10枚　1,000円')
-    await reading(page, '今月はあと' + (n * 1000).toLocaleString('ja-JP') + '円')
+    await reading(page, n ? `今月はあと${n},000円` : '今月はここまで')
   }
   await page.evaluate(() => localStorage.removeItem('web-store'))
   await tap(page, '閉じる')
@@ -394,8 +429,8 @@ async function moderation(page, shoot) {
   await wait(page, 'コインを1枚入れる')
   assert.equal(await page.locator('.prizes img').count(), 10)
   await shoot('ten')
-  await page.locator('.main').scrollIntoViewIfNeeded()
-  await shoot('ten-steps')
+  await page.locator('.odds').evaluate((odds) => odds.parentElement.scrollTo(0, 1000))
+  await shoot('ten-end')
   await tap(page, 'その他')
   await tap(page, 'この機械を通報')
   await reading(page, '通報を受け取りました')

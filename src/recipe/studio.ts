@@ -1,7 +1,7 @@
 // 撮影台。立体に光を当てて、動かせる1枚か、一覧に置く静止画にする
 import * as T from 'three'
 import { DIRECTIONS, floorMaterial, GRID, PEEK, turnLamps, VIEWS, type Stage } from './light.ts'
-import { CASTERS, type Model } from './model.ts'
+import { CASTERS, type Model, type Toy } from './model.ts'
 
 const RADIAN = Math.PI / 180
 
@@ -10,6 +10,47 @@ export type View = { yaw: number; pitch: number; lens?: number; zoom?: number; f
 
 /** どの品も、この角度から見せる */
 export const TOY_VIEW: View = { yaw: 18, pitch: 22 }
+
+/** 手に取った品を、上下に傾けられる角度 */
+export const LEAN = 85
+
+/** 立体の全部の点の、いまの位置 */
+function vertices(object: T.Object3D) {
+  const lists: Float32Array[] = []
+  object.updateMatrixWorld(true)
+  object.traverse((mesh) => {
+    if (!(mesh instanceof T.Mesh) || mesh instanceof T.InstancedMesh) return
+    lists.push(mesh.geometry.attributes.position.clone().applyMatrix4(mesh.matrixWorld).array)
+  })
+  const all = new Float32Array(lists.reduce((sum, list) => sum + list.length, 0))
+  let at = 0
+  for (const list of lists) {
+    all.set(list, at)
+    at += list.length
+  }
+  return all
+}
+
+/** 止まっている時と、反応でいちばん大きく動いた時の、いろいろな向きで外側に来る点 */
+function outlineOf(toy: Toy) {
+  const outline: number[] = []
+  // 揺れは左右に大きく傾く2点。跳ねる品と押せる品は、2つ目がほぼ動ききった所になる
+  for (const progress of [0, 0.27, 0.54]) {
+    toy.react(progress)
+    const all = vertices(toy.object)
+    for (const { x, y, z } of DIRECTIONS) {
+      let best = 0
+      let far = -Infinity
+      for (let i = 0; i < all.length; i += 3) {
+        const reach = all[i] * x + all[i + 1] * y + all[i + 2] * z
+        if (reach > far) [far, best] = [reach, i]
+      }
+      outline.push(all[best], all[best + 1], all[best + 2])
+    }
+  }
+  toy.react(0)
+  return new Float32Array(outline)
+}
 
 /** 画面いっぱいの1枚の板に描く */
 function screenQuad(fragmentShader: string, uniforms: Record<string, T.IUniform>, add = false) {
@@ -84,9 +125,9 @@ export function createStudio() {
   const scan = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   scan.layers.set(CASTERS)
 
-  const half = { type: T.HalfFloatType }
-  const far = new T.WebGLRenderTarget(2048, 2048, half)
-  const key = new T.WebGLRenderTarget(1024, 1024, half)
+  const float = { type: T.HalfFloatType }
+  const far = new T.WebGLRenderTarget(2048, 2048, float)
+  const key = new T.WebGLRenderTarget(1024, 1024, float)
   const shared = {
     dirs: { value: DIRECTIONS },
     grid: { value: GRID },
@@ -175,11 +216,11 @@ void main(){
   /** 立体1つの下ごしらえ。全方向からの像と、床の影を撮る */
   function prepare(scene: T.Scene, model: Model) {
     const { stage } = model
-    const atlas = new T.WebGLRenderTarget(2048, 2048, half)
+    const atlas = new T.WebGLRenderTarget(2048, 2048, float)
     const ground = new T.WebGLRenderTarget(512, 512)
-    const feet = new T.WebGLRenderTarget(512, 512, half)
-    const soft = new T.WebGLRenderTarget(512, 512, half)
-    const rough = new T.WebGLRenderTarget(256, 256, half)
+    const feet = new T.WebGLRenderTarget(512, 512, float)
+    const soft = new T.WebGLRenderTarget(512, 512, float)
+    const rough = new T.WebGLRenderTarget(256, 256, float)
     stage.atlas.value = atlas.texture
     const settle = screenQuad(settleFragment, stage, true)
     // 向きを少しずつ回して重ね、床の影のむらをならす
@@ -210,44 +251,85 @@ void main(){
     return [atlas, ground]
   }
 
-  /** 立体1つを撮る用意をする。size は1辺の画素の数 */
-  function frame(model: Model, size: number, { yaw, pitch, lens = 17, zoom = 0.81, floor = true }: View) {
+  /**
+   * 立体1つを撮る用意をする。size は1辺の画素の数。
+   * 手に取って回す品は toy に渡す。どの向きでも、反応の途中でも収まるところまで、描く範囲だけを上下左右へ広げる
+   */
+  function frame(
+    model: Model,
+    size: number,
+    { yaw, pitch, lens = 17, zoom = 0.81, floor = true }: View,
+    toy: Toy | null = null,
+  ) {
     const { stage, silhouette, object } = model
     const scene = new T.Scene().add(object)
     const camera = new T.PerspectiveCamera()
     const owned: { dispose: () => void }[] = silhouette ? [] : prepare(scene, model)
     const distance = stage.reach.value / Math.tan((lens / 2) * RADIAN)
-    function aim(yaw: number, pitch: number) {
+    const ground = object.position.y
+    function stand(yaw: number, pitch: number) {
       camera.position
         .setFromSphericalCoords(distance, (90 - pitch) * RADIAN, yaw * RADIAN)
         .add(stage.center.value)
       camera.lookAt(stage.center.value)
       camera.updateMatrixWorld()
-      turnLamps(stage, yaw * RADIAN)
     }
-    aim(yaw, pitch)
+    /** いま立っている所から見た、左右と上下の端 */
+    function edges(points: Float32Array) {
+      const e = camera.matrixWorldInverse.elements
+      const edge = { left: Infinity, right: -Infinity, bottom: Infinity, top: -Infinity }
+      for (let i = 0; i < points.length; i += 3) {
+        const x = points[i]
+        const y = points[i + 1]
+        const z = points[i + 2]
+        const depth = -(e[2] * x + e[6] * y + e[10] * z + e[14])
+        const across = (e[0] * x + e[4] * y + e[8] * z + e[12]) / depth
+        const up = (e[1] * x + e[5] * y + e[9] * z + e[13]) / depth
+        if (across < edge.left) edge.left = across
+        if (across > edge.right) edge.right = across
+        if (up < edge.bottom) edge.bottom = up
+        if (up > edge.top) edge.top = up
+      }
+      return edge
+    }
 
     // 品がまん中に収まるように切り取る
-    const box = new T.Box2()
-    const point = new T.Vector3()
-    const matrix = new T.Matrix4()
-    object.updateMatrixWorld(true)
-    object.traverse((mesh) => {
-      if (!(mesh instanceof T.Mesh) || mesh instanceof T.InstancedMesh) return
-      matrix.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld)
-      const { position } = mesh.geometry.attributes
-      for (let i = 0; i < position.count; i++) {
-        const { x, y, z } = point.fromBufferAttribute(position, i).applyMatrix4(matrix)
-        box.expandByPoint(new T.Vector2(x / -z, y / -z))
+    stand(yaw, pitch)
+    const rest = edges(vertices(object))
+    const middle = { x: (rest.left + rest.right) / 2, y: (rest.bottom + rest.top) / 2 }
+    const half = Math.max(rest.right - rest.left, rest.top - rest.bottom) / zoom / 2
+    const center = { ...middle }
+    let radius = half
+    let room = 1
+    const outline = toy && outlineOf(toy)
+    /** 左右の端が切り取りの外へ出る向きでは、出る分だけ横へずらし、それでも入らなければ少し引く */
+    function follow() {
+      const { left, right, bottom, top } = edges(outline!)
+      const inside = half * 0.98
+      const back = Math.max(1, (right - left) / 2 / inside)
+      center.x = Math.max(right - inside * back, Math.min(left + inside * back, middle.x))
+      radius = half * back * room
+      return Math.max(top - middle.y, middle.y - bottom) / (half * back)
+    }
+    if (outline) {
+      let tall = 1
+      for (let pitch = -LEAN; pitch <= LEAN; pitch += LEAN / 5) {
+        for (let turn = 0; turn < 360; turn += 15) {
+          stand(yaw + turn, pitch)
+          tall = Math.max(tall, follow())
+        }
       }
-    })
-    const center = box.getCenter(new T.Vector2())
-    const span = box.getSize(new T.Vector2())
-    const radius = Math.max(span.x, span.y) / zoom / 2
+      // 調べた向きの間と、選んだ点の間の分
+      room = tall * 1.03
+    }
+    stage.room.value = room
+    const full = Math.round(size * room)
+
     // ピントは品の少し手前に合う
     const focus = distance - stage.reach.value * 0.45
     const near = distance * 0.3
-    const home = camera.position.clone()
+    const home = new T.Vector3()
+    const point = new T.Vector3()
     /** レンズの中の位置 (dx, dy) から見る。(sx, sy) は、画素の中のずれ */
     function look(dx: number, dy: number, sx: number, sy: number) {
       camera.position
@@ -267,23 +349,32 @@ void main(){
       )
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
     }
-    look(0, 0, 0, 0)
+    function aim(yaw: number, pitch: number) {
+      stand(yaw, pitch)
+      if (outline) follow()
+      turnLamps(stage, yaw * RADIAN)
+      home.copy(camera.position)
+      look(0, 0, 0, 0)
+    }
+    aim(yaw, pitch)
     if (floor && !silhouette) {
-      const ground = new T.Mesh(new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), floorMaterial(stage))
-      ground.frustumCulled = false
-      scene.add(ground)
-      owned.push(ground.geometry, ground.material)
+      const board = new T.Mesh(new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), floorMaterial(stage))
+      board.frustumCulled = false
+      scene.add(board)
+      owned.push(board.geometry, board.material)
     }
 
     return {
+      /** 1辺の画素の数。描く範囲を広げた分だけ、size より多い */
+      size: full,
+      /** 描く範囲を広げた割合 */
+      room,
       /** 見る角度を変える */
-      turn(yaw: number, pitch: number) {
-        aim(yaw, pitch)
-        home.copy(camera.position)
-        look(0, 0, 0, 0)
-      },
+      turn: aim,
       /** passes が1なら動かしている間の1枚。多くすると、目線を少しずつずらして重ねた静止画になる */
-      draw(passes = 1, pixels = size): HTMLCanvasElement {
+      draw(passes = 1, pixels = full): HTMLCanvasElement {
+        // 跳ねて床から離れた分だけ、床の影を薄く広げる
+        stage.lift.value = Math.max(0, object.position.y - ground) / model.size
         if (!silhouette) {
           trace(scene, model, key, [stage.lampN.value[0], ...DIRECTIONS.slice(1)], 1)
           stage.keyMap.value = key.texture
@@ -293,8 +384,8 @@ void main(){
           render(scene, camera, null)
           return renderer.domElement
         }
-        const one = new T.WebGLRenderTarget(size, size, { samples: 4 })
-        const sum = new T.WebGLRenderTarget(size, size, { ...half, depthBuffer: false })
+        const one = new T.WebGLRenderTarget(full, full, { samples: 4 })
+        const sum = new T.WebGLRenderTarget(full, full, { ...float, depthBuffer: false })
         for (let i = 0; i < passes; i++) {
           const angle = i * 2.39996
           const shift = Math.sqrt((i + 0.5) / passes) * stage.reach.value * 0.028
@@ -302,8 +393,8 @@ void main(){
           look(
             shift * Math.cos(angle),
             shift * Math.sin(angle),
-            (((i * 0.7549) % 1) - 0.5) / size,
-            (((i * 0.5698) % 1) - 0.5) / size,
+            (((i * 0.7549) % 1) - 0.5) / full,
+            (((i * 0.5698) % 1) - 0.5) / full,
           )
           render(scene, camera, one)
           layerSource.value = one.texture
