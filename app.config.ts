@@ -34,6 +34,7 @@ const config: ExpoConfig = {
   scheme: 'kurupon',
   platforms: ['ios', 'web'],
   orientation: 'portrait',
+  icon: './assets/icon.png',
   ios: {
     bundleIdentifier: 'app.kurupon',
     supportsTablet: false,
@@ -41,7 +42,12 @@ const config: ExpoConfig = {
     config: { usesNonExemptEncryption: false },
   },
   extra: { drawing: drawing() },
-  plugins: ['expo-router', 'expo-apple-authentication', 'expo-iap'],
+  plugins: [
+    'expo-router',
+    'expo-apple-authentication',
+    'expo-iap',
+    ['expo-splash-screen', { image: './assets/splash.png', imageWidth: 160, backgroundColor: '#ffffff' }],
+  ],
 }
 
 export default config

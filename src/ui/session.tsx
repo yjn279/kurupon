@@ -1,6 +1,8 @@
 import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Image, View } from 'react-native'
 import { type ApiError, getMe, type Me, startSession, watchPurchases } from '@/lib'
 import { Notice, Trouble } from './Trouble'
+import { color } from './theme'
 
 const Session = createContext<{
   me: Me
@@ -51,7 +53,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [],
   )
 
-  if (!me) return error && <Trouble error={error} onRetry={start} />
+  if (!me && error) return <Trouble error={error} onRetry={start} />
+  if (!me) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.ground }}>
+        <Image source={require('../../assets/splash.png')} style={{ width: 160, height: 160 }} />
+      </View>
+    )
+  }
   return (
     <Session value={{ me, refreshMe, tell, spend, unclaimed, setUnclaimed }}>
       {children}

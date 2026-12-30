@@ -11,6 +11,8 @@ export const color = {
   onPress: '#ffffff',
   /** 無料の印 */
   free: '#ff2145',
+  /** 元に戻せない削除のボタンだけに使う */
+  erase: '#d9143a',
 }
 
 export const space = { side: 20, small: 8, medium: 12, large: 24 }

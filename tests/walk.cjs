@@ -75,6 +75,8 @@ async function main() {
       await step(page, shoot)
       console.log(step.name)
     }
+    await about(page, shoot)
+    console.log('about')
     assert.deepEqual(errors, [])
   } finally {
     await browser.close()
@@ -449,4 +451,60 @@ async function reduced(page, shoot) {
   await wait(page, 'さわる')
   await shoot('reduced-open')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
+}
+
+/** 文書と連絡先を開き、確認を一度閉じてから退会する。買う所と本登録の案内からも、文書を開ける */
+async function about(page, shoot) {
+  const link = (name) => page.getByRole('link', { name, exact: true }).tap()
+  await page.goto(URL)
+  await drawn(page, '.machines button')
+  await page.getByRole('button', { name: /^コイン / }).tap()
+  await link('特定商取引法に基づく表示')
+  await reading(page, '販売する物')
+  await page.getByRole('button', { name: 'もどる' }).last().tap()
+  await tap(page, '閉じる')
+  await tap(page, 'このアプリについて')
+  await wait(page, '退会')
+  await shoot('about')
+  for (const [title, text, name] of [
+    ['利用規約', '実物は届きません', 'terms'],
+    ['プライバシー', 'Anthropic', 'privacy'],
+    ['特定商取引法に基づく表示', '販売価格', 'commerce'],
+    ['問い合わせ先', 'メールアドレス', 'contact'],
+  ]) {
+    await tap(page, title)
+    await reading(page, text)
+    await shoot(name)
+    await tap(page, 'もどる')
+  }
+  await tap(page, '退会')
+  await reading(page, 'たなの品')
+  await shoot('withdraw')
+  await tap(page, '退会の確認へ')
+  await tap(page, '閉じる')
+  await tap(page, '退会の確認へ')
+  await reading(page, '戻りません')
+  await wait(page, '退会する')
+  await shoot('confirm-withdraw')
+  const fresh = page.waitForResponse(
+    (response) => response.url().endsWith('/my_state') && response.request().method() === 'POST',
+  )
+  await tap(page, '退会する')
+  const me = await (await fresh).json()
+  assert.ok(me.anonymous && me.freeRoll && me.coins === 0)
+  await reading(page, '退会しました。')
+  await wait(page, 'コイン 0枚')
+  await drawn(page, '.machines button')
+  await shoot('restarted')
+  await tap(page, 'コイン 0枚')
+  await reading(page, '次の2つに同意して続けます')
+  await link('利用規約')
+  await reading(page, '実物は届きません')
+  await page.getByRole('button', { name: 'もどる' }).last().tap()
+  await shoot('agree')
+  await tap(page, '閉じる')
+  await tab(page, 'たな')
+  await reading(page, 'まだ、からっぽ')
+  await drawn(page, '.toy')
+  await shoot('withdraw-empty')
 }

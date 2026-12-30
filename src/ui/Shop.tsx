@@ -3,6 +3,7 @@ import { Text } from 'react-native'
 import { ApiError, buyCoins, claimCoins, COIN_YEN, MONTHLY_LIMIT_YEN, signInWithApple } from '@/lib'
 import { AppleButton } from './AppleButton'
 import { Button, Sheet, words } from './Controls'
+import { LegalLinks } from './LegalPage'
 import { messages } from './messages'
 import { useSession } from './session'
 
@@ -43,6 +44,7 @@ export function SignIn({ close, onSignedIn }: { close: () => void; onSignedIn: (
           <Text style={words.note}>
             この Apple の口座で、きょうの無料をもう使っていたら、いまの無料の1個は引き継げません。
           </Text>
+          <LegalLinks note="次の2つに同意して続けます。" ids={['terms', 'privacy']} />
         </>
       )}
       {error && (
@@ -124,6 +126,7 @@ export function Shop({ close }: { close: () => void }) {
           />
         ))
       )}
+      <LegalLinks ids={['commerce']} />
     </Sheet>
   )
 }

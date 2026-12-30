@@ -8,11 +8,14 @@ export function Button({
   label,
   onPress,
   primary,
+  erase,
   disabled,
 }: {
   label: string
   onPress: () => void
   primary?: boolean
+  /** 元に戻せない削除 */
+  erase?: boolean
   disabled?: boolean
 }) {
   return (
@@ -23,6 +26,7 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         primary && styles.main,
+        erase && { backgroundColor: color.erase },
         primary && disabled && { backgroundColor: color.line },
         (pressed || (disabled && !primary)) && { opacity: 0.76 },
       ]}
@@ -66,18 +70,27 @@ const leave = () => (router.canGoBack() ? router.back() : router.replace('/'))
 export function Screen({
   title,
   tools,
+  reading,
   onBack = leave,
   children,
 }: {
   title: string
   tools?: ReactNode
+  /** 長い文章。画面名の下に線を引き、中身を画面の下端まで流す */
+  reading?: boolean
   onBack?: () => void
   children: ReactNode
 }) {
   const { bottom, top } = useSafeAreaInsets()
   return (
-    <View style={{ flex: 1, paddingTop: Math.max(space.side, top), paddingBottom: Math.max(space.medium, bottom) }}>
-      <View style={styles.header}>
+    <View
+      style={{
+        flex: 1,
+        paddingTop: Math.max(space.side, top),
+        paddingBottom: reading ? 0 : Math.max(space.medium, bottom),
+      }}
+    >
+      <View style={[styles.header, reading && styles.line]}>
         <Pressable accessibilityRole="button" accessibilityLabel="もどる" style={styles.back} onPress={onBack}>
           <View style={styles.chevron} />
         </Pressable>
@@ -97,6 +110,7 @@ export const words = StyleSheet.create({
 })
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingRight: space.side },
+  line: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.line },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: 4 },
   chevron: {
     width: 13,
