@@ -328,6 +328,7 @@ void main(){
     // ピントは品の少し手前に合う
     const focus = distance - stage.reach.value * 0.45
     const near = distance * 0.3
+    let front = false
     const home = new T.Vector3()
     const point = new T.Vector3()
     /** レンズの中の位置 (dx, dy) から見る。(sx, sy) は、画素の中のずれ */
@@ -345,7 +346,7 @@ void main(){
         (y + radius) * near,
         (y - radius) * near,
         near,
-        distance * 6,
+        front ? distance : distance * 6,
       )
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
     }
@@ -357,11 +358,13 @@ void main(){
       look(0, 0, 0, 0)
     }
     aim(yaw, pitch)
+    let board: T.Mesh | undefined
     if (floor && !silhouette) {
-      const board = new T.Mesh(new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), floorMaterial(stage))
+      const material = floorMaterial(stage)
+      board = new T.Mesh(new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), material)
       board.frustumCulled = false
       scene.add(board)
-      owned.push(board.geometry, board.material)
+      owned.push(board.geometry, material)
     }
 
     return {
@@ -371,11 +374,17 @@ void main(){
       room,
       /** 見る角度を変える */
       turn: aim,
+      /** on の間は、まん中より手前の側だけを、床なしで描く。影は直前の1枚の物を使う */
+      half(on: boolean) {
+        front = on
+        if (board) board.visible = !on
+        look(0, 0, 0, 0)
+      },
       /** passes が1なら動かしている間の1枚。多くすると、目線を少しずつずらして重ねた静止画になる */
       draw(passes = 1, pixels = full): HTMLCanvasElement {
         // 跳ねて床から離れた分だけ、床の影を薄く広げる
         stage.lift.value = Math.max(0, object.position.y - ground) / model.size
-        if (!silhouette) {
+        if (!silhouette && !front) {
           trace(scene, model, key, [stage.lampN.value[0], ...DIRECTIONS.slice(1)], 1)
           stage.keyMap.value = key.texture
         }

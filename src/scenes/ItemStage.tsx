@@ -58,6 +58,8 @@ export default function ItemStage(props: Props) {
   const shell = useRef<HTMLCanvasElement>(null)
   const shade = useRef<HTMLCanvasElement>(null)
   const prize = useRef<HTMLCanvasElement>(null)
+  /** カプセルの手前の側。開くまで、品はこの後ろに隠れる */
+  const front = useRef<HTMLCanvasElement>(null)
   const capsule = useRef<ReturnType<typeof mount> | null>(null)
   const toy = useRef<ReturnType<typeof mount<Toy>> | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -167,6 +169,8 @@ export default function ItemStage(props: Props) {
   function hush(from: number) {
     const { item, secret } = latest.current
     pose(1)
+    // 動きを減らす設定では、開く途中を見せない
+    if (!reduceMotion) capsule.current!.wrap(front.current)
     capsule.current!.draw()
     wait(
       0,
@@ -192,12 +196,17 @@ export default function ItemStage(props: Props) {
     if (!latest.current.secret || !capsuleColor) return
     place(shade.current!, true).dispose()
   }
-  /** ふくらんで現れる。カプセルから出るときは、合わせ目の奥の小さな点から手前へ飛び出す */
+  /** ふくらんで現れる。カプセルから出るときは、すき間の奥に見えてから、手前へ飛び出す */
   function swell(target: HTMLCanvasElement) {
     if (reduceMotion) return
     target.animate(
       [
-        { transform: `scale(${capsuleColor ? 0.1 : 0.6})`, easing: 'cubic-bezier(.4,0,.4,1)' },
+        ...(capsuleColor
+          ? [
+              { transform: 'scale(.34)' },
+              { transform: 'scale(.4)', offset: motion.peek / motion.reveal, easing: 'cubic-bezier(.25,.5,.35,1)' },
+            ]
+          : [{ transform: 'scale(.6)', easing: 'cubic-bezier(.4,0,.4,1)' }]),
         { transform: 'scale(1.035)', offset: 0.7, easing: 'ease-in-out' },
         { transform: 'scale(1)' },
       ],
@@ -210,20 +219,27 @@ export default function ItemStage(props: Props) {
     const first = rare ? shade.current! : prize.current!
     feel('pop', 'open')
     if (rare) setScene('shade')
+    const cover = front.current!
     first.style.visibility = 'visible'
+    if (!reduceMotion) cover.style.visibility = 'visible'
     swell(first)
     animate(
       motion.split,
       (t) => {
-        // 上下の縁が画面から切れないように、開きながら奥へ引く
-        const gap = ease(t)
+        // すき間が品より広くなったら、品は殻の手前へ出る
+        if (t * motion.split >= motion.peek) {
+          cover.style.visibility = 'hidden'
+          capsule.current!.wrap(null)
+        }
+        // はじけるように離れる。上下の縁が画面から切れないように、開きながら奥へ引く
+        const gap = 1 - (1 - t) ** 2.5
         shell.current!.style.opacity = String(1 - ease(clamp((t - 0.3) / 0.7)))
         halves.forEach((part, i) => {
           const sign = i ? -1 : 1
           part.position.copy(part.userData.home)
           part.position.x += sign * gap * 7
-          part.position.y += sign * gap * 29
-          part.scale.setScalar(1 - gap * 0.48)
+          part.position.y += sign * gap * 33
+          part.scale.setScalar(1 - gap * 0.56)
         })
         if (t < 1) draw(true)
       },
@@ -510,6 +526,7 @@ export default function ItemStage(props: Props) {
         <canvas ref={shell} />
         <canvas ref={shade} style={{ visibility: 'hidden' }} />
         <canvas ref={prize} style={{ visibility: 'hidden' }} />
+        <canvas ref={front} style={{ visibility: 'hidden' }} />
         {closed && capsuleColor && !locked && !again && (
           <svg
             viewBox="0 0 390 390"

@@ -36,16 +36,23 @@ export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view
     const side = `${100 * room}%`
     Object.assign(canvas.style, { inset: `${-50 * (room - 1)}%`, width: side, height: side })
   }
-  const context = canvas.getContext('2d')!
   const least = Math.min(size, Math.round(MOVING * room))
   let moving = least
   let next = 0
   let timing = false
-  function paint(passes: number, pixels: number) {
-    const image = frame.draw(passes, pixels)
-    if (canvas.width !== pixels || canvas.height !== pixels) canvas.width = canvas.height = pixels
+  let cover: HTMLCanvasElement | null = null
+  function copy(image: HTMLCanvasElement, target: HTMLCanvasElement, pixels: number) {
+    if (target.width !== pixels || target.height !== pixels) target.width = target.height = pixels
+    const context = target.getContext('2d')!
     context.clearRect(0, 0, pixels, pixels)
     context.drawImage(image, 0, 0)
+  }
+  function paint(passes: number, pixels: number) {
+    copy(frame.draw(passes, pixels), canvas, pixels)
+    if (!cover) return
+    frame.half(true)
+    copy(frame.draw(passes, pixels), cover, pixels)
+    frame.half(false)
   }
   /** 描いた後の、画面の更新1回にかかった時間で画素の数を決める */
   function time() {
@@ -76,6 +83,10 @@ export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view
       }
     },
     turn: frame.turn,
+    /** 手前の側だけを、重ねて置く別の場所にも描く。間に挟んだ物は、中にあるように見える */
+    wrap(front: HTMLCanvasElement | null) {
+      cover = front
+    },
     dispose() {
       cancelAnimationFrame(next)
       frame.dispose()
