@@ -9,6 +9,7 @@ import {
   admin,
   anonymousUser,
   call,
+  execute,
   giveCoins,
   giveItem,
   placeSet,
@@ -23,6 +24,12 @@ import {
 const me = (user: User) => call(user, 'my_state')
 const roll = (user: User, set: PlacedSet, pay: 'free' | 'coin') => call(user, 'roll', { machine_id: set.id, pay })
 const machineIds = async (user: User) => (await call<any[]>(user, 'list_machines')).map((m) => m.id)
+
+/** README の SQL のうち、marker を含む物 */
+const readmeSql = (marker: string) =>
+  [...readFileSync('README.md', 'utf8').matchAll(/```sql\n([\s\S]*?)```/g)]
+    .map((match) => match[1])
+    .find((sql) => sql.includes(marker))!
 
 /** 回された収益を、count 回分まとめて記録する */
 async function earn(set: PlacedSet, count: number) {
@@ -68,9 +75,7 @@ test('買った人が退会しても、README の確認の問い合わせで返�
   assert.ifError((await admin.from('purchases').update({ refunded_at }).eq('user_id', buyer.id)).error)
   assert.deepEqual(await deleteAccount(buyer, { authorizationCode: `${buyer.id}#${randomUUID()}` }), { status: 200, body: {} })
 
-  const query = [...readFileSync('README.md', 'utf8').matchAll(/```sql\n([\s\S]*?)```/g)]
-    .map((match) => match[1])
-    .find((sql) => sql.includes('as buyer'))!
+  const query = readmeSql('as buyer')
   assert.deepEqual(sql(query.replace('<申請者の user_id>', creator.id)), [{ buyer: buyer.id, rolls: 2, yen: 80 }])
 })
 
@@ -91,6 +96,22 @@ test('G16 3,000円から申請でき、同時に5回申請しても記録は1件
   const state = await me(creator)
   assert.deepEqual([state.earnedYen, state.payableYen], [3000, 0])
   await rejects(await anonymousUser(), 'request_payout', args, 'sign_in_required')
+})
+
+test('保存期間が過ぎて README の手順でメールを消しても、振り込んだ分はもう一度申請できない', async () => {
+  const creator = await registeredUser()
+  await earn(await placeSet({ creator }), 75)
+  const id = randomUUID()
+  await rejects(creator, 'request_payout', { id, email: null }, 'invalid_email')
+  await call(creator, 'request_payout', { id, email: 'creator@example.com' })
+  assert.ifError((await admin.from('payouts').update({ paid_at: new Date().toISOString() }).eq('id', id)).error)
+
+  execute(readmeSql('set email = null').replace('<申請の番号>', id))
+
+  const { data } = await admin.from('payouts').select('yen, email').eq('id', id).single()
+  assert.deepEqual(data, { yen: 3000, email: null })
+  assert.equal((await me(creator)).payableYen, 0)
+  await rejects(creator, 'request_payout', { email: 'creator@example.com' }, 'payout_too_small')
 })
 
 /** ログイン情報の番号。引き継ぎで、匿名の利用者本人である印になる */

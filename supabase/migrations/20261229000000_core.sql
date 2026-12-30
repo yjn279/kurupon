@@ -109,7 +109,8 @@ create table public.payouts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references auth.users on delete set null,
   yen int not null check (yen > 0),
-  email text not null check (email like '_%@_%'),
+  -- 運営からの連絡先。申請には必須で、保存期間が過ぎたら消す。行は残す（消すと、その額をもう一度申請できる）
+  email text check (email like '_%@_%'),
   created_at timestamptz not null default now(),
   -- 振り込んだ日時。運営が書く
   paid_at timestamptz

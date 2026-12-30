@@ -216,6 +216,9 @@ begin
     return amount;
   end if;
 
+  if request_payout.email is null then
+    raise exception 'invalid_email';
+  end if;
   amount := public.payable_yen(uid);
   if amount < 3000 then
     raise exception 'payout_too_small';
