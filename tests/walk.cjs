@@ -163,12 +163,14 @@ async function byHand(page, shoot) {
       return true
     }
   })
-  const arc = async (from, to) => {
+  /** held は、離す前に待つこと */
+  const arc = async (from, to, held = async () => {}) => {
     const steps = Math.ceil(Math.abs(to - from) / 0.4)
     for (let i = 0; i <= steps; i++) {
       const a = from + ((to - from) * i) / steps
       await touch(i ? 'Move' : 'Start', 109 + 36 * Math.cos(a), 235 + 36 * Math.sin(a))
     }
+    await held()
     await touch('End')
   }
   const ticks = () => page.evaluate(() => window.bumps.filter(([ms]) => ms === 45).length)
@@ -178,7 +180,8 @@ async function byHand(page, shoot) {
   await wait(page, '取っ手をまわす')
   await shoot('half')
   assert.ok((await ticks()) >= 5)
-  await arc(Math.PI, 4 * Math.PI)
+  // 玉が落ちて取っ手が動かなくなるまで、持ったままでいる
+  await arc(Math.PI, 4 * Math.PI, () => reading(page, 'ころん'))
   await wait(page, 'カプセルを取り出す')
   assert.ok((await ticks()) >= 11)
   await shoot('dropped')

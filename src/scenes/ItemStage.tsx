@@ -473,6 +473,8 @@ export default function ItemStage(props: Props) {
       },
       (cancel) => {
         setDragging(false)
+        // 持ったまま、別の指で「もう一度まわす」を押した
+        if (!toy.current) return
         if (!moved) {
           if (button) release()
           else if (!cancel) react()

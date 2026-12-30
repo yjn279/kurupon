@@ -106,11 +106,15 @@ export function drag(event: PointerEvent, move: (dx: number, dy: number) => void
   target.onpointermove = (e) => {
     if (e.pointerId === pointerId) move(e.clientX - clientX, e.clientY - clientY)
   }
-  target.onpointerup = target.onpointercancel = (e) => {
+  // 操作の途中で部品が消えると、離したことは部品ではなく、文書に lostpointercapture で届く
+  const kinds = ['pointerup', 'pointercancel', 'lostpointercapture'] as const
+  const finish = (e: globalThis.PointerEvent) => {
     if (e.pointerId !== pointerId) return
-    target.onpointermove = target.onpointerup = target.onpointercancel = null
-    end(e.type === 'pointercancel')
+    target.onpointermove = null
+    for (const kind of kinds) document.removeEventListener(kind, finish)
+    end(e.type !== 'pointerup')
   }
+  for (const kind of kinds) document.addEventListener(kind, finish)
 }
 
 /** 動作が止まったら次の描画を予約しない */
