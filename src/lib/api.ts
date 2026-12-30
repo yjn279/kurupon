@@ -83,18 +83,28 @@ export function createApi(platform: Platform) {
     if (error) throw error
   }
 
+  /**
+   * 保存しているログインが使えるかをサーバーに確かめる。ログインが無いか、利用者が消えていれば、
+   * 新しい匿名の利用者で始めて true。確かめられないときは、ログインを残して投げる
+   */
+  async function replaceLostSession() {
+    const { error } = await client.auth.getUser()
+    if (!error) return false
+    // 期限が切れた後に利用者が消えていると、ログインの更新が refresh_token_not_found で断られる
+    const lost = error.code === 'user_not_found' || error.code === 'refresh_token_not_found'
+    if (!lost && !isAuthSessionMissingError(error)) throw error
+    await signInAnonymously()
+    return true
+  }
+
   async function startSession() {
-    if (!(await session())) await signInAnonymously()
+    await replaceLostSession()
   }
 
   async function signInWithApple() {
     const apple = await platform.apple()
-    // 引き継ぎの直後に通信が切れると、端末に消えた匿名の利用者のログインが残る。新しい匿名の利用者でやり直す
-    const { error: gone } = await client.auth.getUser()
-    if (gone) {
-      if (gone.code !== 'user_not_found' && !isAuthSessionMissingError(gone)) throw gone
-      await signInAnonymously()
-    }
+    // 引き継ぎの直後に通信が切れると、端末に消えた匿名の利用者のログインが残る
+    await replaceLostSession()
     const anonymous = (await session())!
     if (await apple.link(client)) {
       // ログインの中身を本登録に置き換える
@@ -117,6 +127,8 @@ export function createApi(platform: Platform) {
   }
 
   async function deleteAccount() {
+    // 返事が届かなかった退会は、もう一度呼ぶと、ここで終わる
+    if (await replaceLostSession()) return
     const anonymous = (await session())!.user.is_anonymous
     await invoke('delete-account', anonymous ? {} : { authorizationCode: (await platform.apple()).authorizationCode })
     await signInAnonymously()

@@ -174,6 +174,48 @@ test('引き継ぎの直後に通信が切れても、サインインをやり�
   assert.equal((await lib.listCapsules()).length, 1)
 })
 
+/** 端末に保存しているログイン */
+const saved = () => {
+  const [key, value] = [...stored].find(([key]) => key.endsWith('-auth-token'))!
+  return { key, value, userId: JSON.parse(value).user.id as string }
+}
+
+/** 保存しているログインの期限を切らす */
+function expire() {
+  const { key, value } = saved()
+  stored.set(key, JSON.stringify({ ...JSON.parse(value), expires_at: 1 }))
+}
+
+test('退会の返事だけが届かなくても、もう一度呼べば終わる', async () => {
+  stored.clear()
+  await lib.startSession()
+  await lib.signInWithApple()
+  const { userId } = saved()
+
+  let sent = 0
+  const real = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const response = await real(input, init)
+    if (String(input).endsWith('/delete-account')) {
+      sent++
+      throw new TypeError('offline')
+    }
+    return response
+  }
+  const apple = platform.apple
+  try {
+    await fails(lib.deleteAccount(), 'network')
+    platform.apple = () => assert.fail('利用者が消えた後は、Apple の確認をしない')
+    await lib.deleteAccount()
+  } finally {
+    globalThis.fetch = real
+    platform.apple = apple
+  }
+  assert.equal(sent, 1)
+  assert.notEqual(saved().userId, userId)
+  assert.equal((await lib.getMe()).anonymous, true)
+})
+
 test('購入の失敗は名前で分かれ、確認に失敗した取引は次の watchPurchases で残高に入る', async () => {
   stored.clear()
   await lib.startSession()
@@ -262,9 +304,47 @@ test('サーバーに届かなければ network', async () => {
   process.env.EXPO_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:1'
   const offline = createApi(platform)
   process.env.EXPO_PUBLIC_SUPABASE_URL = apiUrl
-  await offline.startSession()
+  await fails(offline.startSession(), 'network')
   await fails(offline.getMe(), 'network')
   await fails(offline.makeItem(randomUUID(), 'たこ焼き'), 'network')
   stored.clear()
   await fails(offline.startSession(), 'network')
 })
+
+// ここから下は最後に置く。期限切れのまま電波が無いと、lib の自動の更新が試し直しを続けて、後の試験に混ざる
+// 起動は、端末の保存を読み直す createApi で表す
+for (const [when, age] of [
+  ['期限内', () => {}],
+  ['期限切れ', expire],
+] as const) {
+  test(`消えた利用者のログイン（${when}）で起動すると、新しい匿名の利用者で始まる`, async () => {
+    for (const launch of [() => createApi(platform), () => lib]) {
+      stored.clear()
+      await lib.startSession()
+      const { userId } = saved()
+      assert.ifError((await admin.auth.admin.deleteUser(userId)).error)
+      age()
+      const app = launch()
+      await app.startSession()
+      assert.notEqual(saved().userId, userId)
+      assert.equal((await app.getMe()).anonymous, true)
+    }
+  })
+
+  test(`電波が無い起動（${when}）では、network を投げてログインを残す`, async () => {
+    stored.clear()
+    await lib.startSession()
+    age()
+    const { value } = saved()
+    const real = globalThis.fetch
+    globalThis.fetch = async () => {
+      throw new TypeError('offline')
+    }
+    try {
+      await fails(createApi(platform).startSession(), 'network')
+    } finally {
+      globalThis.fetch = real
+    }
+    assert.equal(saved().value, value)
+  })
+}
