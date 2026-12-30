@@ -234,6 +234,6 @@ export function createApi(platform: Platform) {
     acceptTrade: guard((id: string) => rpc('accept_trade', { id })),
     cancelTrade: guard((id: string) => rpc('cancel_trade', { id })),
     seeTrade: guard((id: string) => rpc('see_trade', { id })),
-    requestPayout: guard((id: string, email: string) => rpc('request_payout', { id, email })),
+    requestPayout: guard((id: string, email: string) => rpc<number>('request_payout', { id, email })),
   }
 }

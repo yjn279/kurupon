@@ -194,8 +194,8 @@ begin
 end
 $$;
 
--- 申請していない額の全部を申請する。同じ番号の送り直しは増やさない
-create function public.request_payout(id uuid, email text) returns void
+-- 申請していない額の全部を申請して、その額を返す。同じ番号の送り直しは増やさず、最初に記録した額を返す
+create function public.request_payout(id uuid, email text) returns int
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -208,12 +208,12 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended(uid::text, 0));
 
-  select p.user_id into requester from public.payouts p where p.id = request_payout.id;
+  select p.user_id, p.yen into requester, amount from public.payouts p where p.id = request_payout.id;
   if found then
     if requester is distinct from uid then
       raise exception 'payout_too_small';
     end if;
-    return;
+    return amount;
   end if;
 
   amount := public.payable_yen(uid);
@@ -222,6 +222,7 @@ begin
   end if;
   insert into public.payouts (id, user_id, yen, email)
   values (request_payout.id, uid, amount, request_payout.email);
+  return amount;
 end
 $$;
 

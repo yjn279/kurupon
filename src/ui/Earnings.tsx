@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import { type ApiError, CREATOR_YEN, getMe, PAYOUT_MIN_YEN, requestPayout } from '@/lib'
+import { type ApiError, CREATOR_YEN, PAYOUT_MIN_YEN, requestPayout } from '@/lib'
 import { Button, words } from './Controls'
 import { yen } from './format'
 import { messages } from './messages'
@@ -15,15 +15,8 @@ export function Earnings({ close }: { close: () => void }) {
   /** 申請できた額 */
   const [asked, setAsked] = useState<number>()
   const { payableYen, earnedYen } = me
-  /** 申請できた額を返す。before は、それまでに申請した額 */
-  const request = useOnce(
-    'payout',
-    async (id, { email, before }: { email: string; before: number; amount: number }) => {
-      await requestPayout(id, email)
-      const now = await getMe()
-      return now.earnedYen - now.payableYen - before
-    },
-  )
+  /** amount は、申請の途中に見せる額 */
+  const request = useOnce('payout', (id, { email }: { email: string; amount: number }) => requestPayout(id, email))
   const [email, setEmail] = useState(request.kept?.email ?? '')
   const [error, setError] = useState<ApiError>()
   /** この画面が開いているか */
@@ -63,11 +56,7 @@ export function Earnings({ close }: { close: () => void }) {
               busy={request.busy}
               disabled={!/^\S+@\S+$/.test(email.trim())}
               onPress={async () => {
-                const sum = await request.run({
-                  email: email.trim(),
-                  before: earnedYen - payableYen,
-                  amount: payableYen,
-                })
+                const sum = await request.run({ email: email.trim(), amount: payableYen })
                 if (!here.current)
                   tell(sum ? `${yen(sum)}を申請しました。` : '申請できたかは、\n「収益」で分かります。')
                 if (sum === undefined) return

@@ -75,17 +75,22 @@ async function earn(set: PlacedSet, count: number) {
   assert.ifError((await admin.from('capsules').insert(Array.from({ length: count }, () => row))).error)
 }
 
-test('request_payout は、同じ番号なら増やさずに成功する', async () => {
+test('request_payout は、同じ番号なら増やさず、最初に記録した額を返す', async () => {
   const creator = await registeredUser()
   const set = await placeSet({ creator })
   await earn(set, 75)
   const args = { id: randomUUID(), email: 'creator@example.com' }
   await send10(creator, 'request_payout', args)
   // 次の申請ができる額になった後に届いても、増えない
-  await earn(set, 75)
-  await call(creator, 'request_payout', args)
+  await earn(set, 100)
+  assert.equal(await call(creator, 'request_payout', args), 3000)
   assert.deepEqual(await rows('payouts', 'user_id', creator), [args.id])
-  assert.equal((await call(creator, 'my_state')).payableYen, 3000)
+  assert.equal((await call(creator, 'my_state')).payableYen, 4000)
+  // 別の申請が後から入っても、番号ごとの額は変わらない
+  const next = { ...args, id: randomUUID() }
+  assert.equal(await call(creator, 'request_payout', next), 4000)
+  assert.equal(await call(creator, 'request_payout', args), 3000)
+  assert.equal(await call(creator, 'request_payout', next), 4000)
 })
 
 test('ほかの利用者の番号は断り、何も使わず、中身も返さない', async () => {
