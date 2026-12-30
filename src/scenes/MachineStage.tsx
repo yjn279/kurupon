@@ -122,8 +122,8 @@ export default function MachineStage(props: Props) {
   /** コインが投入口に吸い寄せられている */
   const [caught, setCaught] = useState(false)
   /** コインが機械の中にある。settled は、中に落ちて止まった後 */
-  const [inside, setInside] = useState(false)
-  const [settled, setSettled] = useState(false)
+  const [inside, setInside] = useState(phase !== 'waiting')
+  const [settled, setSettled] = useState(inside)
   /** 越えた段の数 */
   const [passed, setPassed] = useState(0)
   const [dropped, setDropped] = useState(false)

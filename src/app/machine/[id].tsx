@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { ApiError, listCapsules, listMachines, newId, replyLost, roll, COIN_YEN, type Capsule, type Machine } from '@/lib'
+import { ApiError, listMachines, replyLost, roll, COIN_YEN, type Capsule, type Machine } from '@/lib'
 import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
@@ -11,8 +11,9 @@ import { useScene } from '@/ui/scene'
 import { useSession } from '@/ui/session'
 import { Shop } from '@/ui/Shop'
 import { Notice, Trouble } from '@/ui/Trouble'
+import { endTurn, startTurn, unsettledTurn, type Turn } from '@/ui/turns'
 
-/** 返事が届かなかったときに、確かめ直す間隔（ミリ秒） */
+/** 返事が届かなかったときに、送り直す間隔（ミリ秒） */
 const ASK_AGAIN = 2000
 
 function rate(value: number) {
@@ -29,13 +30,13 @@ export default function MachineScreen() {
   const [error, setError] = useState<ApiError>()
   const [notice, setNotice] = useState<ApiError>()
   const [shop, setShop] = useState(false)
-  const [phase, setPhase] = useState<'waiting' | 'checking' | 'ready'>('waiting')
-  const [unsure, setUnsure] = useState(false)
-  const [paid, setPaid] = useState<'free' | 'coin'>()
+  /** 前にこの画面を離れたときに、結果が分からなかった回 */
+  const [left] = useState(() => unsettledTurn(id))
+  const [phase, setPhase] = useState<'waiting' | 'checking' | 'ready'>(left ? 'checking' : 'waiting')
+  const [unsure, setUnsure] = useState(!!left)
+  const [paid, setPaid] = useState(left?.pay)
   const [capsule, setCapsule] = useState<Capsule>()
   const [taken, setTaken] = useState(false)
-  /** 入れる前から持っている、あけてないカプセル */
-  const kept = useRef<Capsule[]>([])
   const here = useRef(true)
   const opening = useOpening(capsule?.id, setNotice)
   const scene = useScene(setError)
@@ -43,10 +44,9 @@ export default function MachineScreen() {
   const load = useCallback(async () => {
     setError(undefined)
     try {
-      const [list, , capsules] = await Promise.all([listMachines(), refreshMe(), listCapsules()])
+      const [list] = await Promise.all([listMachines(), refreshMe()])
       const current = list.find((m) => m.id === id && m.status === 'live')
       if (!current) throw new ApiError('machine_unavailable')
-      kept.current = capsules
       setMachine(current)
     } catch (e) {
       setError(e as ApiError)
@@ -57,19 +57,34 @@ export default function MachineScreen() {
   }, [load])
   useEffect(() => {
     here.current = true
+    if (left) void settle(left)
     return () => void (here.current = false)
   }, [])
 
-  /** 返事だけが届かなかった1回を探す。読めるまで確かめ続け、その間は次のコインを受け付けない */
-  async function findLost() {
-    while (here.current) {
+  /** 1回の結果を受け取る。返事が届かなければ、この画面にいる間、同じ番号で送り直す */
+  async function settle(turn: Turn) {
+    for (let lost = 0; here.current; lost++) {
       try {
-        const capsules = await listCapsules()
-        return capsules.find((c) => c.machineId === id && !kept.current.some((k) => k.id === c.id))
-      } catch {
-        setUnsure(true)
-        await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN))
+        setCapsule(await roll(turn.id, id, turn.pay))
+        setPhase('ready')
+        // 離れていた間の分は、取り直した残高からもう減っていることがある
+        if (turn !== left) spend(turn.pay)
+      } catch (e) {
+        if (replyLost(e as ApiError)) {
+          if (lost > 0) {
+            setUnsure(true)
+            await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN))
+          }
+          continue
+        }
+        setNotice(e as ApiError)
+        setPhase('waiting')
+        setPaid(undefined)
       }
+      endTurn(turn.id)
+      setUnsure(false)
+      await refreshMe().catch(setNotice)
+      return
     }
   }
   async function insert() {
@@ -77,26 +92,7 @@ export default function MachineScreen() {
     setPhase('checking')
     setPaid(coin)
     setNotice(undefined)
-    let result: Capsule | undefined
-    let failure: ApiError | undefined
-    try {
-      result = await roll(newId(), id, coin)
-    } catch (e) {
-      failure = e as ApiError
-      if (replyLost(failure)) result = await findLost()
-    }
-    setUnsure(false)
-    if (result) {
-      kept.current = [...kept.current, result]
-      setCapsule(result)
-      setPhase('ready')
-      spend(coin)
-    } else {
-      setNotice(failure)
-      setPhase('waiting')
-      setPaid(undefined)
-    }
-    await refreshMe().catch(setNotice)
+    await settle(startTurn(id, coin))
   }
   function again() {
     setPhase('waiting')

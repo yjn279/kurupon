@@ -12,6 +12,7 @@ import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { color, size, space } from '@/ui/theme'
 import { Trouble } from '@/ui/Trouble'
+import { forgetTurns } from '@/ui/turns'
 
 async function belongings() {
   const [me, machines, capsules, trades] = await Promise.all([getMe(), listMachines(), listCapsules(), listTrades()])
@@ -53,6 +54,7 @@ export default function Withdraw() {
       return
     }
     takeArrival()
+    forgetTurns()
     tell('退会しました。')
     // 前の人の棚や作りかけの画面も、履歴ごと閉じる
     navigation.dispatch(CommonActions.reset({ ...navigation.getState(), index: 0, routes: [{ name: '(tabs)' }] }))
