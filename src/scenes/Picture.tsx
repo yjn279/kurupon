@@ -1,5 +1,5 @@
-import { Component, Suspense, use, type ReactNode } from 'react'
-import { toyPhoto } from '@/recipe/photos'
+import { Component, Suspense, use, useEffect, useRef, type ReactNode } from 'react'
+import { toyPhoto, want } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 
 /** 品の絵の1辺。どの画面も同じ大きさで描き、同じ絵を使い回す */
@@ -10,10 +10,25 @@ export function Picture({ url }: { url: Promise<string> }) {
   return <img alt="" src={use(url)} />
 }
 
+/** 絵ができるまでの置き場所。画面に入っている間は、先に描いてもらう */
+function Place({ url }: { url: Promise<string> }) {
+  const place = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const watch = new IntersectionObserver(([{ isIntersecting }]) => want(url, isIntersecting))
+    watch.observe(place.current!)
+    return () => {
+      watch.disconnect()
+      want(url, false)
+    }
+  }, [url])
+  return <span ref={place} />
+}
+
 export function ItemPicture({ item }: { item: SceneItem }) {
+  const url = toyPhoto(item.recipe, item.silhouette, Math.round(PICTURE * devicePixelRatio))
   return (
-    <Suspense>
-      <Picture url={toyPhoto(item.recipe, item.silhouette, Math.round(PICTURE * devicePixelRatio))} />
+    <Suspense fallback={<Place url={url} />}>
+      <Picture url={url} />
     </Suspense>
   )
 }
