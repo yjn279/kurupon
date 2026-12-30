@@ -249,7 +249,7 @@ async function shop(page, shoot) {
   for (let n = 0; n < 10; n++) await lose(page, '/roll', n === 5)
   await tap(page, 'コインを1枚入れる')
   await reading(page, '入ったか確かめています')
-  await shoot('unsure')
+  await shoot('roll-unsure')
   await tap(page, 'もどる')
   await page.getByRole('button', { name: 'いろいろなカエル' }).tap()
   await reading(page, '入ったか確かめています')
