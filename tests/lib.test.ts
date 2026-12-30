@@ -195,7 +195,7 @@ test('購入の失敗は名前で分かれ、確認に失敗した取引は次�
   globalThis.fetch = (input, init) =>
     String(input).endsWith('/confirm-purchase') ? Promise.reject(new TypeError('offline')) : real(input, init)
   try {
-    await fails(lib.buyCoins(1), 'network')
+    await fails(lib.buyCoins(1), 'purchase_unconfirmed')
   } finally {
     globalThis.fetch = real
   }
@@ -222,14 +222,14 @@ test('購入の失敗は名前で分かれ、確認に失敗した取引は次�
 })
 
 // confirm-purchase は、実行環境の上限で打ち切られたり、応答が届かなかったりする
-const lost: [name: string, reaches: boolean, answer: () => Response, code: ApiError['code']][] = [
-  ['残高に入れる前に打ち切られる', false, () => new Response(null, { status: 546 }), 'unexpected'],
-  ['残高に入れた後に打ち切られる', true, () => new Response(null, { status: 546 }), 'unexpected'],
-  ['残高に入れた後に応答が届かない', true, () => { throw new TypeError('offline') }, 'network'],
+const lost: [name: string, reaches: boolean, answer: () => Response][] = [
+  ['残高に入れる前に打ち切られる', false, () => new Response(null, { status: 546 })],
+  ['残高に入れた後に打ち切られる', true, () => new Response(null, { status: 546 })],
+  ['残高に入れた後に応答が届かない', true, () => { throw new TypeError('offline') }],
 ]
 
-for (const [name, reaches, answer, code] of lost) {
-  test(`確認が${name}取引は完了にせず、送り直すとコインがちょうど1回入る`, async () => {
+for (const [name, reaches, answer] of lost) {
+  test(`確認が${name}取引は完了にせず、claimCoins で届け直すとコインがちょうど1回入る`, async () => {
     stored.clear()
     await lib.startSession()
     await lib.signInWithApple()
@@ -241,16 +241,15 @@ for (const [name, reaches, answer, code] of lost) {
       return answer()
     }
     try {
-      await fails(lib.buyCoins(1), code)
+      await fails(lib.buyCoins(1), 'purchase_unconfirmed')
+      await fails(lib.claimCoins(), 'purchase_unconfirmed')
     } finally {
       globalThis.fetch = real
     }
     assert.equal((await lib.getMe()).coins, reaches ? 1 : 0)
     assert.equal((await platform.unfinished()).length, 1)
 
-    await new Promise<void>((resolve, reject) => {
-      const stop = lib.watchPurchases(() => (stop(), resolve()), reject)
-    })
+    await lib.claimCoins()
     assert.equal((await lib.getMe()).coins, 1)
     assert.equal((await platform.unfinished()).length, 0)
   })

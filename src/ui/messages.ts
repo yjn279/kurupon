@@ -12,6 +12,8 @@ export const messages: Record<ApiError['code'], string> = {
   purchase_cancelled: '買うのをやめました。\nコインはそのままです。',
   purchase_pending: 'おうちの人の返事を待っています。\n届いたらコインが入ります。',
   purchase_invalid: '支払いを確かめられませんでした。\nコインは増えていません。',
+  purchase_unconfirmed:
+    'お支払いは済んでいます。\nもう一度買わなくて大丈夫です。\nつながったら、コインを受け取れます。',
   store_unavailable: 'お店が開いていません。\n少し待って、もう一度。',
   invalid_set: 'このままでは並べられません。\n中身を見直してください。',
   words_refused: 'その言葉では作れませんでした。\n別の言い方でどうぞ。',

@@ -124,12 +124,19 @@ export function createApi(platform: Platform) {
 
   const crediting = new Map<string, Promise<void>>()
 
-  /** 取引を残高に入れてから完了にする。同じ取引を同時に扱わない */
+  /**
+   * 取引を残高に入れてから完了にする。同じ取引を同時に扱わない。
+   * サーバーが断った物のほかは、支払いは済んでいて確認だけが残る purchase_unconfirmed
+   */
   function credit(transaction: Transaction) {
     let running = crediting.get(transaction.jws)
     if (!running) {
       running = invoke('confirm-purchase', { transaction: transaction.jws })
         .then(transaction.finish)
+        .catch((cause) => {
+          const error = toApiError(cause)
+          throw error.code === 'purchase_invalid' ? error : new ApiError('purchase_unconfirmed', { cause })
+        })
         .finally(() => crediting.delete(transaction.jws))
       crediting.set(transaction.jws, running)
     }
@@ -151,6 +158,11 @@ export function createApi(platform: Platform) {
       throw error
     }
     await credit(transaction)
+  }
+
+  /** 支払いが済んで、まだ残高に入っていない取引を届け直す */
+  async function claimCoins() {
+    await Promise.all((await platform.unfinished()).map(credit))
   }
 
   function watchPurchases(onCredited: () => void, onError: (error: ApiError) => void) {
@@ -180,6 +192,7 @@ export function createApi(platform: Platform) {
     listCapsules: guard(() => rpc<Capsule[]>('list_capsules')),
     openCapsule: guard((id: string) => rpc<Item>('open_capsule', { capsule_id: id })),
     buyCoins: guard(buyCoins),
+    claimCoins: guard(claimCoins),
     watchPurchases,
     startSet: guard((name: string, color: string) => rpc<string>('start_set', { name, color })),
     makeItem: guard((machineId: string, words: string, itemId?: string) =>

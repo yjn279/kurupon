@@ -1,6 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState } from 'react'
 import { Text } from 'react-native'
-import { ApiError, buyCoins, COIN_YEN, MONTHLY_LIMIT_YEN, signInWithApple } from '@/lib'
+import { ApiError, buyCoins, claimCoins, COIN_YEN, MONTHLY_LIMIT_YEN, signInWithApple } from '@/lib'
+import { AppleButton } from './AppleButton'
 import { Button, Sheet, words } from './Controls'
 import { messages } from './messages'
 import { useSession } from './session'
@@ -8,15 +9,7 @@ import { useSession } from './session'
 const yen = (value: number) => value.toLocaleString('ja-JP') + '円'
 
 /** 購入、交換、作成で同じ引き継ぎの案内を使う */
-export function SignIn({
-  close,
-  onSignedIn,
-  children,
-}: {
-  close: () => void
-  onSignedIn: () => void
-  children?: ReactNode
-}) {
+export function SignIn({ close, onSignedIn }: { close: () => void; onSignedIn: () => void }) {
   const { refreshMe } = useSession()
   const [busy, setBusy] = useState(false)
   const [left, setLeft] = useState(0)
@@ -46,9 +39,10 @@ export function SignIn({
         <Text style={words.body}>同じ日の無料が重なったので、この端末の{left}個は引き継げませんでした。</Text>
       ) : (
         <>
-          {children}
           <Text style={words.body}>Appleでサインインすると、{'\n'}集めた品もいっしょにお引っ越し。</Text>
-          <Text style={words.note}>同じ日に両方で無料を使ったら、{'\n'}登録先の分だけが残ります。</Text>
+          <Text style={words.note}>
+            この Apple の口座で、きょうの無料をもう使っていたら、いまの無料の1個は引き継げません。
+          </Text>
         </>
       )}
       {error && (
@@ -56,25 +50,35 @@ export function SignIn({
           {messages[error.code]}
         </Text>
       )}
-      <Button primary label={signed.current ? '続ける' : 'Appleでサインイン'} disabled={busy} onPress={enter} />
+      {signed.current ? (
+        <Button primary label="続ける" disabled={busy} onPress={enter} />
+      ) : (
+        <AppleButton disabled={busy} onPress={enter} />
+      )}
     </Sheet>
   )
 }
 
 export function Shop({ close }: { close: () => void }) {
-  const { me, refreshMe } = useSession()
+  const { me, refreshMe, unclaimed, setUnclaimed } = useSession()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [verify, setVerify] = useState(false)
-  async function purchase(count?: 1 | 10) {
+  /** 買うか受け取るかして、残高を取り直す */
+  async function run(take?: () => Promise<void>, done = '') {
     if (busy) return
     setBusy(true)
-    if (count) {
+    setNotice('')
+    if (take) {
       try {
-        await buyCoins(count)
-        setNotice(`コインが${count}枚、入りました。`)
+        await take()
+        setUnclaimed(false)
+        setNotice(done)
       } catch (e) {
-        setNotice(messages[(e as ApiError).code])
+        const { code } = e as ApiError
+        if (code === 'purchase_unconfirmed') setUnclaimed(true)
+        else setNotice(messages[code])
+        if (code === 'purchase_invalid') setUnclaimed(false)
       }
     }
     try {
@@ -82,35 +86,33 @@ export function Shop({ close }: { close: () => void }) {
       setVerify(false)
     } catch (e) {
       setVerify(true)
-      setNotice(messages[(e as ApiError).code])
+      if (!take) setNotice(messages[(e as ApiError).code])
     } finally {
       setBusy(false)
     }
   }
-  const info = (
-    <Text style={words.note}>
-      1枚{yen(COIN_YEN)}。期限はありません。{'\n'}月に{yen(MONTHLY_LIMIT_YEN)}まで買えます。
-    </Text>
-  )
-  if (me.anonymous)
-    return (
-      <SignIn close={close} onSignedIn={() => setNotice('')}>
-        <Text style={words.body}>コインを買う前に</Text>
-        {info}
-      </SignIn>
-    )
+  if (me.anonymous) return <SignIn close={close} onSignedIn={() => setNotice('')} />
+  const full = me.coinYenLeft < COIN_YEN
+  const paid = unclaimed && (busy ? 'お支払いを確かめています…' : messages.purchase_unconfirmed)
+  const say = notice || paid
   return (
     <Sheet title="コインを買う" close={close} busy={busy}>
       <Text style={words.body}>手持ち　{me.coins}枚</Text>
-      {info}
-      <Text style={words.body}>今月はあと{yen(me.coinYenLeft)}まで</Text>
-      {(notice || me.coinYenLeft < COIN_YEN) && (
+      <Text style={words.note}>
+        1枚{yen(COIN_YEN)}。期限はありません。{'\n'}
+        {full
+          ? messages.monthly_limit
+          : `1か月${yen(MONTHLY_LIMIT_YEN)}まで。\n今月はあと${yen(me.coinYenLeft)}買えます。`}
+      </Text>
+      {say && (
         <Text style={words.body} accessibilityRole="alert">
-          {notice || messages.monthly_limit}
+          {say}
         </Text>
       )}
-      {verify ? (
-        <Button label="残高を確かめる" onPress={() => purchase()} disabled={busy} />
+      {unclaimed ? (
+        <Button primary label="コインを受け取る" onPress={() => run(claimCoins, 'コインが入りました。')} disabled={busy} />
+      ) : verify ? (
+        <Button primary label="残高を確かめる" onPress={() => run()} disabled={busy} />
       ) : (
         ([1, 10] as const).map((count) => (
           <Button
@@ -118,7 +120,7 @@ export function Shop({ close }: { close: () => void }) {
             primary
             disabled={busy || me.coinYenLeft < count * COIN_YEN}
             label={count + '枚　' + yen(count * COIN_YEN)}
-            onPress={() => purchase(count)}
+            onPress={() => run(() => buyCoins(count), `コインが${count}枚、入りました。`)}
           />
         ))
       )}

@@ -20,9 +20,14 @@ export function Button({
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, primary && styles.main, { opacity: pressed || disabled ? 0.6 : 1 }]}
+      style={({ pressed }) => [
+        styles.button,
+        primary && styles.main,
+        primary && disabled && { backgroundColor: color.line },
+        (pressed || (disabled && !primary)) && { opacity: 0.76 },
+      ]}
     >
-      <Text style={[styles.label, primary && { color: color.onPress }]}>{label}</Text>
+      <Text style={[styles.label, primary && { color: disabled ? color.ink : color.onPress }]}>{label}</Text>
     </Pressable>
   )
 }
@@ -71,7 +76,7 @@ export function Screen({
 }) {
   const { bottom, top } = useSafeAreaInsets()
   return (
-    <View style={{ flex: 1, paddingTop: Math.max(space.side, top), paddingBottom: Math.max(38, bottom) }}>
+    <View style={{ flex: 1, paddingTop: Math.max(space.side, top), paddingBottom: Math.max(space.medium, bottom) }}>
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="もどる" style={styles.back} onPress={onBack}>
           <View style={styles.chevron} />

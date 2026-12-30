@@ -9,6 +9,7 @@ const CODES = [
   'purchase_cancelled',
   'purchase_pending',
   'purchase_invalid',
+  'purchase_unconfirmed',
   'store_unavailable',
   'invalid_set',
   'words_refused',

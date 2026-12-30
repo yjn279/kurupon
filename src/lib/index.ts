@@ -13,6 +13,7 @@ export const {
   listCapsules,
   openCapsule,
   buyCoins,
+  claimCoins,
   watchPurchases,
   startSet,
   makeItem,
