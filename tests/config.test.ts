@@ -10,8 +10,9 @@ const settings = [
   'EXPO_PUBLIC_OPERATOR_ADDRESS',
   'EXPO_PUBLIC_OPERATOR_PHONE',
   'EXPO_PUBLIC_OPERATOR_EMAIL',
+  'EXPO_PUBLIC_TERMS_START',
 ]
-const filled = Object.fromEntries(settings.map((key) => [key, 'test']))
+const filled = { ...Object.fromEntries(settings.map((key) => [key, 'test'])), EXPO_PUBLIC_TERMS_START: '2027-01-31' }
 
 function expoConfig(overrides: Record<string, string>) {
   // 手元の .env と環境変数に結果が左右されないようにする
@@ -36,6 +37,14 @@ test('本番は、1つだけ欠けても失敗する', () => {
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /EXPO_PUBLIC_OPERATOR_PHONE/)
   assert.doesNotMatch(result.stderr, /EXPO_PUBLIC_OPERATOR_NAME/)
+})
+
+test('本番は、規約の始まる日が日付の形でなければ失敗する', () => {
+  for (const value of ['2027年1月31日', '2027-1-31', '2027-02-30', '2027-13-01', ' 2027-01-31']) {
+    const result = expoConfig({ ...productionEnv, ...filled, EXPO_PUBLIC_TERMS_START: value })
+    assert.notEqual(result.status, 0, value)
+    assert.match(result.stderr, /EXPO_PUBLIC_TERMS_START/)
+  }
 })
 
 test('本番は、設定がそろえば成功する', () => {

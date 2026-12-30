@@ -1,13 +1,15 @@
 import { COIN_YEN, CREATOR_YEN, MONTHLY_LIMIT_YEN, operator, PAYOUT_MIN_YEN } from '@/lib'
 
-/** 規約が始まる日。公開日が決まったら「2030年1月1日」の形で書く。空の間は、画面に出さない */
-const startsOn: string = ''
+/** 規約が始まる日（2027-01-31 の形）。空は設定の無い開発中だけ（本番は app.config.ts が止める） */
+const termsStart = process.env.EXPO_PUBLIC_TERMS_START
 
 const yen = (amount: number) => amount.toLocaleString('ja-JP') + '円'
 const price = `コインは1枚${yen(COIN_YEN)}、10枚${yen(COIN_YEN * 10)}（税込）。月に${yen(MONTHLY_LIMIT_YEN)}まで買えます。`
 const refunds =
   '法令で認められる場合やAppleが返金する場合を除き、購入後のキャンセルや払い戻しはできません。返金の申請先はAppleです。'
 const unset = '未設定'
+const [year, month, day] = termsStart?.split('-').map(Number) ?? []
+const startsOn = termsStart ? `${year}年${month}月${day}日` : unset
 
 export const lost =
   'あなたの機械は店じまいします。まだ並んでいないセット（作りかけ、審査待ち、戻された物）と、交換の募集は消えます。'
@@ -99,9 +101,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
       },
       {
         title: '規約の変更',
-        text:
-          '変えるときは、この画面に、新しい内容と始まる日を載せます。' +
-          (startsOn && `\nこの規約は、${startsOn}に始まります。`),
+        text: `変えるときは、この画面に、新しい内容と始まる日を載せます。\nこの規約が始まる日：${startsOn}`,
       },
     ],
   },

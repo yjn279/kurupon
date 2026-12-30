@@ -10,11 +10,18 @@ const requiredInProduction = [
   'EXPO_PUBLIC_OPERATOR_ADDRESS',
   'EXPO_PUBLIC_OPERATOR_PHONE',
   'EXPO_PUBLIC_OPERATOR_EMAIL',
+  'EXPO_PUBLIC_TERMS_START',
 ]
 
 if (process.env.APP_ENV === 'production') {
   const missing = requiredInProduction.filter((key) => !process.env[key]?.trim())
   if (missing.length > 0) throw new Error(`本番の設定が足りません: ${missing.join(', ')}`)
+
+  // 無い日付（2月30日など）は、日付として読み直すと同じ文字にならない
+  const start = process.env.EXPO_PUBLIC_TERMS_START!
+  const date = new Date(start)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(date.getTime()) || !date.toISOString().startsWith(start))
+    throw new Error(`EXPO_PUBLIC_TERMS_START は、2027-01-31 の形の日付にします: ${start}`)
 }
 
 /** 絵を描く仕組みの指紋。端末に残した絵は、これが変わると使わない */

@@ -79,6 +79,7 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 | `EXPO_PUBLIC_OPERATOR_ADDRESS` | 運営者の住所 |
 | `EXPO_PUBLIC_OPERATOR_PHONE` | 運営者の電話番号 |
 | `EXPO_PUBLIC_OPERATOR_EMAIL` | 問い合わせ先のメール |
+| `EXPO_PUBLIC_TERMS_START` | 利用規約が始まる日。`2027-01-31` の形。日付でなければビルドが失敗する |
 
 ### Edge Function
 
