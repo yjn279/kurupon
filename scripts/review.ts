@@ -87,7 +87,7 @@ for (const { id, name, color, items } of sets) {
     // 裏に書かれた文字も見えるように、前と後ろから撮る
     drawings.push([entry, async () => {
       const model = buildToy(item.recipe)
-      const frame = getStudio().frame(model, 480, TOY_VIEW)
+      const frame = getStudio().frame(model, 480, TOY_VIEW, model)
       sides.forEach((side, i) => {
         frame.turn(TOY_VIEW.yaw + 180 * i, TOY_VIEW.pitch)
         side.src = frame.draw(14).toDataURL()

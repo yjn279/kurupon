@@ -1,12 +1,13 @@
 // カプセルトイの機械。5台とも同じ形で、色だけが違う
 import * as T from 'three'
-import { INKS, type Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import { MACHINE_COLORS } from './machineColors.ts'
 import { assemble, Piece, toPieces, type Model } from './model.ts'
 import { drum, plate, spin, tube, type Point2, type Point3 } from './shapes.ts'
 import type { View } from './studio.ts'
 
 const RADIAN = Math.PI / 180
-const { snow, steel, ink, red } = INKS
+const { snow, steel, ink, red } = MACHINE_COLORS
 /** 取り出し口の奥 */
 const pit = '#0b0e18'
 
@@ -49,7 +50,7 @@ function face(parent: T.Object3D, back: Paint, line: Paint, at: Point3, radius: 
 
 export const COIN_VIEW: View = { yaw: -19, pitch: 11, lens: 9, zoom: 0.92, floor: false }
 export const CAPSULE_VIEW: View = { yaw: 0, pitch: 12, lens: 12, zoom: 0.8 }
-export const marker = (color: string) => ([INKS.blue, red].some((c) => c === color.toLowerCase()) ? snow : ink)
+export const marker = (color: string) => ([MACHINE_COLORS.blue, red].some((c) => c === color.toLowerCase()) ? snow : ink)
 
 export function buildCoin() {
   const root = new T.Group()

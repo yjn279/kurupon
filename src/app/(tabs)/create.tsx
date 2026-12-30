@@ -19,7 +19,7 @@ import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { loadWorkshop, useWorkshop } from '@/ui/workshop'
 import { Writer } from '@/ui/Writer'
-import { INKS } from '../../../supabase/functions/_shared/recipe/format.ts'
+import { MACHINE_COLORS } from '@/recipe/machineColors'
 
 /** 自分の機械の並び。1台も無ければ、そのまま1台目を作り始める */
 export default function Create() {
@@ -114,7 +114,7 @@ function Start({
   )
   const [name, setName] = useState(starting.kept?.name ?? '名前はまだない')
   const [text, setText] = useState<string>()
-  const [paint, setPaint] = useState<string>(starting.kept?.paint ?? INKS.orange)
+  const [paint, setPaint] = useState<string>(starting.kept?.paint ?? MACHINE_COLORS.orange)
   const [height, setHeight] = useState(0)
   const [sheet, setSheet] = useState<'sign-in' | 'shop'>()
   /** この画面が見えているか */
