@@ -116,14 +116,13 @@ curl -s -X PUT "$URL/auth/v1/user" -H "apikey: $KEY" -H "Authorization: Bearer $
 
 ### 審査
 
-審査待ちの品名と言葉を読む。
+審査待ちの全品を、アプリと同じ見た目で前と後ろから見る。`.env` の `EXPO_PUBLIC_SUPABASE_URL` を見たいサーバーの API URL にし、`SUPABASE_SECRET_KEY` にそのサーバーの Secret key を足してから、手元で起動する。Secret key は何でも読み書きできる鍵なので、`EXPO_PUBLIC_` の付く名前では置かない（アプリに入ってしまう）。
 
-```sql
-select s.id, s.name as set_name, i.name, i.words, i.secret
-from sets s join items i on i.set_id = s.id
-where s.status = 'pending'
-order by s.created_at, s.id, i.secret, i.position;
+```sh
+npm run review   # http://127.0.0.1:8790
 ```
+
+見るのは、すでにあるキャラクターや商品に似ていないか、だれかを傷つけないか、個人の情報が無いか。1台ずつ、ページに出ている機械の番号で次のどれかを行う。戻す理由は、作った人の画面にそのまま出る。
 
 ```sql
 -- 承認して並べる
