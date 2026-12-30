@@ -95,16 +95,20 @@ export async function placeSet({
   return { id: set.data!.id, name, items: items.data! }
 }
 
+/** 番号を指定しない呼び出しには、毎回新しい番号を付ける */
+const numbered = (fn: string, args: Record<string, unknown>) =>
+  ['roll', 'start_set', 'request_payout'].includes(fn) ? { id: randomUUID(), ...args } : args
+
 /** 利用者として関数を呼ぶ */
 export async function call<T = any>(user: User, fn: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await user.client.rpc(fn, args)
+  const { data, error } = await user.client.rpc(fn, numbered(fn, args))
   assert.ifError(error)
   return data as T
 }
 
 /** 関数が決まりどおりのエラー名を返すことを確かめる */
 export async function rejects(user: User, fn: string, args: Record<string, unknown>, name: string) {
-  const { error } = await user.client.rpc(fn, args)
+  const { error } = await user.client.rpc(fn, numbered(fn, args))
   assert.equal(error?.message, name, `${fn} は ${name} になる`)
 }
 
@@ -112,7 +116,7 @@ export async function rejects(user: User, fn: string, args: Record<string, unkno
 export async function race(user: User, calls: [fn: string, args: Record<string, unknown>][]) {
   // 接続を先に並列で開いておき、後の呼び出しが確実に重なるようにする
   await Promise.all(calls.map(() => user.client.rpc('my_state')))
-  const results = await Promise.all(calls.map(([fn, args]) => user.client.rpc(fn, args)))
+  const results = await Promise.all(calls.map(([fn, args]) => user.client.rpc(fn, numbered(fn, args))))
   return {
     succeeded: results.filter((r) => !r.error).length,
     errors: results.flatMap((r) => (r.error ? [r.error.message] : [])),
@@ -130,10 +134,11 @@ export async function pulledCount(user: User): Promise<number> {
 
 /** サーバーとして、言葉からの作成1回を成功させる */
 export async function makeItem(setId: string, user: User, { itemId, recipe = {} }: { itemId?: string; recipe?: object } = {}) {
-  const begun = await admin.rpc('begin_make', { user_id: user.id, machine_id: setId, words: 'ねるカエル', item_id: itemId })
+  const id = randomUUID()
+  const begun = await admin.rpc('begin_make', { id, user_id: user.id, machine_id: setId, words: 'ねるカエル', item_id: itemId })
   assert.ifError(begun.error)
   const made = await admin.rpc('finish_make', {
-    make_id: begun.data,
+    make_id: id,
     name: 'カエル',
     words: 'ねるカエル',
     recipe,

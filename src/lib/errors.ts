@@ -15,6 +15,7 @@ const CODES = [
   'words_refused',
   'make_failed',
   'make_limit',
+  'make_running',
   'trade_unavailable',
   'payout_too_small',
   'network',

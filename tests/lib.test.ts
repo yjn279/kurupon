@@ -30,7 +30,8 @@ function newDevice() {
 }
 
 async function userId() {
-  const machine = await lib.startSet('印', '#ffffff')
+  const machine = platform.newId()
+  await lib.startSet(machine, '印', '#ffffff')
   const { data } = await admin.from('sets').select('creator_id').eq('id', machine).single()
   return { id: data!.creator_id as string, machine }
 }
@@ -40,39 +41,40 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   await lib.startSession()
   assert.equal((await lib.getMe()).anonymous, true)
 
-  const free = await lib.roll(other.id, 'free')
+  const free = await lib.roll(platform.newId(), other.id, 'free')
   assert.deepEqual(await lib.listCapsules(), [free])
   const item = await lib.openCapsule(free.id)
   assert.equal(item.machineId, other.id)
   assert.equal(item.owned, 1)
-  await fails(lib.roll(other.id, 'free'), 'free_roll_used')
-  await fails(lib.roll(other.id, 'coin'), 'sign_in_required')
-  await fails(lib.startSet('机', '#193fff'), 'sign_in_required')
-  await fails(lib.makeItem(other.id, 'たこ焼き'), 'sign_in_required')
+  await fails(lib.roll(platform.newId(), other.id, 'free'), 'free_roll_used')
+  await fails(lib.roll(platform.newId(), other.id, 'coin'), 'sign_in_required')
+  await fails(lib.startSet(platform.newId(), '机', '#193fff'), 'sign_in_required')
+  await fails(lib.makeItem(platform.newId(), other.id, 'たこ焼き'), 'sign_in_required')
   await fails(lib.buyCoins(1), 'sign_in_required')
-  await fails(lib.roll(randomUUID(), 'free'), 'machine_unavailable')
+  await fails(lib.roll(platform.newId(), randomUUID(), 'free'), 'machine_unavailable')
 
   assert.deepEqual(await lib.signInWithApple(), { leftBehind: 0 })
   assert.equal((await lib.getMe()).anonymous, false)
   assert.equal((await lib.listMachines()).find((m) => m.id === other.id)!.items.reduce((n, i) => n + i.owned, 0), 1)
-  await fails(lib.roll(other.id, 'coin'), 'not_enough_coins')
+  await fails(lib.roll(platform.newId(), other.id, 'coin'), 'not_enough_coins')
 
   await lib.buyCoins(10)
   assert.equal((await lib.getMe()).coins, 10)
-  await lib.openCapsule((await lib.roll(other.id, 'coin')).id)
+  await lib.openCapsule((await lib.roll(platform.newId(), other.id, 'coin')).id)
   assert.equal((await lib.getMe()).coins, 9)
   await fails(lib.openCapsule(randomUUID()), 'not_owned')
 
-  const set = await lib.startSet('屋台', '#193fff')
+  const set = platform.newId()
+  await lib.startSet(set, '屋台', '#193fff')
   const words = ['たこ焼き', '扇風機', 'ラッコ', 'ポスト', '余り']
   const made = []
-  for (const word of words) made.push(await lib.makeItem(set, word))
+  for (const word of words) made.push(await lib.makeItem(platform.newId(), set, word))
   assert.deepEqual(made[0].recipe, answerFor('たこ焼き').recipe)
   assert.notDeepEqual(made[0].recipe, made[1].recipe)
-  const remade = await lib.makeItem(set, '扇風機', made[0].id)
+  const remade = await lib.makeItem(platform.newId(), set, '扇風機', made[0].id)
   assert.equal(remade.id, made[0].id)
-  await fails(lib.makeItem(set, 'ねこ[断る]'), 'words_refused')
-  await fails(lib.makeItem(set, 'ねこ[混雑]'), 'make_failed')
+  await fails(lib.makeItem(platform.newId(), set, 'ねこ[断る]'), 'words_refused')
+  await fails(lib.makeItem(platform.newId(), set, 'ねこ[混雑]'), 'make_failed')
   await fails(lib.submitSet(randomUUID()), 'invalid_set')
 
   await lib.removeItem(made[4].id)
@@ -87,9 +89,10 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   assert.equal(mine.name, '夜の屋台')
   assert.equal(mine.items.length, 4)
 
-  const spent = await lib.startSet('二台目', '#193fff')
-  await admin.from('makes').insert(Array.from({ length: 20 }, () => ({ set_id: spent, done_at: new Date().toISOString() })))
-  await fails(lib.makeItem(spent, 'たこ焼き'), 'make_limit')
+  const spent = platform.newId()
+  await lib.startSet(spent, '二台目', '#193fff')
+  await admin.from('makes').insert(Array.from({ length: 20 }, () => ({ id: randomUUID(), set_id: spent, done_at: new Date().toISOString() })))
+  await fails(lib.makeItem(platform.newId(), spent, 'たこ焼き'), 'make_limit')
 
   // 交換: 持っている品を出して取り消し、相手の募集に応じる
   const partner = await registeredUser()
@@ -120,7 +123,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   await lib.seeTrade(sent)
   assert.ok((await lib.listTrades()).every((t) => t.id !== sent))
 
-  await fails(lib.requestPayout('a@example.com'), 'payout_too_small')
+  await fails(lib.requestPayout(platform.newId(), 'a@example.com'), 'payout_too_small')
   await lib.reportMachine(other.id)
   await lib.blockCreator(other.id)
 
@@ -135,13 +138,13 @@ test('使用中の口座でサインインすると、匿名の持ち物を引�
   const machine = await placeSet()
   stored.clear()
   await lib.startSession()
-  await lib.openCapsule((await lib.roll(machine.id, 'free')).id)
+  await lib.openCapsule((await lib.roll(platform.newId(), machine.id, 'free')).id)
   await lib.signInWithApple()
   const { id } = await userId()
 
   newDevice()
   await lib.startSession()
-  await lib.roll(machine.id, 'free')
+  await lib.roll(platform.newId(), machine.id, 'free')
   // 同じ日の無料が重なった1個は引き継がない
   assert.deepEqual(await lib.signInWithApple(), { leftBehind: 1 })
   assert.equal((await lib.getMe()).anonymous, false)
@@ -157,7 +160,7 @@ test('引き継ぎの直後に通信が切れても、サインインをやり�
 
   newDevice()
   await lib.startSession()
-  await lib.roll(machine.id, 'free')
+  await lib.roll(platform.newId(), machine.id, 'free')
   const real = globalThis.fetch
   globalThis.fetch = async (input, init) => {
     const response = await real(input, init)
@@ -297,6 +300,21 @@ for (const [name, reaches, answer] of lost) {
   })
 }
 
+test('サーバーが返した失敗は unexpected で、network と分ける', async () => {
+  stored.clear()
+  await lib.startSession()
+  const real = globalThis.fetch
+  globalThis.fetch = async () => new Response('{}', { status: 503 })
+  try {
+    // ログインの確かめ、データベースの関数、Edge Function
+    for (const run of [lib.startSession, lib.getMe, () => lib.makeItem(randomUUID(), randomUUID(), 'たこ焼き')]) {
+      await fails(run(), 'unexpected')
+    }
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
 test('サーバーに届かなければ network', async () => {
   stored.clear()
   await lib.startSession()
@@ -306,7 +324,7 @@ test('サーバーに届かなければ network', async () => {
   process.env.EXPO_PUBLIC_SUPABASE_URL = apiUrl
   await fails(offline.startSession(), 'network')
   await fails(offline.getMe(), 'network')
-  await fails(offline.makeItem(randomUUID(), 'たこ焼き'), 'network')
+  await fails(offline.makeItem(randomUUID(), randomUUID(), 'たこ焼き'), 'network')
   stored.clear()
   await fails(offline.startSession(), 'network')
 })

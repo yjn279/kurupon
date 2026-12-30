@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { ApiError, listCapsules, listMachines, replyLost, roll, COIN_YEN, type Capsule, type Machine } from '@/lib'
+import { ApiError, listCapsules, listMachines, newId, replyLost, roll, COIN_YEN, type Capsule, type Machine } from '@/lib'
 import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
@@ -80,7 +80,7 @@ export default function MachineScreen() {
     let result: Capsule | undefined
     let failure: ApiError | undefined
     try {
-      result = await roll(id, coin)
+      result = await roll(newId(), id, coin)
     } catch (e) {
       failure = e as ApiError
       if (replyLost(failure)) result = await findLost()

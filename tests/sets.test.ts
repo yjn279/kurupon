@@ -16,8 +16,11 @@ const machine = async (user: User, id: string) =>
   (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
 const setStatus = async (id: string, status: string) =>
   assert.ifError((await admin.from('sets').update({ status }).eq('id', id)).error)
-const start = (user: User, name = `せっと${randomUUID().slice(0, 8)}`) =>
-  call<string>(user, 'start_set', { name, color: '#22aa88' })
+const start = async (user: User, name = `せっと${randomUUID().slice(0, 8)}`) => {
+  const id = randomUUID()
+  await call(user, 'start_set', { id, name, color: '#22aa88' })
+  return id
+}
 /** 保存する内容。品は渡した順に並ぶ */
 const draftOf = (items: { id: string; name: string; secret: boolean }[], name = 'せっと') => ({
   name,
@@ -206,7 +209,7 @@ test('G5 直せないセットは、保存も、品の削除も、送信も、�
     await rejects(user, 'save_set', { machine_id: target.id, draft: draftOf(target.items) }, 'invalid_set')
     await rejects(user, 'remove_item', { item_id: target.items[1].id }, 'invalid_set')
     await rejects(user, 'submit_set', { machine_id: target.id }, 'invalid_set')
-    const begun = await admin.rpc('begin_make', { user_id: user.id, machine_id: target.id, words: 'カエル' })
+    const begun = await admin.rpc('begin_make', { id: randomUUID(), user_id: user.id, machine_id: target.id, words: 'カエル' })
     assert.equal(begun.error?.message, 'invalid_set')
     const { count } = await admin.from('items').select('*', { count: 'exact', head: true }).eq('set_id', target.id)
     assert.equal(count, 4)

@@ -37,7 +37,8 @@ export type Platform = {
 
 function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error
-  const offline = isAuthRetryableFetchError(error) || error instanceof FunctionsFetchError
+  // 認証の部品は、サーバーが 502 などを返した失敗も同じ型にする。届かなかった物だけ status が 0
+  const offline = (isAuthRetryableFetchError(error) && !error.status) || error instanceof FunctionsFetchError
   return new ApiError(offline ? 'network' : 'unexpected', { cause: error })
 }
 
@@ -200,15 +201,17 @@ export function createApi(platform: Platform) {
     deleteAccount: guard(deleteAccount),
     getMe: guard(() => rpc<Me>('my_state')),
     listMachines: guard(() => rpc<Machine[]>('list_machines')),
-    roll: guard((machineId: string, pay: 'free' | 'coin') => rpc<Capsule>('roll', { machine_id: machineId, pay })),
+    roll: guard((id: string, machineId: string, pay: 'free' | 'coin') =>
+      rpc<Capsule>('roll', { id, machine_id: machineId, pay }),
+    ),
     listCapsules: guard(() => rpc<Capsule[]>('list_capsules')),
     openCapsule: guard((id: string) => rpc<Item>('open_capsule', { capsule_id: id })),
     buyCoins: guard(buyCoins),
     claimCoins: guard(claimCoins),
     watchPurchases,
-    startSet: guard((name: string, color: string) => rpc<string>('start_set', { name, color })),
-    makeItem: guard((machineId: string, words: string, itemId?: string) =>
-      invoke<Item>('make-item', { machineId, words, itemId }),
+    startSet: guard((id: string, name: string, color: string) => rpc('start_set', { id, name, color })),
+    makeItem: guard((id: string, machineId: string, words: string, itemId?: string) =>
+      invoke<Item>('make-item', { id, machineId, words, itemId }),
     ),
     saveSet: guard((machineId: string, draft: SetDraft) => rpc('save_set', { machine_id: machineId, draft })),
     removeItem: guard((itemId: string) => rpc('remove_item', { item_id: itemId })),
@@ -222,6 +225,6 @@ export function createApi(platform: Platform) {
     acceptTrade: guard((id: string) => rpc('accept_trade', { id })),
     cancelTrade: guard((id: string) => rpc('cancel_trade', { id })),
     seeTrade: guard((id: string) => rpc('see_trade', { id })),
-    requestPayout: guard((email: string) => rpc('request_payout', { email })),
+    requestPayout: guard((id: string, email: string) => rpc('request_payout', { id, email })),
   }
 }

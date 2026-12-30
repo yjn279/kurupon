@@ -24,12 +24,13 @@ const words = (mark = '') => `ねるカエル${mark}${randomUUID().slice(0, 8)}`
 const asked = async (said: string): Promise<any[]> =>
   (await (await fetch(`${storeUrl}/v1/messages`)).json()).filter((body: any) => body.messages[0].content === said)
 
+/** id を指定しなければ、毎回新しい番号で送る */
 async function makeItem(user: User, body: object) {
   const { data } = await user.client.auth.getSession()
   const response = await fetch(`${apiUrl}/functions/v1/make-item`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${data.session!.access_token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ id: randomUUID(), ...body }),
   })
   const text = await response.text()
   assert.ok(!text.includes(anthropicEnv().ANTHROPIC_API_KEY), '鍵が応答に出ない')
@@ -128,7 +129,7 @@ test('時間切れは、答えを待たずに打ち切る', async () => {
 test('G22 18回済んだセットに同時に5回頼むと、成功は2回で、API に届くのも2回', async () => {
   const { user, set } = await draft()
   const done_at = new Date().toISOString()
-  assert.ifError((await admin.from('makes').insert(Array.from({ length: 18 }, () => ({ set_id: set.id, done_at })))).error)
+  assert.ifError((await admin.from('makes').insert(Array.from({ length: 18 }, () => ({ id: randomUUID(), set_id: set.id, done_at })))).error)
   const said = words()
   const made = await Promise.all(Array.from({ length: 5 }, () => makeItem(user, { machineId: set.id, words: said })))
   assert.equal(made.filter((r) => r.status === 200).length, 2)
@@ -171,6 +172,75 @@ test('G21 make-item に設計図を混ぜて送っても、保存されるのは
   const made = await makeItem(user, { machineId: set.id, words: said, recipe: forged, name: 'すりかえ' })
   assert.deepEqual(made.body.recipe, answerFor(said).recipe)
   assert.equal(made.body.name, answerFor(said).name)
+})
+
+test('同じ番号の送り直しは、AI を呼ばずに最初の結果を返す', async () => {
+  const { user, set } = await draft()
+  const cases: [mark: string, status: number][] = [
+    ['', 200],
+    ['[断る]', 400],
+    ['[形式]', 502],
+  ]
+  for (const [mark, status] of cases) {
+    const said = words(mark)
+    const body = { id: randomUUID(), machineId: set.id, words: said }
+    const first = await makeItem(user, body)
+    assert.equal(first.status, status, mark)
+    assert.deepEqual(await makeItem(user, body), first, mark)
+    // 言葉が違っても、最初の結果
+    assert.deepEqual(await makeItem(user, { ...body, words: words() }), first, mark)
+    assert.equal((await asked(said)).length, 1, mark)
+  }
+  assert.equal((await machine(user, set.id)).makesLeft, 17)
+  assert.equal((await machine(user, set.id)).items.length, 5)
+})
+
+test('作っている途中の番号は make_running で、審査に出した後に届いても品を返す', async () => {
+  const { user, set } = await draft()
+  const said = words('[遅い]')
+  const body = { id: randomUUID(), machineId: set.id, words: said }
+  const both = await Promise.all([makeItem(user, body), makeItem(user, body)])
+  const [made, running] = both.sort((a, b) => a.status - b.status)
+  assert.equal(made.status, 200)
+  assert.deepEqual(running, { status: 409, body: { error: 'make_running' } })
+
+  await call(user, 'submit_set', { machine_id: set.id })
+  assert.deepEqual(await makeItem(user, body), made)
+  assert.equal((await asked(said)).length, 1)
+  assert.equal((await machine(user, set.id)).makesLeft, 19)
+})
+
+test('AI が答えなかった回と、途中で止まった回は、同じ番号で作り直せる', async () => {
+  const { user, set } = await draft()
+  const said = words('[混雑]')
+  const body = { id: randomUUID(), machineId: set.id, words: said }
+  assert.deepEqual((await makeItem(user, body)).body, { error: 'make_failed' })
+  assert.deepEqual((await makeItem(user, body)).body, { error: 'make_failed' })
+  assert.equal((await asked(said)).length, 2)
+  assert.equal((await machine(user, set.id)).makesLeft, 20)
+
+  const id = randomUUID()
+  const created_at = new Date(Date.now() - 6 * 60_000).toISOString()
+  assert.ifError((await admin.from('makes').insert({ id, set_id: set.id, created_at })).error)
+  assert.equal((await makeItem(user, { id, machineId: set.id, words: words() })).status, 200)
+  assert.equal((await machine(user, set.id)).makesLeft, 19)
+})
+
+test('保存した品が消された番号は invalid_set。ほかの利用者の番号も invalid_set で、AI を呼ばない', async () => {
+  const { user, set } = await draft()
+  const body = { id: randomUUID(), machineId: set.id, words: words() }
+  const made = await makeItem(user, body)
+
+  const other = await draft()
+  const said = words()
+  const stolen = await makeItem(other.user, { id: body.id, machineId: other.set.id, words: said })
+  assert.deepEqual(stolen.body, { error: 'invalid_set' })
+  assert.equal((await asked(said)).length, 0)
+  assert.equal((await machine(other.user, other.set.id)).makesLeft, 20)
+
+  await call(user, 'remove_item', { item_id: made.body.id })
+  assert.deepEqual((await makeItem(user, body)).body, { error: 'invalid_set' })
+  assert.equal((await machine(user, set.id)).makesLeft, 19)
 })
 
 test('匿名の利用者は作れない', async () => {

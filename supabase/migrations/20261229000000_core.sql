@@ -28,12 +28,15 @@ create table public.items (
   unique (set_id, position) deferrable
 );
 
--- 言葉からの作成1回。done_at が入った回は、作れる回数を使い切っている
+-- 言葉からの作成1回。番号はアプリが決める。done_at が入った回は、作れる回数を使い切っている
 create table public.makes (
-  id uuid primary key default gen_random_uuid(),
+  id uuid primary key,
   set_id uuid not null references public.sets on delete cascade,
   created_at timestamptz not null default now(),
-  done_at timestamptz
+  done_at timestamptz,
+  -- 済んだ回の結果。保存した品か、保存しなかった理由のエラー名
+  item_id uuid references public.items on delete set null,
+  error text
 );
 create index on public.makes (set_id);
 
@@ -307,8 +310,10 @@ as $$
     )
 $$;
 
--- コインを使う関数は利用者ごとに順番に実行し、残高の確認と消費の間に割り込ませない
-create function public.roll(machine_id uuid, pay text) returns jsonb
+-- コインや回数を使う関数は、番号をアプリが決める。同じ利用者が同じ番号で送り直すと、
+-- 何も使わずに最初の結果を返す（ほかの引数は読まない）。ほかの利用者の番号は断る。
+-- 利用者ごとに順番に実行し、残高の確認と消費の間に割り込ませない
+create function public.roll(id uuid, machine_id uuid, pay text) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -316,7 +321,7 @@ declare
   today date := public.jst_date(now());
   creator uuid;
   yen int := 0;
-  capsule uuid;
+  puller uuid;
 begin
   if pay is distinct from 'free' and pay is distinct from 'coin' then
     raise exception 'invalid_pay';
@@ -325,6 +330,14 @@ begin
     raise exception 'sign_in_required';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+
+  select c.pulled_by into puller from public.capsules c where c.id = roll.id;
+  if found then
+    if puller is distinct from uid then
+      raise exception 'machine_unavailable';
+    end if;
+    return public.capsule_json(roll.id);
+  end if;
 
   select s.creator_id into creator from public.sets s
   where s.id = machine_id and s.status = 'live'
@@ -346,10 +359,9 @@ begin
     end if;
   end if;
 
-  insert into public.capsules (item_id, owner_id, pulled_by, free_on, creator_yen)
-  values (public.draw_item(machine_id), uid, uid, case when pay = 'free' then today end, yen)
-  returning id into capsule;
-  return public.capsule_json(capsule);
+  insert into public.capsules (id, item_id, owner_id, pulled_by, free_on, creator_yen)
+  values (roll.id, public.draw_item(machine_id), uid, uid, case when pay = 'free' then today end, yen);
+  return public.capsule_json(roll.id);
 end
 $$;
 
@@ -398,17 +410,25 @@ begin
 end
 $$;
 
-create function public.start_set(name text, color text) returns uuid
+create function public.start_set(id uuid, name text, color text) returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare
   uid uuid := auth.uid();
-  machine uuid;
+  creator uuid;
 begin
   if (auth.jwt() ->> 'is_anonymous')::boolean then
     raise exception 'sign_in_required';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+
+  select s.creator_id into creator from public.sets s where s.id = start_set.id;
+  if found then
+    if creator is distinct from uid then
+      raise exception 'invalid_set';
+    end if;
+    return;
+  end if;
 
   if not public.valid_set_label(name, color) then
     raise exception 'invalid_set';
@@ -416,10 +436,8 @@ begin
   if exists (select from public.sets s where s.creator_id = uid) and public.coin_balance(uid) < 1 then
     raise exception 'not_enough_coins';
   end if;
-  insert into public.sets (creator_id, name, color)
-  values (uid, start_set.name, start_set.color)
-  returning id into machine;
-  return machine;
+  insert into public.sets (id, creator_id, name, color)
+  values (start_set.id, uid, start_set.name, start_set.color);
 end
 $$;
 
@@ -540,10 +558,10 @@ $$;
 grant execute on function
   public.my_state(),
   public.list_machines(),
-  public.roll(uuid, text),
+  public.roll(uuid, uuid, text),
   public.list_capsules(),
   public.open_capsule(uuid),
-  public.start_set(text, text),
+  public.start_set(uuid, text, text),
   public.save_set(uuid, jsonb),
   public.remove_item(uuid),
   public.submit_set(uuid),

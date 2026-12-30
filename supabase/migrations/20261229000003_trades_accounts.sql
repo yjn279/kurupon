@@ -194,12 +194,13 @@ begin
 end
 $$;
 
--- 申請していない額の全部を申請する
-create function public.request_payout(email text) returns void
+-- 申請していない額の全部を申請する。同じ番号の送り直しは増やさない
+create function public.request_payout(id uuid, email text) returns void
 language plpgsql security definer set search_path = ''
 as $$
 declare
   uid uuid := auth.uid();
+  requester uuid;
   amount int;
 begin
   if (auth.jwt() ->> 'is_anonymous')::boolean then
@@ -207,11 +208,20 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended(uid::text, 0));
 
+  select p.user_id into requester from public.payouts p where p.id = request_payout.id;
+  if found then
+    if requester is distinct from uid then
+      raise exception 'payout_too_small';
+    end if;
+    return;
+  end if;
+
   amount := public.payable_yen(uid);
   if amount < 3000 then
     raise exception 'payout_too_small';
   end if;
-  insert into public.payouts (user_id, yen, email) values (uid, amount, request_payout.email);
+  insert into public.payouts (id, user_id, yen, email)
+  values (request_payout.id, uid, amount, request_payout.email);
 end
 $$;
 
@@ -325,6 +335,6 @@ grant execute on function
   public.accept_trade(uuid),
   public.cancel_trade(uuid),
   public.see_trade(uuid),
-  public.request_payout(text),
+  public.request_payout(uuid, text),
   public.adopt_anonymous(uuid)
 to authenticated;

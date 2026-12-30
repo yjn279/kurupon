@@ -7,30 +7,30 @@ async function draft() {
   const user = await registeredUser()
   return { user, set: await placeSet({ creator: user, status: 'draft' }) }
 }
-const begin = (user: User, machine_id: string, words = 'ねるカエル', item_id?: string) =>
-  admin.rpc('begin_make', { user_id: user.id, machine_id, words, item_id })
+const begin = (user: User, machine_id: string, words = 'ねるカエル', item_id?: string, id: string = randomUUID()) =>
+  admin.rpc('begin_make', { id, user_id: user.id, machine_id, words, item_id })
 const begun = async (user: User, machineId: string): Promise<string> => {
-  const { data, error } = await begin(user, machineId)
-  assert.ifError(error)
-  return data
+  const id = randomUUID()
+  assert.ifError((await begin(user, machineId, undefined, undefined, id)).error)
+  return id
 }
 const finish = (make_id: string) =>
   admin.rpc('finish_make', { make_id, name: 'カエル', words: 'ねるカエル', recipe: { late: true } })
-const drop = (make_id: string, counted: boolean) => admin.rpc('drop_make', { make_id, counted })
+const drop = (make_id: string, error?: string) => admin.rpc('drop_make', { make_id, error })
 const machine = async (user: User, id: string) =>
   (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
 const left = async (user: User, id: string): Promise<number> => (await machine(user, id)).makesLeft
 const insertMakes = async (setId: string, count: number, row: object) =>
-  assert.ifError((await admin.from('makes').insert(Array.from({ length: count }, () => ({ set_id: setId, ...row })))).error)
+  assert.ifError((await admin.from('makes').insert(Array.from({ length: count }, () => ({ id: randomUUID(), set_id: setId, ...row })))).error)
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 
 test('G21 利用者は作成の関数を呼べない', async () => {
   const { user, set } = await draft()
   const id = randomUUID()
   const calls: [string, object][] = [
-    ['begin_make', { user_id: user.id, machine_id: set.id, words: 'カエル' }],
+    ['begin_make', { id, user_id: user.id, machine_id: set.id, words: 'カエル' }],
     ['finish_make', { make_id: id, name: 'カエル', words: 'カエル', recipe: {} }],
-    ['drop_make', { make_id: id, counted: false }],
+    ['drop_make', { make_id: id }],
   ]
   for (const client of [user.client, newClient()]) {
     for (const [fn, args] of calls) {
@@ -76,13 +76,13 @@ test('G22 できた回と断られた回は数え、失敗した回は数えな�
 
   const refused = await begun(user, set.id)
   assert.equal(await left(user, set.id), 18)
-  assert.ifError((await drop(refused, true)).error)
+  assert.ifError((await drop(refused, 'words_refused')).error)
   assert.equal(await left(user, set.id), 18)
   // 数えた回は、取り消せない
-  assert.equal((await drop(refused, false)).error?.message, 'make_failed')
+  assert.equal((await drop(refused)).error?.message, 'make_failed')
 
   const failed = await begun(user, set.id)
-  assert.ifError((await drop(failed, false)).error)
+  assert.ifError((await drop(failed)).error)
   assert.equal(await left(user, set.id), 18)
   assert.equal((await finish(failed)).error?.message, 'make_failed')
   assert.equal((await machine(user, set.id)).items.length, 5)
@@ -97,7 +97,7 @@ test('G22 済まないまま5分たった回は数えず、後から保存もで
 
   const { data } = await admin.from('makes').select('id').eq('set_id', set.id).limit(1).single()
   assert.equal((await finish(data!.id)).error?.message, 'make_failed')
-  assert.equal((await drop(data!.id, true)).error?.message, 'make_failed')
+  assert.equal((await drop(data!.id, 'make_failed')).error?.message, 'make_failed')
   assert.equal(await left(user, set.id), 20)
   assert.equal((await machine(user, set.id)).items.length, 4)
 })
@@ -117,11 +117,11 @@ test('作っている間に審査へ出たセットと消された品には、�
   assert.equal((await finish(submitted)).error?.message, 'invalid_set')
 
   assert.ifError((await admin.from('sets').update({ status: 'draft' }).eq('id', set.id)).error)
-  const removed = await begin(user, set.id, 'カエル', set.items[0].id)
-  assert.ifError(removed.error)
+  const removed = randomUUID()
+  assert.ifError((await begin(user, set.id, 'カエル', set.items[0].id, removed)).error)
   await call(user, 'remove_item', { item_id: set.items[0].id })
   const late = await admin.rpc('finish_make', {
-    make_id: removed.data, name: 'カエル', words: 'カエル', recipe: {}, item_id: set.items[0].id,
+    make_id: removed, name: 'カエル', words: 'カエル', recipe: {}, item_id: set.items[0].id,
   })
   assert.equal(late.error?.message, 'invalid_set')
   assert.equal((await machine(user, set.id)).items.length, 3)
