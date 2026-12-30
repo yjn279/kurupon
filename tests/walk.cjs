@@ -209,6 +209,7 @@ async function byHand(page, shoot) {
   await shoot('turned')
   await tap(page, 'さわる')
   await wait(page, 'さわる')
+  await cdp.detach()
 }
 
 async function shop(page, shoot) {
@@ -330,6 +331,7 @@ async function swipe(page, dx) {
   await touch('touchStart', 195)
   for (let i = 1; i <= 4; i++) await touch('touchMove', 195 + (dx * i) / 4)
   await touch('touchEnd')
+  await cdp.detach()
   await page.waitForTimeout(3000)
 }
 
