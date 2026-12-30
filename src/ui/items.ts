@@ -17,3 +17,10 @@ export const got = (item: Item) => toScene(item, item.owned > 1 ? `これで${it
 
 /** 最後の1個を出すときに、強く伝える言葉 */
 export const farewell = (item: Item) => (item.owned === 1 ? '成立すると、手元から\n最後の1個がいなくなります。' : undefined)
+
+/** 割合の見せ方。割り切れないときは「約」を付ける */
+export function percent(rate: number) {
+  const exact = rate * 100
+  const rounded = Number(exact.toFixed(2))
+  return (Math.abs(exact - rounded) > 1e-8 ? '約' : '') + rounded + '%'
+}

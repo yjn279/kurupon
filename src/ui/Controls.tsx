@@ -68,6 +68,20 @@ export function Sheet({
   )
 }
 
+/** 初めて取ってくる間 */
+export const Waiting = () => (
+  <View style={styles.waiting} accessibilityLiveRegion="polite">
+    <View style={styles.shadow} />
+    <Text style={words.note}>機械を、はこんでいます</Text>
+  </View>
+)
+
+export const BackButton = ({ onPress }: { onPress: () => void }) => (
+  <Pressable accessibilityRole="button" accessibilityLabel="もどる" style={styles.back} onPress={onPress}>
+    <View style={styles.chevron} />
+  </Pressable>
+)
+
 const leave = () => (router.canGoBack() ? router.back() : router.replace('/'))
 
 export function Screen({
@@ -94,9 +108,7 @@ export function Screen({
       }}
     >
       <View style={[styles.header, reading && styles.line]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="もどる" style={styles.back} onPress={onBack}>
-          <View style={styles.chevron} />
-        </Pressable>
+        <BackButton onPress={onBack} />
         <Text style={styles.name} accessibilityRole="header">
           {title}
         </Text>
@@ -125,6 +137,8 @@ export const words = StyleSheet.create({
   note: { textAlign: 'center', color: color.quiet, fontWeight: '600', fontSize: size.machine },
 })
 const styles = StyleSheet.create({
+  waiting: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.large },
+  shadow: { width: 120, height: 34, borderRadius: 60, backgroundColor: color.line },
   phrases: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', paddingRight: space.side },
   line: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.line },

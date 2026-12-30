@@ -1,0 +1,155 @@
+'use dom'
+
+import type { Recipe } from '@/lib'
+import type { SceneItem } from '@/ui/scene'
+import { color, motion, size, space, stageCss } from '@/ui/theme'
+import { Hand, handCss, type HandView } from './Hand'
+import { useLive, type Common } from './live'
+import { Paint, paintCss } from './Paint'
+import { CapsulePicture, ItemPicture, MACHINE, MachinePicture, Pictures } from './Picture'
+
+/** 機械の中の席。品か、言葉を渡したカプセルが着く */
+export type Seat = { id: string; label: string; sub: string } & (
+  { item: SceneItem } | { capsule: { lively: boolean; ready: boolean } }
+)
+
+type Props = Common & {
+  color: string
+  /** 機械の窓に載せる品 */
+  sample: Recipe
+  /** 手に取っている物。無ければ、機械と席を並べて見せる */
+  hand?: HandView & { id: string }
+  /** 色を選んでいる */
+  painting: boolean
+  title: string
+  lead: string
+  /** 運営からの伝言 */
+  note?: string
+  odds: string
+  seats: Seat[]
+  /** 空けて見せる席の数 */
+  vacant: number
+  editable: boolean
+  onPaint: (color: string) => Promise<void>
+  /** 名前と色を直す */
+  onDress: () => Promise<void>
+  onPick: (seatId: string) => Promise<void>
+  onAdd?: () => Promise<void>
+}
+
+const css =
+  stageCss +
+  handCss +
+  paintCss +
+  `
+@keyframes munch { 0%, 62%, 100% { transform:none } 70% { transform:translateY(-4px) rotate(-7deg) } 78% { transform:rotate(6deg) } 86% { transform:translateY(-3px) rotate(-5deg) } 94% { transform:rotate(3deg) } }
+.play .shopfront { display:flex; align-items:center; width:100%; padding:0 ${space.side}px 0 ${space.small}px; text-align:left }
+.shopfront .photo { flex:0 1 ${MACHINE}px; width:45% }
+.shopfront > div { flex:1; min-width:0; word-break:keep-all }
+.play h1 { margin:0; font-weight:800; line-height:1.3; letter-spacing:-1px }
+.play .shopfront p { margin:0; padding:${space.small}px 0 0; white-space:pre-line }
+.play .shopfront button { padding:0; text-align:left }
+.play .message { width:100%; margin:0; padding:${space.medium}px ${space.side}px; border-top:1px solid ${color.line}; text-align:left; white-space:pre-line }
+.message small { display:block; color:${color.quiet}; font-size:.88em }
+.play .odds { width:100%; border-top:1px solid ${color.line}; padding:${space.medium}px ${space.medium}px ${space.small}px }
+.play .seats { display:flex; flex-wrap:wrap; justify-content:center; width:100%; margin:0; padding:0 ${space.small}px ${space.large}px; list-style:none; line-height:1.3 }
+.seats li { width:25% }
+.seats.wide li { width:33.33% }
+.play .seat { width:100%; padding:0 2px ${space.small}px; color:${color.ink}; font-size:inherit; font-weight:700; letter-spacing:-.04em }
+.seat .place { display:block; position:relative; width:min(92px,100%); aspect-ratio:1; margin:auto; transition:transform ${motion.appear}ms }
+.seat:active .place { transform:translateY(-6px) }
+.seat small { display:block; color:${color.press}; font-size:.92em }
+.seat .lively .photo { animation:munch 1.8s infinite; transform-origin:50% 88% }
+.empty .place::before { content:''; position:absolute; left:14%; right:14%; bottom:12%; height:26%; border:2px solid ${color.line}; border-radius:50% }
+.play .plus { display:block; position:absolute; inset:0; font-size:34px; font-weight:400; line-height:1.9; color:${color.press} }
+@media (prefers-reduced-motion) { .play *, .play *::before { transition:none !important; animation:none !important } }
+`
+
+export default function MakeStage(props: Props) {
+  const { hand, painting, fontScale, title, lead, note, odds, seats, vacant, editable, sample } = props
+  const { feel, fail, touched } = useLive(props)
+  const tap = (work: Promise<void>) => {
+    feel('soft')
+    void work.catch(fail)
+  }
+  return (
+    <Pictures drawing={props.drawing} onError={props.onError}>
+      <style>{css}</style>
+      {hand ? (
+        <Hand key={hand.id} {...props} {...hand} dom={undefined} />
+      ) : (
+        <div className="play" style={{ height: props.height }} {...touched}>
+          {painting ? (
+            <Paint paint={props.color} sample={sample} onPaint={(color) => tap(props.onPaint(color))} />
+          ) : (
+            <section style={{ fontSize: size.note * fontScale }}>
+              <div className="shopfront">
+                <MachinePicture color={props.color} sample={sample} />
+                <div>
+                  {/* 機械の横に収まる大きさにとどめる */}
+                  <h1 style={{ fontSize: size.title }}>{title}</h1>
+                  <p>{lead}</p>
+                  {editable && (
+                    <button style={{ fontSize: size.machine * fontScale }} onClick={() => tap(props.onDress())}>
+                      名前と色
+                    </button>
+                  )}
+                </div>
+              </div>
+              {note && (
+                <p className="message" style={{ fontSize: size.machine * fontScale }}>
+                  <small>運営からの伝言</small>
+                  {note}
+                </p>
+              )}
+              <div className="odds" style={{ fontSize: size.odds * fontScale }}>
+                {odds}
+              </div>
+              <ul className={fontScale > 1.1 ? 'seats wide' : 'seats'}>
+                {seats.map((seat) => (
+                  <li key={seat.id}>
+                    <button
+                      className="seat"
+                      aria-label={[seat.label, seat.sub].join(' ')}
+                      onClick={() => tap(props.onPick(seat.id))}
+                    >
+                      {'item' in seat ? (
+                        <span className="place">
+                          <ItemPicture item={seat.item} />
+                        </span>
+                      ) : (
+                        <span className={seat.capsule.lively ? 'place lively' : 'place'}>
+                          <CapsulePicture color={props.color} />
+                        </span>
+                      )}
+                      <span>
+                        {'capsule' in seat && seat.capsule.ready && <i className="dot" />}
+                        {seat.label}
+                      </span>
+                      {seat.sub && <small>{seat.sub}</small>}
+                    </button>
+                  </li>
+                ))}
+                {Array.from({ length: vacant }, (_, i) => (
+                  <li key={i}>
+                    {i === 0 && props.onAdd ? (
+                      <button className="seat empty" aria-label="空いた席" onClick={() => tap(props.onAdd!())}>
+                        <span className="place">
+                          <span className="plus">＋</span>
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="seat empty">
+                        <span className="place" />
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+    </Pictures>
+  )
+}

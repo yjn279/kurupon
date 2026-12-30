@@ -1,13 +1,13 @@
 'use dom'
 
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { buildCapsule, CAPSULE_VIEW, marker } from '@/recipe/machine'
 import { buildToy, type Toy } from '@/recipe/model'
 import { LEAN, TOY_VIEW } from '@/recipe/studio'
 import { capsuleNote } from '@/ui/messages'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
-import { clamp, drag, ease, mount, useLive, type Common } from './live'
+import { clamp, drag, ease, mount, split, useLive, type Common } from './live'
 
 /** 受け口の玉の中心と直径。画面の左上からの長さ */
 export type Origin = { x: number; y: number; size: number }
@@ -15,7 +15,11 @@ export type Origin = { x: number; y: number; size: number }
 type Props = Common & {
   capsuleColor: string | null
   item: SceneItem | null
+  /** ほかのカプセルから出てくる。title と lead は出てくるまでの上下の言葉、children は品の後ろに置くカプセル */
   making: boolean
+  title?: ReactNode
+  lead?: ReactNode
+  children?: ReactNode
   secret?: boolean
   /** 開ける通信に失敗した回数。増えたら、カプセルを閉じたまま、もう一度を待つ */
   failures?: number
@@ -197,17 +201,13 @@ export default function ItemStage(props: Props) {
     if (!latest.current.secret || !capsuleColor) return
     place(shade.current!, true).dispose()
   }
-  /** ふくらんで現れる。カプセルから出るときは、すき間の奥に見えてから、手前へ飛び出す */
+  /** ふくらんで現れる。すき間の奥に見えてから、手前へ飛び出す */
   function swell(target: HTMLCanvasElement) {
     if (reduceMotion) return
     target.animate(
       [
-        ...(capsuleColor
-          ? [
-              { transform: 'scale(.34)' },
-              { transform: 'scale(.4)', offset: motion.peek / motion.reveal, easing: 'cubic-bezier(.25,.5,.35,1)' },
-            ]
-          : [{ transform: 'scale(.6)', easing: 'cubic-bezier(.4,0,.4,1)' }]),
+        { transform: 'scale(.34)' },
+        { transform: 'scale(.4)', offset: motion.peek / motion.reveal, easing: 'cubic-bezier(.25,.5,.35,1)' },
         { transform: 'scale(1.035)', offset: 0.7, easing: 'ease-in-out' },
         { transform: 'scale(1)' },
       ],
@@ -215,8 +215,6 @@ export default function ItemStage(props: Props) {
     )
   }
   function burst(rare: boolean) {
-    const { model, draw } = capsule.current!
-    const halves = [model.live.lid[0], model.live.base[0]]
     const first = rare ? shade.current! : prize.current!
     feel('pop', 'open')
     if (rare) setScene('shade')
@@ -226,27 +224,7 @@ export default function ItemStage(props: Props) {
     swell(first)
     animate(
       motion.split,
-      (t) => {
-        // すき間が品より広くなったら、品は殻の手前へ出る
-        if (t * motion.split >= motion.peek) {
-          cover.style.visibility = 'hidden'
-          capsule.current!.wrap(null)
-        }
-        // はじけるように離れる。上下の縁が画面から切れないように、開きながら奥へ引く
-        const gap = 1 - (1 - t) ** 2
-        // 殻が床から浮くにつれ、接していた所の影も消える
-        model.object.position.y = gap * 30
-        halves.forEach((part, i) => {
-          const sign = i ? -1 : 1
-          part.position.copy(part.userData.home)
-          part.position.x += sign * gap * 36
-          part.position.y += (i ? -75 : 21) * gap
-          part.position.z -= gap * 36
-          part.scale.setScalar(1 - gap)
-        })
-        if (t < 1) draw(true)
-        else shell.current!.style.visibility = 'hidden'
-      },
+      (t) => split(capsule.current!, shell.current!, cover, t),
       (end) => {
         if (!rare) wait(motion.name - motion.split, show, end)
         else wait(motion.color - motion.split, reveal, end)
@@ -274,15 +252,14 @@ export default function ItemStage(props: Props) {
 
   useEffect(() => {
     if (!item || capsuleColor) return
-    // カプセルから出すのでなければ、その場に現れる
     try {
       set(item)
       prize.current!.style.visibility = 'visible'
       if (making) {
-        feel('pop')
+        feel('pop', 'open')
         swell(prize.current!)
-      }
-      show()
+        wait(motion.name, show)
+      } else show()
     } catch (e) {
       fail(e)
     }
@@ -507,7 +484,7 @@ export default function ItemStage(props: Props) {
 
   const body = { fontSize: size.body * fontScale }
   const away = origin === null
-  const heading = away ? '' : open ? item?.label : scene === 'shade' ? '？？？' : making ? 'ただいま成形中…' : capsuleColor ? 'なにが出る？' : ''
+  const heading = away ? '' : open ? item?.label : scene === 'shade' ? '？？？' : capsuleColor ? 'なにが出る？' : ''
   // 一度ひねったカプセルが閉じたままなら、開ける通信に失敗している
   const again = closed && failures > 0 && twisted.current === 1
   return (
@@ -524,12 +501,17 @@ export default function ItemStage(props: Props) {
         aria-live="polite"
         style={{ fontSize: `min(${size.reveal * fontScale}px, 12vw)` }}
       >
-        <span key={heading}>
-          {open && secret && <span className="rare">シークレット</span>}
-          {heading}
-        </span>
+        {making && !open ? (
+          props.title
+        ) : (
+          <span key={heading}>
+            {open && secret && <span className="rare">シークレット</span>}
+            {heading}
+          </span>
+        )}
       </div>
       <div className="inHand" aria-hidden="true">
+        {props.children}
         <canvas ref={shell} />
         <canvas ref={shade} style={{ visibility: 'hidden' }} />
         <canvas ref={prize} style={{ visibility: 'hidden' }} />
@@ -563,6 +545,10 @@ export default function ItemStage(props: Props) {
                 {props.onShelf && <button onClick={() => void props.onShelf!().catch(fail)}>たなへ</button>}
               </div>
             </>
+          ) : making ? (
+            <div className="explain" style={{ fontSize: size.machine * fontScale }}>
+              {props.lead}
+            </div>
           ) : (
             capsuleColor && (
               <div className={closed && !away ? 'explain' : 'explain quiet'}>

@@ -6,6 +6,8 @@ export const color = {
   quiet: '#5f626b',
   shade: '#12193355',
   line: '#dcdde1',
+  /** 書き出しの例 */
+  faint: '#b4b7c0',
   /** 押す所 */
   press: '#193fff',
   onPress: '#ffffff',
@@ -77,6 +79,14 @@ export const motion = {
   coast: 320,
   /** 交換で、行き違う */
   swap: 720,
+  /** 言葉から作る：1文字が口へ飛ぶ、全部の文字が飛び始めるまで、口の開け閉め、かむ、かむ合間、出てくる前の身ぶるい、一拍 */
+  letter: 440,
+  letters: 760,
+  jaw: 200,
+  bite: 680,
+  rest: 1100,
+  shiver: 640,
+  still: 260,
 }
 
 /** 並べる絵。できるまでは、置き場所に床の影だけを出す */

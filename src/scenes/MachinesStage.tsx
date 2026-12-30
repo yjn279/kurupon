@@ -1,13 +1,9 @@
 'use dom'
 
 import type { Recipe } from '@/lib'
-import { machinePhoto } from '@/recipe/photos'
 import { color, motion, photoCss, size, space } from '@/ui/theme'
 import type { Common } from './live'
-import { Picture, Pictures } from './Picture'
-
-/** 絵の1辺。まわりに影の余白を含む */
-const PICTURE = 172
+import { MACHINE, MachinePicture, Pictures } from './Picture'
 
 const css = `
 ${photoCss}
@@ -15,12 +11,13 @@ ${photoCss}
 .machines li { flex: 0 1 max(50%, 8em); display: flex; align-items: flex-start }
 .machines button { flex: 1; min-width: 0; padding: 0 ${space.small}px; border: 0; background: none; color: ${color.ink}; font: inherit; text-wrap: balance; -webkit-tap-highlight-color: transparent }
 .machines button:active .photo { transform: scale(.96) }
-.machines .photo { width: min(${PICTURE}px, 100%); margin-bottom: ${-space.small}px; transition: transform ${motion.appear}ms }
+.machines .photo { width: min(${MACHINE}px, 100%); margin-bottom: ${-space.small}px; transition: transform ${motion.appear}ms }
+.machines small { display: block; color: ${color.quiet}; font-size: .88em }
 `
 
 type Props = Omit<Common, 'height'> & {
-  /** sample は、機械の窓に載せる品 */
-  machines: { id: string; name: string; color: string; sample: Recipe }[]
+  /** sample は、機械の窓に載せる品。note は、名前の下に添える言葉 */
+  machines: { id: string; name: string; color: string; sample: Recipe; note?: string }[]
   onPick: (machineId: string) => Promise<void>
 }
 
@@ -32,8 +29,9 @@ export default function MachinesStage({ machines, fontScale, drawing, onPick, on
         {machines.map((machine) => (
           <li key={machine.id}>
             <button type="button" onClick={() => void onPick(machine.id)}>
-              <Picture url={machinePhoto(machine.color, machine.sample, Math.round(PICTURE * devicePixelRatio))} />
+              <MachinePicture color={machine.color} sample={machine.sample} />
               {machine.name}
+              {machine.note && <small>{machine.note}</small>}
             </button>
           </li>
         ))}

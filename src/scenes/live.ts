@@ -95,6 +95,32 @@ export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view
   }
 }
 
+type Mounted = ReturnType<typeof mount>
+
+/** カプセルが上下に割れていく途中。t は 0 から 1。すき間が品より広くなったら、手前の側を消して、品を殻の手前へ出す */
+export function split({ model, draw, wrap }: Mounted, shell: HTMLCanvasElement, front: HTMLCanvasElement, t: number) {
+  if (t * motion.split >= motion.peek) {
+    front.style.visibility = 'hidden'
+    wrap(null)
+  }
+  // はじけるように離れる。上下の縁が画面から切れないように、開きながら奥へ引く
+  const gap = 1 - (1 - t) ** 2
+  // 殻が床から浮くにつれ、接していた所の影も消える
+  model.object.position.y = gap * 30
+  for (const [half, side, rise] of [
+    [model.live.lid[0], 1, 21],
+    [model.live.base[0], -1, -75],
+  ] as const) {
+    half.position.copy(half.userData.home)
+    half.position.x += side * gap * 36
+    half.position.y += rise * gap
+    half.position.z -= gap * 36
+    half.scale.setScalar(1 - gap)
+  }
+  if (t < 1) draw(true)
+  else shell.style.visibility = 'hidden'
+}
+
 export const ease = (t: number) => t * t * (3 - 2 * t)
 export const clamp = (x: number) => Math.max(0, Math.min(1, x))
 

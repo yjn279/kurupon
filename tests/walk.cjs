@@ -5,9 +5,8 @@ const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { chromium } = require('playwright')
 
-const URL = 'http://localhost:8081'
-/** 画像の置き場所。npm run walk -- <場所> で変えられる */
-const shots = process.argv[2] ?? 'dist/walk'
+// npm run walk -- <画像の置き場所> <Web 版の URL> で変えられる
+const [, , shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
 /** この環境では立体を CPU で描くので、長く待つ */
 const DRAWING = 300_000
 
@@ -71,6 +70,8 @@ async function main() {
     }
     await trade(page, await visitor(browser, errors), shoot, errors)
     console.log('trade')
+    await create(page, shoot, errors)
+    console.log('create')
     for (const step of [moderation, reduced]) {
       await step(page, shoot)
       console.log(step.name)
@@ -429,6 +430,81 @@ async function trade(page, other, shoot, errors) {
   await owned(page, theirs.name)
   await drawn(page, '.toy')
   await shoot('shelf-traded')
+  await tab(page, 'まわす')
+}
+
+/** 言葉から品を作り、機械に並べて、審査に出す */
+async function create(page, shoot, errors) {
+  let asked = 0
+  page.on('request', (request) => (asked += request.method() === 'POST' && request.url().endsWith('/make-item')))
+  const write = async (words) => {
+    await page.locator('textarea').fill(words)
+    await tap(page, 'つくる')
+  }
+  const make = async (words) => {
+    await write(words)
+    await wait(page, 'さわる')
+    await tap(page, '機械に入れる')
+  }
+  await tab(page, 'つくる')
+  await page.locator('.painted img').waitFor()
+  await shoot('make-start')
+  await tap(page, '無料ではじめる')
+  await reading(page, 'なにを、つくる？')
+  await tap(page, '言葉をまわす')
+  assert.notEqual(await page.locator('textarea').inputValue(), '')
+  await shoot('make-write')
+
+  // 同意するまで、言葉は送られない
+  await write('雨やどりするポスト')
+  await reading(page, 'AIに渡します')
+  await shoot('make-consent')
+  assert.equal(asked, 0)
+  await tap(page, '同意して、つくる')
+  await shoot('make-eat')
+  await wait(page, 'さわる')
+  await page.waitForFunction(() => document.getAnimations().every(({ playState }) => playState === 'finished'))
+  await shoot('make-born')
+  await tap(page, '機械に入れる')
+
+  // 断られた言葉は、訳を伝えて、1回分を減らす
+  await tap(page, 'つぎの品をつくる')
+  await write('どこかで見た顔[断る]')
+  await reading(page, 'のみこめませんでした')
+  await page.getByLabel('あと18回つくれます').waitFor()
+  assert.match(errors.pop(), /400/)
+  await shoot('make-refused')
+  await tap(page, 'やめる')
+
+  for (const words of ['正座するたこ', '残業中の扇風機']) {
+    await tap(page, 'つぎの品をつくる')
+    await make(words)
+  }
+  await reading(page, '定番、あと1種')
+  assert.equal(await page.getByRole('button', { name: '審査に出す' }).count(), 0)
+  await tap(page, 'つぎの品をつくる')
+  await make('出番待ちのラッコ')
+  await tap(page, 'つぎの言葉を書く')
+  await write('湯あがりのポスト')
+  await wait(page, 'さわる')
+  await tap(page, 'その他')
+  await tap(page, 'シークレットにする（3%）')
+  await page.getByText('シークレット', { exact: true }).waitFor()
+  await tap(page, '機械に入れる')
+  await drawn(page, '.place:not(.empty .place)')
+  await shoot('make-lineup')
+
+  await tap(page, '審査に出す')
+  await reading(page, 'これで、いい？')
+  await shoot('make-submit')
+  await button(page, '審査に出す').last().tap()
+  await reading(page, 'ただいま審査中')
+  await shoot('make-pending')
+  await tap(page, 'もどる')
+  await tap(page, '収益　0円')
+  await reading(page, 'あと3,000円です')
+  await shoot('earnings')
+  await tap(page, 'もどる')
   await tab(page, 'まわす')
 }
 

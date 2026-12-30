@@ -1,9 +1,12 @@
 import { Component, Suspense, use, useEffect, useRef, type ReactNode } from 'react'
-import { openAlbum, toyPhoto, want } from '@/recipe/photos'
+import type { Recipe } from '@/lib'
+import { capsulePhoto, machinePhoto, openAlbum, toyPhoto, want } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 
 /** 並べる絵の1辺。どの画面も同じ大きさで描き、同じ絵を使い回す */
 export const PICTURE = 160
+/** 機械の絵の1辺。まわりに影の余白を含む */
+export const MACHINE = 172
 
 /** 絵ができるまでの目印。画面に入っている間は、先に描いてもらう */
 function Waiting({ url }: { url: Promise<string> }) {
@@ -39,6 +42,16 @@ export const itemPhoto = ({ recipe, silhouette }: SceneItem) =>
 
 export function ItemPicture({ item }: { item: SceneItem }) {
   return <Picture url={itemPhoto(item)} />
+}
+
+/** 閉じたカプセル */
+export function CapsulePicture({ color }: { color: string }) {
+  return <Picture url={capsulePhoto(color, Math.round(PICTURE * devicePixelRatio))} />
+}
+
+/** 見本を窓に載せた機械 */
+export function MachinePicture({ color, sample }: { color: string; sample: Recipe }) {
+  return <Picture url={machinePhoto(color, sample, Math.round(MACHINE * devicePixelRatio))} />
 }
 
 type Props = { drawing: string; onError: (message: string) => Promise<void>; children: ReactNode }

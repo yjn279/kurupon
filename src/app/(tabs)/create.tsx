@@ -1,0 +1,258 @@
+import { router, useFocusEffect } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { newId, startSet, type ApiError } from '@/lib'
+import { BLANK } from '@/recipe/blank'
+import MachinesStage from '@/scenes/MachinesStage'
+import PaintStage from '@/scenes/PaintStage'
+import { BackButton, Button, Waiting, words } from '@/ui/Controls'
+import { Earnings, yen } from '@/ui/Earnings'
+import { useLoaded } from '@/ui/loaded'
+import { messages } from '@/ui/messages'
+import { useSession } from '@/ui/session'
+import { brief } from '@/ui/sets'
+import { useOnce } from '@/ui/settle'
+import { Shop, SignIn } from '@/ui/Shop'
+import { color, size, space } from '@/ui/theme'
+import { Notice, Trouble } from '@/ui/Trouble'
+import { loadWorkshop, useWorkshop } from '@/ui/workshop'
+import { Writer } from '@/ui/Writer'
+import { INKS } from '../../../supabase/functions/_shared/recipe/format.ts'
+
+/** 自分の機械の並び。1台も無ければ、そのまま1台目を作り始める */
+export default function Create() {
+  const { top } = useSafeAreaInsets()
+  const { me, refreshMe } = useSession()
+  const { machines, jobs } = useWorkshop()
+  const [starting, setStarting] = useState(false)
+  const [earnings, setEarnings] = useState(false)
+  const { load, scene, trouble, notice, setNotice } = useLoaded(() => Promise.all([loadWorkshop(), refreshMe()]))
+
+  if (trouble && !(machines && notice)) return <Trouble error={trouble} onRetry={load} />
+  if (!machines) return <Waiting />
+  if (starting || !machines.length) {
+    return (
+      <Start
+        onBack={machines.length ? () => setStarting(false) : undefined}
+        onStarted={() => setStarting(false)}
+        onSignedIn={() => {
+          setStarting(true)
+          void load()
+        }}
+        scene={scene}
+        notice={notice}
+        onError={setNotice}
+      />
+    )
+  }
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: space.large }}>
+        <View style={[styles.row, styles.head]}>
+          <Text accessibilityRole="header" style={styles.title}>
+            うちの機械
+          </Text>
+          <Pressable accessibilityRole="button" style={styles.earned} onPress={() => setEarnings(true)}>
+            <Text style={styles.line}>収益　{yen(me.payableYen)}</Text>
+            <View style={styles.chevron} />
+          </Pressable>
+        </View>
+        <MachinesStage
+          {...scene}
+          dom={{ matchContents: true, scrollEnabled: false }}
+          machines={machines.map((machine) => ({
+            id: machine.id,
+            name: machine.name,
+            color: machine.color,
+            sample: machine.items[0]?.recipe ?? BLANK,
+            note: brief(
+              machine,
+              jobs.filter((job) => job.machineId === machine.id),
+            ),
+          }))}
+          onPick={async (id) => router.push({ pathname: '/set/[id]', params: { id } })}
+        />
+      </ScrollView>
+      <View style={styles.foot}>
+        <Button primary label="もう1台つくる" onPress={() => setStarting(true)} />
+      </View>
+      {earnings && <Earnings close={() => setEarnings(false)} />}
+      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
+    </View>
+  )
+}
+
+/** 名前と色を決めて、作り始める */
+function Start({
+  onBack,
+  onStarted,
+  onSignedIn,
+  scene,
+  notice,
+  onError,
+}: {
+  onBack?: () => void
+  onStarted: () => void
+  onSignedIn: () => void
+  scene: ReturnType<typeof useLoaded>['scene']
+  /** 取り直せなかった訳 */
+  notice?: ApiError
+  onError: (error: ApiError) => void
+}) {
+  const { top } = useSafeAreaInsets()
+  const { me, refreshMe, tell } = useSession()
+  const [name, setName] = useState('名前はまだない')
+  const [text, setText] = useState<string>()
+  const [paint, setPaint] = useState<string>(INKS.orange)
+  const [height, setHeight] = useState(0)
+  const [sheet, setSheet] = useState<'sign-in' | 'shop'>()
+  /** この画面が見えているか */
+  const here = useRef(false)
+  useFocusEffect(
+    useCallback(() => {
+      here.current = true
+      return () => {
+        here.current = false
+      }
+    }, []),
+  )
+  /** 始める直前にあった機械 */
+  const known = useRef<string[]>(undefined)
+  const starting = useOnce(
+    async () => {
+      known.current = undefined
+      known.current = (await loadWorkshop()).map(({ id }) => id)
+      const id = newId()
+      await startSet(id, name, paint)
+      return id
+    },
+    async () => {
+      const now = await loadWorkshop()
+      return known.current && now.find(({ id }) => !known.current!.includes(id))?.id
+    },
+  )
+  const free = me.nextSetCoins === 0
+  const short = me.coins < me.nextSetCoins
+  /** 値段のほかに、伝えることが無い */
+  const plain = !starting.unsure && !starting.error && !notice
+
+  async function start() {
+    if (me.anonymous) return setSheet('sign-in')
+    if (short) return setSheet('shop')
+    const id = await starting.run()
+    if (!id) return
+    // 待っている間に離れた人は動かさず、知らせだけを出す
+    if (here.current) router.push({ pathname: '/set/[id]', params: { id } })
+    else tell('機械を、作り始めました。\n「つくる」にあります。')
+    onStarted()
+    await Promise.all([refreshMe(), loadWorkshop()]).catch(onError)
+  }
+  /** 本登録から戻った。値段が変わっていなければ、そのまま始める */
+  const [signedIn, setSignedIn] = useState(false)
+  useEffect(() => {
+    if (!signedIn || me.anonymous) return
+    setSignedIn(false)
+    if (free) void start()
+  }, [signedIn, me])
+
+  return (
+    <View style={{ flex: 1, paddingTop: top + space.medium }}>
+      <View style={[styles.row, { paddingRight: space.side, paddingLeft: onBack ? 0 : space.side }]}>
+        {onBack && <BackButton onPress={onBack} />}
+        <Text accessibilityRole="header" style={styles.title}>
+          {onBack ? 'つぎは、何色？' : '何色にする？'}
+        </Text>
+      </View>
+      {!onBack && <Text style={[styles.line, styles.lead]}>書いた言葉が、小さな品になって入ります</Text>}
+      <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+        {height > 0 && (
+          <PaintStage
+            {...scene}
+            height={height}
+            paint={paint}
+            sample={BLANK}
+            onPaint={async (next) => setPaint(next)}
+          />
+        )}
+      </View>
+      <View style={styles.foot}>
+        <Button label={`${name}　なおす`} onPress={() => setText(name)} />
+        <View style={styles.price}>
+          {plain && free && <View style={styles.dot} />}
+          <Text style={words.note} accessibilityLiveRegion="polite">
+            {starting.unsure
+              ? '電波が切れました。\n始まったかどうか、まだ分かりません。'
+              : starting.error
+                ? messages[starting.error.code] + '\nまだ始まっていません。\nコインも減っていません。'
+                : notice
+                  ? messages[notice.code]
+                  : free
+                    ? '1台目は、無料です'
+                    : `コイン1枚　手持ち${me.coins}枚`}
+          </Text>
+        </View>
+        <Button
+          primary
+          disabled={starting.busy}
+          label={
+            starting.unsure ? '確かめる' : free ? '無料ではじめる' : short ? 'コインを買う' : 'コイン1枚ではじめる'
+          }
+          onPress={start}
+        />
+      </View>
+      {text !== undefined && (
+        <Writer
+          title="機械の名前は？"
+          value={text}
+          onChange={setText}
+          max={20}
+          note="あとでも、なおせます。"
+          action="これにする"
+          onDone={(next) => {
+            setName(next)
+            setText(undefined)
+          }}
+          onClose={() => setText(undefined)}
+        />
+      )}
+      {sheet === 'sign-in' && (
+        <SignIn
+          close={() => setSheet(undefined)}
+          onSignedIn={() => {
+            setSheet(undefined)
+            setSignedIn(true)
+            onSignedIn()
+          }}
+        />
+      )}
+      {sheet === 'shop' && <Shop close={() => setSheet(undefined)} />}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  head: { paddingHorizontal: space.side, paddingBottom: space.medium },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
+  title: { flexGrow: 1, color: color.ink, fontSize: size.title, fontWeight: '800', letterSpacing: -1 },
+  lead: { paddingHorizontal: space.side, paddingTop: space.small },
+  line: { color: color.ink, fontSize: size.note, fontWeight: '700' },
+  earned: { flexDirection: 'row', alignItems: 'center', gap: space.small, minHeight: 44 },
+  chevron: {
+    width: 8,
+    height: 8,
+    borderRightWidth: 2,
+    borderTopWidth: 2,
+    borderColor: color.ink,
+    transform: [{ rotate: '45deg' }],
+  },
+  foot: { paddingHorizontal: space.side, paddingVertical: space.small },
+  price: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.small,
+    paddingBottom: space.small,
+  },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: color.free },
+})

@@ -5,6 +5,7 @@ import { ApiError, listMachines, replyLost, roll, COIN_YEN, type Capsule, type M
 import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
+import { percent } from '@/ui/items'
 import { MachineMenu } from '@/ui/MachineMenu'
 import { messages, openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
@@ -16,12 +17,6 @@ import { endTurn, startTurn, unsettledTurn, type Turn } from '@/ui/turns'
 
 /** 返事が届かなかったときに、送り直す間隔（ミリ秒） */
 const ASK_AGAIN = 2000
-
-function rate(value: number) {
-  const percent = value * 100
-  const rounded = Number(percent.toFixed(2))
-  return (Math.abs(percent - rounded) > 1e-8 ? '約' : '') + rounded + '%'
-}
 
 export default function MachineScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -129,7 +124,7 @@ export default function MachineScreen() {
                 recipe: item.recipe,
                 silhouette: item.secret,
                 label: item.secret ? '？？？' : item.name!,
-                sub: rate(item.rate),
+                sub: percent(item.rate),
               }))}
               coin={paid ?? coin}
               phase={phase}

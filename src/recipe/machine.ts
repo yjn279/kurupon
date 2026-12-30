@@ -62,12 +62,18 @@ export function buildCoin() {
   return assemble(root)
 }
 
-/** 直径は約100。手に取る大きさでだけ上下を別々に動かす */
-function capsule(paint: Paint, kind: 'window' | 'outlet' | 'hand' = 'window') {
-  const large = kind === 'hand'
+/** 直径は約100。手に取る大きさでだけ上下を別々に動かす。mouth は中が空いていて、口のように開く */
+function capsule(paint: Paint, kind: 'window' | 'outlet' | 'hand' | 'mouth' = 'window') {
+  const hollow = kind === 'mouth'
+  const large = kind === 'hand' || hollow
   const cuts = large ? 40 : 12
   const profile: Point2[] = [
-    [0, 0],
+    ...(hollow
+      ? Array.from({ length: 25 }, (_, i): Point2 => {
+          const angle = ((24 - i) / 24) * (Math.PI / 2)
+          return [46.4 * Math.cos(angle), 46.4 * Math.sin(angle) + 1.4]
+        })
+      : ([[0, 0]] as Point2[])),
     [47.8, 0],
     [49.8, 0.2],
     [50.4, 1],
@@ -99,7 +105,7 @@ function capsule(paint: Paint, kind: 'window' | 'outlet' | 'hand' = 'window') {
     const part = add(group, new T.Group(), [0, s * 0.5, 0], [0, ridge ? s * 11 : 0, s < 0 ? 180 : 0])
     if (large) part.userData.live = s > 0 ? 'lid' : 'base'
     add(part, new Piece(half, paint), [0, 0, 0])
-    if (s < 0) add(part, new Piece(drum(48.6, 48.6, 2), paint), [0, -0.5, 0])
+    if (s < 0 && !hollow) add(part, new Piece(drum(48.6, 48.6, 2), paint), [0, -0.5, 0])
     if (!ridge) continue
     for (let i = 0; i < 36; i++) {
       if (i % 18 >= 4 && i % 18 <= 14) add(part, new Piece(ridge, paint), [0, 0, 0], [0, i * 10, 0])
@@ -114,6 +120,15 @@ function capsule(paint: Paint, kind: 'window' | 'outlet' | 'hand' = 'window') {
 export function buildCapsule(color: string) {
   const root = new T.Group()
   add(root, capsule(gloss(color), 'hand'), [0, 0, 0]).rotation.z = -0.22
+  return assemble(root)
+}
+
+export const MOUTH_VIEW: View = { yaw: 0, pitch: 16, lens: 12, zoom: 0.62 }
+
+/** 言葉を食べるカプセル */
+export function buildMouth(color: string) {
+  const root = new T.Group()
+  add(root, capsule(gloss(color), 'mouth'), [0, 0, 0]).rotation.z = -0.1
   return assemble(root)
 }
 
