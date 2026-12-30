@@ -237,9 +237,38 @@ test('G20 退会すると、渡した品は残り、並んだ機械は下がり�
   for (const set of unlisted) assert.equal(await statusOf(set.id), undefined)
   assert.ok((await call<any[]>(friend, 'list_trades')).every((t) => t.want.id !== z))
   assert.equal(sql(`select id from public.trades where want_item_id = '${z}'`).length, 0)
-  // 申請と購入の記録は、利用者との結びつきが無い形で残る
+  // 申請の記録と下げた機械には、退会した人の番号が残る
   const record = await admin.from('payouts').select('user_id, yen').eq('id', payout).single()
-  assert.deepEqual(record.data, { user_id: null, yen: 3000 })
+  assert.deepEqual(record.data, { user_id: leaver.id, yen: 3000 })
+  assert.equal((await admin.from('sets').select('creator_id').eq('id', listed.id).single()).data!.creator_id, leaver.id)
+})
+
+test('申請した人が退会しても、README の振り込み前の確認ができる', async () => {
+  const creator = await registeredUser()
+  const set = await placeSet({ creator })
+  const buyer = await registeredUser()
+  await giveCoins(buyer, 1)
+  await roll(buyer, set, 'coin')
+  const refunded_at = new Date().toISOString()
+  assert.ifError((await admin.from('purchases').update({ refunded_at }).eq('user_id', buyer.id)).error)
+  await earn(set, 74)
+  await call(creator, 'request_payout', { email: 'creator@example.com' })
+  assert.deepEqual(await deleteAccount(creator, { authorizationCode: `${creator.id}#${randomUUID()}` }), { status: 200, body: {} })
+
+  const [{ user_id }] = sql<{ user_id: string }>(`select user_id from public.payouts where user_id = '${creator.id}'`)
+  assert.deepEqual(sql(readmeSql('as buyer').replace('<申請者の user_id>', user_id)), [{ buyer: buyer.id, rolls: 1, yen: 40 }])
+})
+
+test('退会の後は、残っているログインで申請も作り始めもできない', async () => {
+  const creator = await registeredUser()
+  await earn(await placeSet({ creator }), 75)
+  await giveCoins(creator, 1)
+  assert.deepEqual(await deleteAccount(creator, { authorizationCode: `${creator.id}#${randomUUID()}` }), { status: 200, body: {} })
+
+  await rejects(creator, 'request_payout', { email: 'creator@example.com' }, 'sign_in_required')
+  await rejects(creator, 'start_set', { id: randomUUID(), name: '屋台', color: '#ff6644' }, 'sign_in_required')
+  assert.equal(sql(`select id from public.payouts where user_id = '${creator.id}'`).length, 0)
+  assert.equal(sql(`select id from public.sets where creator_id = '${creator.id}' and status <> 'closed'`).length, 0)
 })
 
 test('G20 Apple の取り消しに失敗したら、何も消さずにエラーになる', async () => {

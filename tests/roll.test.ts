@@ -209,8 +209,17 @@ test('G9 割合の合計は1、シークレットは3%で、抽選は表示ど�
   await admin.from('sets').delete().eq('id', sets[0].id)
 })
 
-test('退会した人の機械は、運営の機械にならない', async () => {
-  const set = await placeSet({ creator: await registeredUser() })
-  assert.ifError((await admin.from('sets').update({ creator_id: null }).eq('id', set.id)).error)
-  assert.equal((await machine(await anonymousUser(), set.id)).official, false)
+test('退会した人の機械は、品を持つ人にだけ出て、運営の機械にも自分の機械にもならない', async () => {
+  const creator = await registeredUser()
+  const set = await placeSet({ creator })
+  const holder = await registeredUser()
+  await giveItem(holder, set.items[0].id)
+  assert.ifError((await admin.rpc('delete_account_data', { user_id: creator.id })).error)
+
+  const listed = await machine(holder, set.id)
+  assert.deepEqual([listed.status, listed.official, listed.mine], ['closed', false, false])
+  assert.equal(await machine(await anonymousUser(), set.id), undefined)
+  for (const fn of ['report_machine', 'block_creator']) {
+    await rejects(holder, fn, { machine_id: set.id }, 'machine_unavailable')
+  }
 })

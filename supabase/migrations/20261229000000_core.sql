@@ -6,7 +6,8 @@ alter default privileges in schema public revoke all on sequences from anon, aut
 
 create table public.sets (
   id uuid primary key default gen_random_uuid(),
-  creator_id uuid references auth.users on delete set null,
+  -- 作った人。空は運営の機械だけ。振り込み前の確認に使うので、退会しても番号を残す（利用者への参照にしない）
+  creator_id uuid,
   name text not null check (char_length(name) between 1 and 20),
   color text not null check (color ~ '^#[0-9a-fA-F]{6}$'),
   status text not null default 'draft' check (status in ('draft', 'pending', 'live', 'returned', 'closed')),
@@ -107,7 +108,8 @@ create index on public.trades (want_item_id);
 -- 収益の支払いの申請
 create table public.payouts (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid references auth.users on delete set null,
+  -- 申請した人。振り込みを終えるので、退会しても番号を残す（利用者への参照にしない）
+  user_id uuid,
   yen int not null check (yen > 0),
   -- 運営からの連絡先。申請には必須で、保存期間が過ぎたら消す。行は残す（消すと、その額をもう一度申請できる）
   email text check (email like '_%@_%'),
@@ -290,9 +292,7 @@ as $$
       'id', s.id,
       'name', s.name,
       'color', s.color,
-      -- 退会者の機械は creator_id が空でも、言葉から作った品を持つので運営ではない
-      'official', s.creator_id is null
-        and not exists (select from public.items i where i.set_id = s.id and i.words is not null),
+      'official', s.creator_id is null,
       'mine', s.creator_id is not distinct from auth.uid(),
       'status', s.status,
       'note', case when s.creator_id = auth.uid() then s.note end,
@@ -435,6 +435,10 @@ begin
     end if;
     return;
   end if;
+  -- 退会した後も、ログインの鍵は期限まで通る
+  if not exists (select from auth.users u where u.id = uid) then
+    raise exception 'sign_in_required';
+  end if;
 
   if not public.valid_set_label(name, color) then
     raise exception 'invalid_set';
@@ -527,7 +531,7 @@ begin
 end
 $$;
 
--- 通報とブロックができるのは、並んだことのある他人の機械
+-- 通報とブロックができるのは、並んだことのある他人の機械。退会した人の機械には使えない
 create function public.other_creator(machine_id uuid) returns uuid
 language plpgsql stable
 as $$
@@ -535,7 +539,8 @@ declare
   creator uuid;
 begin
   select s.creator_id into creator from public.sets s
-  where s.id = machine_id and s.status in ('live', 'closed') and s.creator_id <> auth.uid();
+  where s.id = machine_id and s.status in ('live', 'closed') and s.creator_id <> auth.uid()
+    and exists (select from auth.users u where u.id = s.creator_id);
   if not found then
     raise exception 'machine_unavailable';
   end if;

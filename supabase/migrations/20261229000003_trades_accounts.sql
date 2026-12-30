@@ -216,6 +216,10 @@ begin
     return amount;
   end if;
 
+  -- 退会した後も、ログインの鍵は期限まで通る。未申請の収益は退会で失われる
+  if not exists (select from auth.users u where u.id = uid) then
+    raise exception 'sign_in_required';
+  end if;
   if request_payout.email is null then
     raise exception 'invalid_email';
   end if;
@@ -275,11 +279,12 @@ end
 $$;
 
 -- データと利用者を1つの処理で消す。サーバーだけが呼べる。ほかの参照は、利用者を消すと空になるか一緒に消える。
--- 交換のロックを最後まで持つので、途中で募集は増えない
+-- 利用者ごとのロックと交換のロックを最後まで持つので、途中で機械、申請、募集は増えない
 create function public.delete_account_data(user_id uuid) returns void
 language plpgsql security definer set search_path = ''
 as $$
 begin
+  perform pg_advisory_xact_lock(hashtextextended(user_id::text, 0));
   perform public.lock_trades();
   delete from public.trades t where t.offered_by = delete_account_data.user_id and t.completed_at is null;
 
@@ -324,10 +329,8 @@ select
   ))::int as returned,
   (select count(distinct r.user_id) from rolls r where r.day = d.day and r.paid)::int as payers,
   (select count(*) from rolls r where r.day = d.day and r.paid)::int as paid_rolls,
-  -- 言葉から作った品を持つのが、利用者のセット
   (select count(*) from public.sets s
-    where public.jst_date(s.created_at) = d.day and s.status <> 'draft'
-      and exists (select from public.items i where i.set_id = s.id and i.words is not null)
+    where public.jst_date(s.created_at) = d.day and s.status <> 'draft' and s.creator_id is not null
   )::int as sets_created,
   (select count(*) from public.trades t where public.jst_date(t.completed_at) = d.day)::int as trades_completed,
   (select coalesce(sum(greatest(public.coin_balance(b.user_id, d.ends), 0)), 0) from buyers b)::int as unused_coins

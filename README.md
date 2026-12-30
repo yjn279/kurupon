@@ -172,7 +172,7 @@ select id, user_id, yen, email, created_at from payouts where paid_at is null or
 update payouts set paid_at = now() where id = '<申請の番号>' and paid_at is null;
 ```
 
-振り込みの前に、返金された購入を持つ人が、申請者の機械を回していないかを確かめる。返金されても作った人の収益は残る。回した人と買った人の番号は、退会しても残る。
+振り込みの前に、返金された購入を持つ人が、申請者の機械を回していないかを確かめる。返金されても作った人の収益は残る。申請した人、回した人、買った人の番号は、退会しても残る。
 
 ```sql
 select c.pulled_by as buyer, count(*) as rolls, sum(c.creator_yen) as yen
