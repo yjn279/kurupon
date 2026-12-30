@@ -41,7 +41,7 @@ export const platform: Platform = {
   newId: () => crypto.randomUUID(),
   apple,
   async product(productId) {
-    return { price: Number(productId.replace('app.kurupon.coin', '')) * COIN_YEN, currency: 'JPY' }
+    return { price: Number(productId.replace('com.yjn279.kurupon.coin', '')) * COIN_YEN, currency: 'JPY' }
   },
   async purchase(productId, appAccountToken) {
     const outcome = localStorage.getItem('web-store')

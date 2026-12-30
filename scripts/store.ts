@@ -12,7 +12,7 @@ import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
 const pkiFile = resolve(dirname(fileURLToPath(import.meta.url)), '../supabase/.temp/apple-test.json')
 
 export const KeyUsageFlags = x509.KeyUsageFlags
-const BUNDLE_ID = 'app.kurupon'
+const BUNDLE_ID = 'com.yjn279.kurupon'
 const TEAM_ID = 'TESTTEAM01'
 const KEY_ID = 'TESTKEY001'
 const PORT = 8787
