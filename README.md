@@ -69,7 +69,7 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 
 ### アプリ
 
-ビルドの環境に入れる。`APP_ENV=production`（`eas.json` の production）では、欠けているとビルドが失敗する。
+`eas env:set` でビルドの環境に入れる（「ビルドと提出」）。`APP_ENV=production`（`eas.json` の production）では、欠けているとビルドが失敗する。
 
 | 名前 | 値 |
 |---|---|
@@ -98,6 +98,7 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 ### Supabase
 
 ```sh
+npx supabase login
 npx supabase link --project-ref <プロジェクトの ID>
 npx supabase db push
 npx supabase functions deploy
@@ -120,11 +121,48 @@ curl -s -X PUT "$URL/auth/v1/user" -H "apikey: $KEY" -H "Authorization: Bearer $
   -d '{"email":"<組織に入っていないメールアドレス>","password":"check-password-1234"}'
 ```
 
+### ビルドと提出
+
+Expo の口座と、Apple Developer Program への加入が要る。ビルドは Expo のサーバー（EAS）で行う。
+
+```sh
+npm install --global eas-cli
+eas login
+eas init   # EAS にアプリを登録する
+```
+
+`app.config.ts` は自動で書き換わらないので、`eas init` が示すプロジェクトの ID を `extra` に `eas: { projectId: '<ID>' }` として書き足し、コミットする。
+
+「アプリ」の表の値を1つずつ入れてから、ビルドして App Store Connect へ送る。
+
+```sh
+eas env:set --environment production --visibility plaintext --name <名前> --value '<値>'
+eas build --platform ios --profile production   # Apple の口座でのサインインを求められる
+eas submit --platform ios
+```
+
+`eas submit` は、App Store Connect にアプリが無ければ作る。送ったビルドは、処理が終わると TestFlight に出る。
+
 ### App Store Connect と Claude Console
 
 - 消耗型の商品を2つ登録する：`app.kurupon.coin1`（100円）、`app.kurupon.coin10`（1,000円）。
 - App Store Server Notifications（バージョン2）の送り先に、本番と Sandbox の両方で `https://<プロジェクトの ID>.supabase.co/functions/v1/apple-notifications` を登録する。
 - Claude Console で、月の費用の上限を決める。AI が答えなかった作成は回数に数えないので、費用はこの上限で止める。
+
+### 審査に出す
+
+App Store Connect で次を入れ、ビルドを選んで審査に出す。
+
+- App 情報の「プライバシーポリシーURL」：アプリの「プライバシー」の文章（`src/ui/legal.ts`）を載せた、だれでも開ける Web ページ。「App のプライバシー」の質問にも、この文章に合わせて答える。
+- 版の「サポートURL」：運営者の住所、メール、電話番号を載せた Web ページ。
+- スクリーンショットなど、ほかの必須の欄。
+- 契約：有料 App 契約（Paid Apps Agreement）に Account Holder が同意する。同意しないと、アプリ内課金を提供できない。
+- 最初のアプリ内課金は、アプリの版と同じ提出に、2つの商品を加える。
+- App Review に関する情報：連絡先と、次のメモ。確認用の口座は渡せない（サインインは Apple だけ）。
+
+  > 登録なしで、毎日1回無料で回せます。「つくる」と「コインの購入」は、Apple でサインインすると試せます。最初の1セットは無料で作れます。定番を4種以上作ると審査に出せ、運営が承認すると並びます。購入は Sandbox の扱いで、請求されません。
+
+審査の人が「つくる」と「買う」を試せるように、提出の前に、上の設定（Supabase、Edge Function、商品、Claude Console）を本番で済ませ、TestFlight のビルドでサインイン、作成、購入を一度通しておく。審査の間も、審査待ちのセットを「審査」の手順で確かめる。
 
 ## 運営の手順
 
