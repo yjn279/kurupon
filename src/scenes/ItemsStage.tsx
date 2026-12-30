@@ -8,6 +8,7 @@ import { mount, useLive, type Common } from './live'
 import { ItemPicture, PICTURE, Watch } from './Picture'
 import { listCss, Swap, type SwapView } from './Swap'
 
+type Entry = SceneItem & { count: number }
 type Props = Common & {
   title?: string
   lead: string
@@ -15,8 +16,10 @@ type Props = Common & {
   from?: SceneItem
   /** あけてないカプセル。機械ごとに1つにまとめる */
   capsules?: { id: string; color: string; label: string; sub: string }[]
-  /** セットごとの品 */
-  groups: { id: string; label: string; sub: string; items: SceneItem[] }[]
+  /** セットごとの品。count は、持っている数の印 */
+  groups: { id: string; label: string; sub: string; items: Entry[] }[]
+  /** 手に入れたばかりの品。見える所まで動かし、1回跳ねる */
+  arrived?: string
   /** 選んだ物を確かめる画面を重ねる */
   swap?: SwapView
   onSwap?: () => Promise<void>
@@ -47,12 +50,16 @@ const css =
 .play .toy.away { z-index:0 }
 .toy img { position:absolute; bottom:calc(var(--picture) * -.08); left:50%; width:var(--picture); margin-left:calc(var(--picture) / -2); pointer-events:none; transition:transform ${motion.appear}ms; animation:appear ${motion.appear}ms }
 .toy:active img { transform:translateY(-8px) }
-.away img { filter:brightness(0) invert(.89) }
+.away img { filter:brightness(0) invert(.89) ${['2px 0', '-2px 0', '0 2px', '0 -2px'].map((at) => `drop-shadow(${at} ${color.ground})`).join(' ')} }
+.had img { opacity:.4 }
+.arrived img { animation:appear ${motion.appear}ms, hop ${motion.touch}ms ${motion.appear}ms }
+@keyframes hop { 40% { transform:translateY(-18%) } 75% { transform:scale(1.06, .92) } }
 .toy b { position:absolute; right:-4px; bottom:calc(var(--picture) * .6); padding:0 7px; border-radius:99px; background:${color.ink}; color:${color.ground}; font-size:.88em; line-height:1.6 }
+.toy:not(:has(img)) b { visibility:hidden }
 `
 
 export default function ItemsStage(props: Props) {
-  const { fontScale, title, lead, from, capsules = [], groups, swap } = props
+  const { fontScale, title, lead, from, capsules = [], groups, arrived, swap } = props
   const { feel, unlock, fail } = useLive(props)
   const roomy = groups.length === 1 && groups[0].items.length < 10
   function pick(id: string, take: (id: string) => Promise<void>) {
@@ -63,6 +70,18 @@ export default function ItemsStage(props: Props) {
     <Watch onError={props.onError}>
       <style>{css}</style>
       <div className="stage" style={{ height: props.height }} onPointerDownCapture={unlock}>
+        {/* 確かめる品の絵を、並んだ品より先に描く */}
+        {swap && (
+          <Swap
+            key={swap.id}
+            {...swap}
+            fontScale={fontScale}
+            reduceMotion={props.reduceMotion}
+            feel={feel}
+            onAction={() => void props.onSwap!().catch(fail)}
+            onBack={() => void props.onBack!().catch(fail)}
+          />
+        )}
         <div className="play" style={{ height: '100%' }} inert={!!swap}>
           <section style={{ fontSize: size.machine * fontScale }}>
             <div className="top">
@@ -105,13 +124,22 @@ export default function ItemsStage(props: Props) {
                     <div key={i} className="row">
                       {row.map((item) => (
                         <button
-                          key={item.id}
-                          className={item.silhouette ? 'toy away' : 'toy'}
+                          key={`${item.id} ${item.count}`}
+                          ref={item.id === arrived ? show : undefined}
+                          className={[
+                            'toy',
+                            item.silhouette && 'away',
+                            // 選ぶときは、もう持っている品を控えめにする
+                            from && item.count && 'had',
+                            item.id === arrived && 'arrived',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
                           aria-label={[item.label, item.sub].join(' ')}
                           onClick={() => pick(item.id, props.onPick)}
                         >
                           <ItemPicture item={item} />
-                          {!item.silhouette && item.sub && <b>{item.sub}</b>}
+                          {item.count > 0 && <b>×{item.count}</b>}
                         </button>
                       ))}
                     </div>
@@ -121,23 +149,15 @@ export default function ItemsStage(props: Props) {
             ))}
           </section>
         </div>
-        {swap && (
-          <Swap
-            {...swap}
-            fontScale={fontScale}
-            reduceMotion={props.reduceMotion}
-            feel={feel}
-            onAction={() => void props.onSwap!().catch(fail)}
-            onBack={() => void props.onBack!().catch(fail)}
-          />
-        )}
       </div>
     </Watch>
   )
 }
 
+const show = (place: HTMLElement | null) => place?.scrollIntoView({ block: 'center' })
+
 /** 集合写真のように、前後の列をずらして並べる */
-function rows(items: SceneItem[], three: boolean) {
+function rows(items: Entry[], three: boolean) {
   const side = Math.round(items.length / 3)
   const back = three ? side : Math.ceil(items.length / 2)
   const front = three ? items.length - side : items.length

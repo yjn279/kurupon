@@ -1,19 +1,18 @@
-import { router, useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
+import { router } from 'expo-router'
+import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { acceptTrade, ApiError, cancelTrade, listMachines, listTrades, type Item, type Trade } from '@/lib'
+import { acceptTrade, ApiError, cancelTrade, listTrades, type Trade } from '@/lib'
 import TradesStage from '@/scenes/TradesStage'
-import { getting, giving, toScene } from '@/ui/items'
-import { useScene } from '@/ui/scene'
+import { farewell, getting, giving, toScene } from '@/ui/items'
+import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
+import { replyLost, useSwapped } from '@/ui/swapped'
 import { space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
-/** 応じる前、返事待ち、返事が届かず確かめる前、入れ替わった後 */
-type Step = 'ask' | 'busy' | 'unsure' | 'done'
-
+/** 応じる前、返事待ち、返事が届かず送り直す前 */
 const words = {
   ask: {
     title: 'とりかえますか？',
@@ -27,88 +26,59 @@ const words = {
     note: '入れ替わったかどうか、まだ分かりません。\nつながったら、確かめられます。',
     action: '確かめる',
   },
-  done: { title: '入れ替わりました', note: '', action: 'さわってみる', back: 'もどる' },
 }
-
-const listOpen = async () => (await listTrades()).filter(({ done }) => !done)
 
 /** 交換の一覧。左があなたの出す品、右がもらう品 */
 export default function Trades() {
   const { top } = useSafeAreaInsets()
   const { me } = useSession()
-  const [trades, setTrades] = useState<Trade[]>()
   const [picked, setPicked] = useState<Trade>()
-  const [step, setStep] = useState<Step>('ask')
+  const [step, setStep] = useState<keyof typeof words>('ask')
   const [signIn, setSignIn] = useState(false)
   const [height, setHeight] = useState(0)
-  const [error, setError] = useState<ApiError>()
-  const [notice, setNotice] = useState<ApiError>()
-  const scene = useScene(setError)
-  const load = useCallback(async () => {
-    setError(undefined)
-    await listOpen().then(setTrades).catch(setError)
-  }, [])
-  useFocusEffect(
-    useCallback(() => {
-      void load()
-    }, [load]),
-  )
+  const { data, setData, load, scene, trouble, notice, setNotice } = useLoaded(listTrades)
+  const swapped = useSwapped(picked ? undefined : data, load, setNotice)
 
-  /** 返事が届かなかったとき、手元の数で、入れ替わったかを確かめる */
-  async function settle({ id, give }: Trade) {
-    try {
-      const [open, machines] = await Promise.all([listOpen(), listMachines()])
-      const now = machines.flatMap(({ items }) => items).find((item) => item.id === give.id)
-      setTrades(open)
-      if (now && now.owned > give.owned) return setStep('done')
-      if (open.some((trade) => trade.id === id)) {
-        setStep('ask')
-        setNotice(new ApiError('network'))
-      } else {
-        setPicked(undefined)
-        setNotice(new ApiError('trade_unavailable'))
-      }
-    } catch {
-      setStep('unsure')
-    }
-  }
   async function accept(trade: Trade) {
     if (me.anonymous) return setSignIn(true)
-    setNotice(undefined)
     setStep('busy')
-    if (step === 'unsure') return settle(trade)
     try {
       await acceptTrade(trade.id)
-      setStep('done')
-    } catch (e) {
-      const { code } = e as ApiError
-      if (code === 'network' || code === 'unexpected') return settle(trade)
+      const { id, give, want } = trade
+      const mine = { ...trade, give: want, want: { ...give, owned: give.owned + 1 }, done: true }
+      setData((trades = []) => [mine, ...trades.filter((other) => other.id !== id)])
       setPicked(undefined)
-      setNotice(e as ApiError)
+    } catch (e) {
+      const error = e as ApiError
+      if (replyLost(error)) return setStep('unsure')
+      setPicked(undefined)
       await load()
+      setNotice(error)
     }
   }
+  /** 取り消す前に成立していたら、取り直した一覧に、成立した交換として入っている */
   async function cancel(id: string) {
-    setNotice(undefined)
-    let failure: ApiError | undefined
-    await cancelTrade(id).catch((e) => (failure = e))
-    try {
-      const open = await listOpen()
-      setTrades(open)
-      // 返事だけが届かず、一覧から消えていれば、取り消せている
-      if (failure?.code === 'trade_unavailable' || open.some((trade) => trade.id === id)) setNotice(failure)
-    } catch (e) {
-      setError(e as ApiError)
-    }
+    const failure = await cancelTrade(id).then(
+      () => undefined,
+      (e: ApiError) => e,
+    )
+    const trades = await load()
+    if (failure && trades?.some((trade) => trade.id === id && !trade.done)) setNotice(failure)
+  }
+  /** 引き継いだ後の持ち物で、同じ交換を見せ直す */
+  async function signedIn(id: string) {
+    const trades = await load()
+    const again = trades?.find((trade) => trade.id === id && trade.canAccept)
+    setPicked(again)
+    setSignIn(false)
+    if (trades && !again) setNotice(new ApiError('trade_unavailable'))
   }
 
-  if (error) return <Trouble error={error} onRetry={load} />
-  const pair = (give: Item, get: Item, id: string, ready: boolean) => ({
-    id,
-    give: ready ? giving(give) : toScene(give),
-    get: ready ? getting(get) : toScene(get),
-  })
+  if (trouble) return <Trouble error={trouble} onRetry={load} />
+  const trades = data?.filter(({ done }) => !done)
   const ready = trades?.filter(({ canAccept }) => canAccept) ?? []
+  const mine = trades?.filter(({ mine }) => mine) ?? []
+  const others = trades?.filter(({ mine, canAccept }) => !mine && !canAccept) ?? []
   return (
     <View style={{ flex: 1, paddingTop: top + space.medium }}>
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
@@ -120,52 +90,54 @@ export default function Trades() {
             lead={
               ready.length
                 ? `いま、${ready.length}件とりかえられます`
-                : trades.some(({ mine }) => !mine)
+                : others.length
                   ? 'いまとりかえられる物は、ありません'
-                  : 'いまは、だれも出していません。\n最初のひとりに、なりませんか'
+                  : mine.length
+                    ? 'いまあるのは、自分が出した物だけです'
+                    : 'いまは、だれも出していません。\n最初のひとりに、なりませんか'
             }
-            ready={ready.map((t) => pair(t.want, t.give, t.id, true))}
-            mine={trades.filter(({ mine }) => mine).map((t) => pair(t.give, t.want, t.id, false))}
-            others={trades
-              .filter(({ mine, canAccept }) => !mine && !canAccept)
-              .map((t) => pair(t.want, t.give, t.id, false))}
-            swap={
-              picked && {
-                ...words[step],
-                give: giving(picked.want),
-                get: getting(picked.give),
-                busy: step === 'busy',
-                done: step === 'done',
-              }
-            }
+            ready={bundle(ready).map(([t, count]) => ({ id: t.id, give: giving(t.want), get: getting(t.give), count }))}
+            mine={mine.map((t) => ({ id: t.id, give: toScene(t.give), get: toScene(t.want), count: 1 }))}
+            others={bundle(others).map(([t, count]) => ({
+              id: t.id,
+              give: toScene(t.want),
+              get: toScene(t.give),
+              count,
+            }))}
             onPick={async (id) => {
               setStep('ask')
               setPicked(trades.find((trade) => trade.id === id))
             }}
             onCancel={cancel}
             onShelf={async () => router.navigate('/shelf')}
-            onSwap={async () => {
-              if (step !== 'done') return accept(picked!)
-              setPicked(undefined)
-              router.push({ pathname: '/item/[id]', params: { id: picked!.give.id } })
-            }}
-            onBack={async () => {
-              setPicked(undefined)
-              if (step === 'done') await load()
-            }}
+            {...(swapped ?? {
+              swap: picked && {
+                ...words[step],
+                id: picked.id,
+                give: giving(picked.want),
+                get: getting(picked.give),
+                warning: step === 'ask' ? farewell(picked.want) : undefined,
+                busy: step === 'busy',
+                done: false,
+              },
+              onSwap: () => accept(picked!),
+              onBack: async () => setPicked(undefined),
+            })}
           />
         )}
       </View>
-      {signIn && (
-        <SignIn
-          close={() => setSignIn(false)}
-          onSignedIn={() => {
-            setSignIn(false)
-            void load()
-          }}
-        />
-      )}
+      {signIn && <SignIn close={() => setSignIn(false)} onSignedIn={() => void signedIn(picked!.id)} />}
       {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
   )
+}
+
+/** 同じ組み合わせは、いちばん古い1つにまとめ、件数を添える */
+function bundle(trades: Trade[]) {
+  const bundles = new Map<string, [Trade, number]>()
+  for (const trade of trades) {
+    const pair = trade.give.id + trade.want.id
+    bundles.set(pair, [trade, (bundles.get(pair)?.[1] ?? 0) + 1])
+  }
+  return [...bundles.values()]
 }

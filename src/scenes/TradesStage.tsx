@@ -6,7 +6,7 @@ import { useLive, type Common } from './live'
 import { Watch } from './Picture'
 import { Arrows, listCss, Side, Swap, type SwapView } from './Swap'
 
-type Pair = { id: string; give: SceneItem; get: SceneItem }
+type Pair = { id: string; give: SceneItem; get: SceneItem; count: number }
 type Props = Common & {
   title: string
   lead: string
@@ -33,8 +33,13 @@ const css =
 .trades button.pair:active .arrows { transform:scale(.92) }
 .play .heads { padding-top:${space.large}px; color:${color.quiet} }
 .play .why { width:100%; margin:0; padding:${space.large}px ${space.side}px 0; font-size:inherit; font-weight:800; text-align:left }
-.play .fromShelf { margin-bottom:${space.side}px }
 .play .nobody { width:40%; height:auto; margin:auto }
+.list { display:flex; flex-direction:column }
+.list .scroll { flex:1 1 0; width:100%; min-height:0; overflow-y:auto; overscroll-behavior:contain }
+.list .fixed { padding:${space.small}px 0 }
+.list .fixed:has(.main) { padding-bottom:${space.side}px }
+.list .fixed:not(:has(.main)) { border-top:1px solid ${color.line} }
+.arrows + small { display:block; color:${color.ink}; font-size:.88em; white-space:nowrap }
 `
 
 export default function TradesStage(props: Props) {
@@ -42,10 +47,13 @@ export default function TradesStage(props: Props) {
   const { feel, unlock, fail } = useLive(props)
   const none = ready.length + mine.length + others.length === 0
   const run = (work: Promise<void>) => void work.catch(fail)
-  const inside = ({ give, get }: Pair, live: boolean) => (
+  const inside = ({ give, get, count }: Pair, live: boolean) => (
     <>
       <Side item={give} />
-      <Arrows live={live} />
+      <span>
+        <Arrows live={live} />
+        {count > 1 && <small>{count}件</small>}
+      </span>
       <Side item={get} />
     </>
   )
@@ -53,8 +61,19 @@ export default function TradesStage(props: Props) {
     <Watch onError={props.onError}>
       <style>{css}</style>
       <div className="stage" style={{ height: props.height }} onPointerDownCapture={unlock}>
-        <div className="play" style={{ height: '100%' }} inert={!!swap}>
-          <section style={{ fontSize: size.machine * fontScale }}>
+        {swap && (
+          <Swap
+            key={swap.id}
+            {...swap}
+            fontScale={fontScale}
+            reduceMotion={props.reduceMotion}
+            feel={feel}
+            onAction={() => run(props.onSwap())}
+            onBack={() => run(props.onBack())}
+          />
+        )}
+        <div className="play list" style={{ height: '100%', fontSize: size.machine * fontScale }} inert={!!swap}>
+          <section className="scroll">
             <div className="top">
               <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
               <p style={{ fontSize: size.note * fontScale }}>{lead}</p>
@@ -73,7 +92,7 @@ export default function TradesStage(props: Props) {
                 <li key={pair.id}>
                   <button
                     className="pair"
-                    aria-label={`${pair.give.label}を出して、${pair.get.label}をもらう`}
+                    aria-label={`${pair.give.label}を出して、${pair.get.label}をもらう${pair.count > 1 ? ` ${pair.count}件` : ''}`}
                     onClick={() => {
                       feel('soft')
                       run(props.onPick(pair.id))
@@ -107,25 +126,17 @@ export default function TradesStage(props: Props) {
                 </li>
               ))}
             </ul>
+          </section>
+          <div className="fixed">
             <button
-              className={none ? 'fromShelf main' : 'fromShelf'}
+              className={none ? 'main' : undefined}
               style={{ fontSize: size.body * fontScale }}
               onClick={() => run(props.onShelf())}
             >
               たなの品を出す
             </button>
-          </section>
+          </div>
         </div>
-        {swap && (
-          <Swap
-            {...swap}
-            fontScale={fontScale}
-            reduceMotion={props.reduceMotion}
-            feel={feel}
-            onAction={() => run(props.onSwap())}
-            onBack={() => run(props.onBack())}
-          />
-        )}
       </div>
     </Watch>
   )

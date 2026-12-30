@@ -18,17 +18,17 @@ export function Trouble({ error, onRetry }: { error: ApiError; onRetry: () => vo
   )
 }
 
-/** 画面はそのままで、下に出す知らせ。押すと消える */
-export function Notice({ error, onClose }: { error: ApiError; onClose: () => void }) {
+/** 画面はそのままで、下の主ボタンのすぐ上に出す知らせ。押すと消える */
+export function Notice({ onClose, ...news }: { onClose: () => void } & ({ error: ApiError } | { say: string })) {
   const { bottom } = useSafeAreaInsets()
   return (
     <Pressable
       accessibilityRole="alert"
       accessibilityHint="押すと消えます"
       onPress={onClose}
-      style={[styles.notice, { bottom: bottom + size.tabBar + space.medium }]}
+      style={[styles.notice, { bottom: Math.max(space.medium, bottom) + size.button + 10 }]}
     >
-      <Text style={styles.noticeWords}>{messages[error.code]}</Text>
+      <Text style={styles.noticeWords}>{'say' in news ? news.say : messages[news.error.code]}</Text>
     </Pressable>
   )
 }

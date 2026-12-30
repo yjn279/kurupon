@@ -1,21 +1,23 @@
 import { router, useLocalSearchParams } from 'expo-router'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
-import { ApiError, listMachines, newId, offerTrade, type Item, type Machine } from '@/lib'
+import { ApiError, listMachines, newId, offerTrade, type Item } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
 import ItemStage from '@/scenes/ItemStage'
 import { Button, Screen, words as text } from '@/ui/Controls'
-import { getting, giving, toScene } from '@/ui/items'
-import { useScene } from '@/ui/scene'
+import { farewell, getting, giving, toScene } from '@/ui/items'
+import { useLoaded } from '@/ui/loaded'
+import { messages } from '@/ui/messages'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
+import { replyLost } from '@/ui/swapped'
 import { space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
 const words = {
   ask: {
     title: 'これで、いい？',
-    note: 'だれかが応じたら、入れ替わります。\n取り消しは、いつでもどうぞ。',
+    note: '取り消しは、成立するまで。\n入れ替わったら、戻せません。',
     action: '交換に出す',
     back: '選びなおす',
   },
@@ -30,61 +32,52 @@ const words = {
 /** 持っている品を眺め、交換に出す */
 export default function ItemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const { me } = useSession()
-  const [machines, setMachines] = useState<Machine[]>()
+  const { me, tell } = useSession()
   const [height, setHeight] = useState(0)
   const [choosing, setChoosing] = useState(false)
-  const [want, setWant] = useState<Item>()
+  /** 出す操作1回分。番号は、送り直しても変えない */
+  const [offer, setOffer] = useState<{ id: string; want: Item }>()
   const [step, setStep] = useState<keyof typeof words>('ask')
   const [signIn, setSignIn] = useState(false)
-  const [error, setError] = useState<ApiError>()
-  const [notice, setNotice] = useState<ApiError>()
-  const scene = useScene(setError)
-  const load = useCallback(async () => {
-    setError(undefined)
-    try {
-      const list = await listMachines()
-      if (!list.some(({ items }) => items.some((item) => item.id === id && item.owned))) {
-        throw new ApiError('not_owned')
-      }
-      setMachines(list)
-    } catch (e) {
-      setError(e as ApiError)
-    }
-  }, [id])
+  const {
+    data: machines,
+    load,
+    scene,
+    trouble,
+    notice,
+    setNotice,
+  } = useLoaded(async () => {
+    const list = await listMachines()
+    if (!list.some(({ items }) => items.some((item) => item.id === id && item.owned))) throw new ApiError('not_owned')
+    return list
+  })
+  /** 出す画面を開いたままか。離れた人は、返事が届いても動かさない */
+  const watching = useRef(false)
   useEffect(() => {
-    void load()
-  }, [load])
+    watching.current = choosing
+    return () => {
+      watching.current = false
+    }
+  }, [choosing])
 
   const machine = machines?.find(({ items }) => items.some((item) => item.id === id))
   const item = machine?.items.find((one) => one.id === id)
 
-  const offered = () => router.dismissTo('/trade')
-  /** 返事が届かなかったとき、出している数で、出せたかを確かめる */
-  async function settle(before: Item) {
-    try {
-      const now = (await listMachines()).flatMap(({ items }) => items).find((one) => one.id === id)
-      if (now && now.offered > before.offered) return offered()
-      setStep('ask')
-      setNotice(new ApiError('network'))
-    } catch {
-      setStep('unsure')
-    }
-  }
-  async function offer(give: Item) {
-    setNotice(undefined)
+  async function send(give: Item) {
     setStep('busy')
-    if (step === 'unsure') return settle(give)
-    try {
-      await offerTrade(newId(), give.id, want!.id)
-      offered()
-    } catch (e) {
-      const { code } = e as ApiError
-      if (code === 'network' || code === 'unexpected') return settle(give)
-      setWant(undefined)
-      setNotice(e as ApiError)
-      await load()
+    const error = await offerTrade(offer!.id, give.id, offer!.want.id).then(
+      () => undefined,
+      (e: ApiError) => e,
+    )
+    if (error && replyLost(error)) {
+      if (!watching.current) tell(`${give.name}を出せたかは、\n「こうかん」で分かります。`)
+      return setStep('unsure')
     }
+    if (!error && watching.current) return router.dismissTo('/trade')
+    tell(error ? messages[error.code] : `${give.name}を、交換に出しました。`)
+    setOffer(undefined)
+    setStep('ask')
+    await load()
   }
 
   const spare = item && item.owned > item.offered
@@ -92,11 +85,11 @@ export default function ItemScreen() {
   return (
     <Screen
       title={choosing ? 'なにが、ほしい？' : (machine?.name ?? '')}
-      onBack={choosing ? () => (want && step === 'ask' ? setWant(undefined) : setChoosing(false)) : undefined}
+      onBack={choosing ? () => (offer && step === 'ask' ? setOffer(undefined) : setChoosing(false)) : undefined}
     >
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-        {error ? (
-          <Trouble error={error} onRetry={load} />
+        {trouble ? (
+          <Trouble error={trouble} onRetry={load} />
         ) : (
           item &&
           height > 0 &&
@@ -112,17 +105,28 @@ export default function ItemScreen() {
                   id,
                   label: name,
                   sub: '',
-                  items: items.filter((one) => one.id !== item.id).map((one) => toScene(one)),
-                }))}
+                  items: items
+                    .filter((one) => one.id !== item.id)
+                    .map((one) => ({ ...getting(one), count: one.owned })),
+                }))
+                // 集めかけのセットを先に見せる
+                .sort((a, b) => Number(started(b)) - Number(started(a)))}
               swap={
-                want && { ...words[step], give: giving(item), get: getting(want), busy: step === 'busy', done: false }
+                offer && {
+                  ...words[step],
+                  id: offer.id,
+                  give: giving(item),
+                  get: getting(offer.want),
+                  warning: step === 'ask' ? farewell(item) : undefined,
+                  busy: step === 'busy',
+                  done: false,
+                }
               }
-              onPick={async (id) => {
-                setStep('ask')
-                setWant(machines!.flatMap(({ items }) => items).find((one) => one.id === id))
-              }}
-              onSwap={() => offer(item)}
-              onBack={async () => setWant(undefined)}
+              onPick={async (id) =>
+                setOffer({ id: newId(), want: machines!.flatMap(({ items }) => items).find((one) => one.id === id)! })
+              }
+              onSwap={() => send(item)}
+              onBack={async () => setOffer(undefined)}
             />
           ) : (
             <ItemStage
@@ -137,9 +141,14 @@ export default function ItemScreen() {
           ))
         )}
       </View>
-      {item && !error && !choosing && (
+      {item && !trouble && !choosing && (
         <View style={{ paddingHorizontal: space.side, gap: space.small }}>
-          {live && spare ? (
+          {step !== 'ask' ? (
+            <>
+              <Text style={text.note}>{words[step].title}</Text>
+              <Button primary label="つづきを見る" onPress={() => setChoosing(true)} />
+            </>
+          ) : live && spare ? (
             <Button primary label="交換に出す" onPress={() => (me.anonymous ? setSignIn(true) : setChoosing(true))} />
           ) : (
             <>
@@ -154,9 +163,12 @@ export default function ItemScreen() {
       {signIn && (
         <SignIn
           close={() => setSignIn(false)}
-          onSignedIn={() => {
+          onSignedIn={async () => {
+            // 引き継いだ後も手元に残る1個があれば、そのまま続ける
+            const list = await load()
+            const again = list?.flatMap(({ items }) => items).find((one) => one.id === id)
+            setChoosing(!!again && again.owned > again.offered)
             setSignIn(false)
-            void load()
           }}
         />
       )}
@@ -164,3 +176,6 @@ export default function ItemScreen() {
     </Screen>
   )
 }
+
+/** 1つでも持っているセットか */
+const started = ({ items }: { items: { count: number }[] }) => items.some(({ count }) => count)

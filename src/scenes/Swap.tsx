@@ -5,9 +5,13 @@ import type { useLive } from './live'
 import { ItemPicture, PICTURE } from './Picture'
 
 export type SwapView = {
+  /** 交換の番号 */
+  id: string
   give: SceneItem
   get: SceneItem
   title: string
+  /** 取り返しのつかないことを、強く伝える */
+  warning?: string
   note: string
   /** 下の大きなボタンと、その下のボタンの言葉 */
   action: string
@@ -17,7 +21,7 @@ export type SwapView = {
   done: boolean
 }
 
-type Props = SwapView & {
+type Props = Omit<SwapView, 'id'> & {
   fontScale: number
   reduceMotion: boolean
   feel: ReturnType<typeof useLive>['feel']
@@ -25,7 +29,7 @@ type Props = SwapView & {
   onBack: () => void
 }
 
-/** 品を並べる画面に共通の見た目 */
+/** 品を並べる画面に共通の見た目。絵ができるまでは、置き場所に床の影だけを出す */
 export const listCss = `
 @keyframes appear { from { opacity:0 } }
 .play h1 { margin:0; word-break:keep-all; font-weight:800; line-height:1.3; letter-spacing:-1px }
@@ -34,15 +38,19 @@ export const listCss = `
 .play .top p { padding:${space.small}px 0 0 }
 .pair { display:grid; grid-template-columns:1fr ${size.button}px 1fr; align-items:center; width:100%; padding:0 ${space.small}px; line-height:1.35 }
 .side { min-width:0; align-self:start }
-.side .photo { display:block; aspect-ratio:1; max-width:${PICTURE}px; margin:0 auto }
+.side .photo { display:block; position:relative; aspect-ratio:1; max-width:${PICTURE}px; margin:0 auto }
 .side img { display:block; width:100%; animation:appear ${motion.appear}ms }
-.side small { display:block; color:${color.quiet}; font-size:.88em }
+.side small { display:flex; justify-content:center; white-space:nowrap; color:${color.quiet}; font-size:.88em }
 .play .arrows { position:static; width:${size.button}px; height:${size.button}px; border-radius:50% }
+:is(.toy, .photo):not(:has(img))::before { content:''; position:absolute; inset:auto 12% 6%; height:18%; background:radial-gradient(closest-side, ${color.shade}, transparent) }
 .stage { position:relative; overflow:hidden }
 .swap { position:absolute; inset:0; z-index:9; display:flex; flex-direction:column; background:${color.ground}; font-family:-apple-system, system-ui, sans-serif; animation:appear ${motion.appear}ms }
-.swap .scroll { flex:1 1 0; min-height:0; overflow-y:auto; display:flex; flex-direction:column; align-items:center; padding-top:${space.large}px }
+/* 低い画面や大きい文字では、言葉を残して絵を縮める */
+.swap .scroll { flex:1 1 0; min-height:0; overflow:hidden auto; container-type:size; display:flex; flex-direction:column; align-items:center; padding-top:${space.medium}px }
+.swap .photo { max-width:min(${PICTURE}px, 50cqh - 56px) }
 .swap .pair { margin:auto 0 }
 .swap .fixed { padding:0 0 ${space.medium}px }
+.swap .fixed b { display:block; margin-bottom:${space.small}px; font-weight:800; font-size:1.2em; line-height:1.3 }
 @media (prefers-reduced-motion) { .play * { transition:none !important; animation:none !important } }
 `
 
@@ -88,7 +96,7 @@ export function Side({ item, note }: { item: SceneItem; note?: string }) {
 
 /** 出す物ともらう物を見せて、確かめる。済んだら、その場で行き違う */
 export function Swap(props: Props) {
-  const { give, get, title, note, action, back, busy, done, fontScale, reduceMotion, feel } = props
+  const { give, get, title, warning, note, action, back, busy, done, fontScale, reduceMotion, feel } = props
   const pair = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!done) return
@@ -99,10 +107,15 @@ export function Swap(props: Props) {
       easing: 'ease-in-out',
       fill: 'forwards',
     } as const
-    const middle = pair.current!.clientWidth / 2
     const box = right.getBoundingClientRect()
+    const title = pair.current!.previousElementSibling!.getBoundingClientRect()
+    const area = pair.current!.parentElement!.getBoundingClientRect()
+    const aside = pair.current!.clientWidth / 2 - (box.left + box.width / 2)
+    // 上下の空きに収まるところまで大きくする
+    const room = Math.max(0, Math.min(box.top - title.bottom, area.bottom - box.bottom))
+    const grow = Math.min(1.3, 1 + (room * 2) / box.height)
     left.animate([{}, { transform: 'translateX(70%) scale(.7)', opacity: 0 }], timing)
-    right.animate([{}, { transform: `translateX(${middle - (box.left + box.width / 2)}px) scale(1.3)` }], timing)
+    right.animate([{}, { transform: `translateX(${aside}px) scale(${grow})` }], timing)
   }, [done])
   return (
     <div className="play swap" role="dialog" aria-label={title}>
@@ -119,7 +132,10 @@ export function Swap(props: Props) {
         </div>
       </div>
       <div className="fixed" style={{ fontSize: size.machine * fontScale }}>
-        <p>{note}</p>
+        <p>
+          {warning && <b>{warning}</b>}
+          {note}
+        </p>
         <button className="main" style={{ fontSize: size.body * fontScale }} disabled={busy} onClick={props.onAction}>
           {action}
         </button>

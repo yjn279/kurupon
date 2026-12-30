@@ -286,7 +286,7 @@ async function named(page) {
   return second ? { name: second, seen: '？？？' } : { name: first, seen: first }
 }
 
-/** 1人目が出し、2人目が応じて、両方の棚で入れ替わる */
+/** 1人目が出し、2人目が応じて、両方に入れ替わったことを見せ、両方の棚に入る */
 async function trade(page, other, shoot, errors) {
   // 2人目が、無料の1回で別の機械の品を手に入れる
   await other.emulateMedia({ reducedMotion: 'reduce' })
@@ -303,7 +303,7 @@ async function trade(page, other, shoot, errors) {
 
   const mine = await named(page)
   const row = `${theirs.name}を出して、${mine.seen}をもらう`
-  async function offer() {
+  async function offer(meanwhile = async () => {}) {
     await tap(page, '交換に出す')
     await reading(page, 'なにが、ほしい？')
     const foods = page.locator('.group', { hasText: 'ちいさな食品サンプル' })
@@ -312,6 +312,7 @@ async function trade(page, other, shoot, errors) {
     await drawn(page, '.swap .side')
     await shoot('offer')
     await page.locator('.swap .main').tap()
+    await meanwhile()
     await reading(page, 'お相手を待っています')
     await drawn(page, '.side')
   }
@@ -322,14 +323,15 @@ async function trade(page, other, shoot, errors) {
   await offer()
   await shoot('offered')
 
-  // 取り消された後に応じると、専用の言葉が出て、一覧が新しくなる
+  // 本登録の後も、同じ交換を見せる。取り消された後に応じると、専用の言葉が出て、一覧が新しくなる
   await reload(other)
   await tap(other, row)
+  await tap(other, 'とりかえる')
+  await tap(other, 'Appleでサインイン')
+  await other.getByText('一度だけ、本登録').waitFor({ state: 'hidden' })
   await reading(other, 'とりかえますか？')
   await tap(page, `${mine.name}と${theirs.seen}の交換を取り消す`)
   await page.getByText('お相手を待っています').waitFor({ state: 'hidden' })
-  await tap(other, 'とりかえる')
-  await tap(other, 'Appleでサインイン')
   await tap(other, 'とりかえる')
   await reading(other, 'ひと足ちがい')
   await button(other, row).waitFor({ state: 'hidden' })
@@ -341,7 +343,22 @@ async function trade(page, other, shoot, errors) {
   await tab(page, 'たな')
   await page.getByRole('button', { name: mine.name }).tap()
   await wait(page, 'さわる')
-  await offer()
+  // 出した返事だけが届かないときは、同じ番号で送り直す。募集は1件のまま
+  await page.evaluate(() => {
+    const send = window.fetch
+    window.fetch = async function (input, ...args) {
+      if (!String(input).endsWith('/offer_trade')) return send.call(window, input, ...args)
+      window.fetch = send
+      await send.call(window, input, ...args)
+      throw new TypeError('通信切れ')
+    }
+  })
+  await offer(async () => {
+    await reading(page, '電波が切れました')
+    await shoot('unsure')
+    await tap(page, '確かめる')
+  })
+  assert.equal(await page.getByRole('button', { name: /の交換を取り消す/ }).count(), 1)
   await reload(other)
   await tap(other, row)
   await drawn(other, '.swap .side')
@@ -361,6 +378,11 @@ async function trade(page, other, shoot, errors) {
   await shoot('shelf-other', other)
   await other.close()
   await tab(page, 'たな')
+  await reading(page, '入れ替わりました')
+  await page.locator('.swap').getByText(theirs.name).waitFor()
+  await page.waitForTimeout(1000)
+  await shoot('swapped-offerer')
+  await tap(page, 'もどる')
   await owned(page, theirs.name)
   await drawn(page, '.toy')
   await shoot('shelf-traded')

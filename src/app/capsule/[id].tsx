@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { ApiError, listCapsules, openCapsule, type Capsule, type Item } from '@/lib'
 import ItemStage from '@/scenes/ItemStage'
+import { arrive } from '@/ui/arrival'
 import { Screen } from '@/ui/Controls'
 import { useScene } from '@/ui/scene'
 import { Trouble } from '@/ui/Trouble'
@@ -30,7 +31,9 @@ export default function CapsuleScreen() {
   async function open() {
     setError(undefined)
     try {
-      setItem(await openCapsule(id))
+      const opened = await openCapsule(id)
+      arrive(opened.id)
+      setItem(opened)
     } catch (e) {
       setError(e as ApiError)
     }

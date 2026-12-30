@@ -2,7 +2,12 @@ import { createContext, use, useCallback, useEffect, useState, type ReactNode } 
 import { type ApiError, getMe, type Me, startSession, watchPurchases } from '@/lib'
 import { Notice, Trouble } from './Trouble'
 
-const Session = createContext<{ me: Me; refreshMe: () => Promise<void> } | null>(null)
+const Session = createContext<{
+  me: Me
+  refreshMe: () => Promise<void>
+  /** どの画面にいても、下で伝える */
+  tell: (words: string) => void
+} | null>(null)
 
 /** いまの利用者と、サーバーから取り直す関数 */
 export const useSession = () => use(Session)!
@@ -11,6 +16,7 @@ export const useSession = () => use(Session)!
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
+  const [news, tell] = useState('')
   const refreshMe = useCallback(async () => setMe(await getMe()), [])
   const start = useCallback(() => {
     setError(null)
@@ -25,9 +31,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   if (!me) return error && <Trouble error={error} onRetry={start} />
   return (
-    <Session value={{ me, refreshMe }}>
+    <Session value={{ me, refreshMe, tell }}>
       {children}
       {error && <Notice error={error} onClose={() => setError(null)} />}
+      {news !== '' && <Notice say={news} onClose={() => tell('')} />}
     </Session>
   )
 }

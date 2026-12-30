@@ -1,30 +1,32 @@
-import { router, useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
+import { router } from 'expo-router'
+import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { listCapsules, listMachines, type ApiError, type Capsule, type Machine } from '@/lib'
+import { listCapsules, listMachines, listTrades, type Capsule } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
+import { takeArrival } from '@/ui/arrival'
 import { Button } from '@/ui/Controls'
 import { toScene } from '@/ui/items'
-import { useScene } from '@/ui/scene'
+import { useLoaded } from '@/ui/loaded'
+import { useSwapped } from '@/ui/swapped'
 import { space } from '@/ui/theme'
-import { Trouble } from '@/ui/Trouble'
+import { Notice, Trouble } from '@/ui/Trouble'
+
+async function read() {
+  const [machines, capsules, trades] = await Promise.all([listMachines(), listCapsules(), listTrades()])
+  return { machines, capsules, trades, arrived: takeArrival() }
+}
 
 /** 集めた品の棚 */
 export default function Shelf() {
   const { top } = useSafeAreaInsets()
-  const [[machines, capsules] = [], setBelongings] = useState<[Machine[], Capsule[]]>()
   const [height, setHeight] = useState(0)
-  const [error, setError] = useState<ApiError>()
-  const scene = useScene(setError)
-  const load = useCallback(() => {
-    setError(undefined)
-    Promise.all([listMachines(), listCapsules()]).then(setBelongings, setError)
-  }, [])
-  useFocusEffect(load)
+  const { data, load, scene, trouble, notice, setNotice } = useLoaded(read)
+  const swapped = useSwapped(data?.trades, load, setNotice)
 
-  if (error) return <Trouble error={error} onRetry={load} />
-  if (!machines || !capsules) return null
+  if (trouble) return <Trouble error={trouble} onRetry={load} />
+  if (!data) return null
+  const { machines, capsules, arrived } = data
   const owned = machines.flatMap(({ items }) => items).reduce((sum, item) => sum + item.owned, 0)
   // 何も無いときは、運営の機械1台分の影だけを見せる
   const empty = !owned && !capsules.length
@@ -37,6 +39,7 @@ export default function Shelf() {
         {height > 0 && (
           <ItemsStage
             {...scene}
+            {...swapped}
             height={height}
             title={owned ? 'うちのみんな' : 'まだ、からっぽ'}
             lead={
@@ -52,10 +55,12 @@ export default function Shelf() {
               label: name,
               sub: `${items.filter((item) => item.owned).length} / ${items.length}`,
               items: items.map((item) => ({
-                ...toScene(item, item.owned > 1 ? `×${item.owned}` : item.owned ? '' : 'まだ、いません'),
+                ...toScene(item, item.owned ? `手元に${item.owned}個` : 'まだ、いません'),
                 silhouette: !item.owned,
+                count: item.owned > 1 ? item.owned : 0,
               })),
             }))}
+            arrived={swapped ? undefined : arrived}
             onOpen={async (id) => router.push({ pathname: '/capsule/[id]', params: { id } })}
             onPick={async (id) => {
               const { owned, machineId } = machines.flatMap(({ items }) => items).find((item) => item.id === id)!
@@ -71,6 +76,7 @@ export default function Shelf() {
           <Button primary label="まわしにいく" onPress={() => router.navigate('/')} />
         </View>
       )}
+      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
   )
 }
