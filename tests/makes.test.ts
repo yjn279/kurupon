@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { admin, call, makeItem, newClient, placeSet, registeredUser, rejects, type User } from './helpers.ts'
+import { admin, call, execute, makeItem, newClient, placeSet, registeredUser, rejects, type User } from './helpers.ts'
 
 async function draft() {
   const user = await registeredUser()
@@ -125,4 +126,26 @@ test('作っている間に審査へ出たセットと消された品には、�
   })
   assert.equal(late.error?.message, 'invalid_set')
   assert.equal((await machine(user, set.id)).items.length, 3)
+})
+
+test('回数を使い切ったセットも、README の差し戻しで5回作り直せる', async () => {
+  const { user, set } = await draft()
+  await insertMakes(set.id, 20, { done_at: new Date().toISOString() })
+  await call(user, 'submit_set', { machine_id: set.id })
+
+  const statement = [...readFileSync('README.md', 'utf8').matchAll(/```sql\n([\s\S]*?)```/g)]
+    .flatMap((match) => match[1].split(';'))
+    .find((sql) => sql.includes("status = 'returned'"))!
+  const back = () => execute(statement.replace('<理由>', '名前を直してください').replace('<機械の番号>', set.id))
+  back()
+  assert.equal(await left(user, set.id), 5)
+  // 審査待ちでないセットには効かない
+  back()
+  assert.equal(await left(user, set.id), 5)
+
+  for (let i = 0; i < 5; i++) await makeItem(set.id, user, { itemId: set.items[0].id })
+  assert.equal((await begin(user, set.id)).error?.message, 'make_limit')
+  await call(user, 'submit_set', { machine_id: set.id })
+  back()
+  assert.equal(await left(user, set.id), 5)
 })

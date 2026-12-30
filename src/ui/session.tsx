@@ -2,10 +2,22 @@ import { useSegments } from 'expo-router'
 import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { type ApiError, getMe, type Me, startSession, watchPurchases } from '@/lib'
+import { type ApiError, getMe, type Me, onNewUser, startSession, watchPurchases } from '@/lib'
+import { takeArrival } from './arrival'
 import { messages } from './messages'
+import { forgetOnce } from './reply'
 import { Notices, post, Trouble } from './Trouble'
 import { color, size } from './theme'
+import { forgetTurns } from './turns'
+import { forgetWorkshop } from './workshop'
+
+// 利用者が変わるのは、匿名の利用者を作り直すときだけ。引き継ぎでは呼ばれず、残した物を使い続ける
+onNewUser(() => {
+  takeArrival()
+  forgetTurns()
+  forgetOnce()
+  forgetWorkshop()
+})
 
 const Session = createContext<{
   me: Me

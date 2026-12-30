@@ -300,6 +300,57 @@ for (const [name, reaches, answer] of lost) {
   })
 }
 
+test('利用者を作り直すときだけ、端末に残した物を捨てる合図が出る', async () => {
+  let forgotten = 0
+  /** アプリを開き直す */
+  const launch = () => {
+    const app = createApi(platform)
+    app.onNewUser(() => forgotten++)
+    return app
+  }
+  stored.clear()
+  let app = launch()
+  await app.startSession()
+  forgotten = 0
+  // 匿名の利用者が Apple でサインインし、開き直しても、残した物は使い続ける
+  await app.signInWithApple()
+  await launch().startSession()
+  newDevice()
+  app = launch()
+  await app.startSession()
+  forgotten = 0
+  await app.signInWithApple()
+  await launch().startSession()
+  assert.equal(forgotten, 0)
+
+  // 退会の返事が届かずに閉じて、開き直す
+  const real = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const response = await real(input, init)
+    if (String(input).endsWith('/delete-account')) throw new TypeError('offline')
+    return response
+  }
+  try {
+    await fails(app.deleteAccount(), 'network')
+  } finally {
+    globalThis.fetch = real
+  }
+  assert.equal(forgotten, 0)
+  await launch().startSession()
+  assert.equal(forgotten, 1)
+
+  // 別の端末で退会した
+  assert.ifError((await admin.auth.admin.deleteUser(saved().userId)).error)
+  await launch().startSession()
+  assert.equal(forgotten, 2)
+
+  // 退会の直後の読み込みの前に捨て終わっている
+  app = launch()
+  await app.startSession()
+  await app.deleteAccount()
+  assert.equal(forgotten, 3)
+})
+
 test('サーバーが返した失敗は unexpected で、network と分ける', async () => {
   stored.clear()
   await lib.startSession()

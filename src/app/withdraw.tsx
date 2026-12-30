@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { type ApiError, deleteAccount, getMe, listCapsules, listMachines, listTrades } from '@/lib'
-import { takeArrival } from '@/ui/arrival'
 import { Button, Phrases, Screen, Sheet, words } from '@/ui/Controls'
 import { lost, published, retained } from '@/ui/legal'
 import { reading } from '@/ui/LegalPage'
@@ -12,9 +11,6 @@ import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { color, size, space } from '@/ui/theme'
 import { Trouble } from '@/ui/Trouble'
-import { forgetOnce } from '@/ui/reply'
-import { forgetTurns } from '@/ui/turns'
-import { forgetWorkshop } from '@/ui/workshop'
 
 async function belongings() {
   const [me, machines, capsules, trades] = await Promise.all([getMe(), listMachines(), listCapsules(), listTrades()])
@@ -55,10 +51,6 @@ export default function Withdraw() {
       setStep('deleted')
       return
     }
-    takeArrival()
-    forgetTurns()
-    forgetOnce()
-    forgetWorkshop()
     tell('退会しました。')
     // 前の人の棚や作りかけの画面も、履歴ごと閉じる
     navigation.dispatch(CommonActions.reset({ ...navigation.getState(), index: 0, routes: [{ name: '(tabs)' }] }))

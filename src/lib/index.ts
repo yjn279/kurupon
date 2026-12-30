@@ -4,6 +4,7 @@ import { createApi } from './api.ts'
 import { platform } from './platform'
 
 export const {
+  onNewUser,
   startSession,
   signInWithApple,
   deleteAccount,

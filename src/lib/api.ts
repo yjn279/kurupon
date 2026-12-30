@@ -72,6 +72,12 @@ export function createApi(platform: Platform) {
     return data as Result
   }
 
+  let forget = () => {}
+  /** 利用者を作り直す前に呼ぶ。前の利用者の物を端末から捨てる */
+  function onNewUser(listener: () => void) {
+    forget = listener
+  }
+
   async function session() {
     const { data, error } = await client.auth.getSession()
     if (error) throw error
@@ -80,6 +86,8 @@ export function createApi(platform: Platform) {
 
   /** 保存しているログインは、新しい匿名の利用者に置き換わる */
   async function signInAnonymously() {
+    // ログインに失敗しても残らないように、先に捨てる
+    forget()
     const { error } = await client.auth.signInAnonymously()
     if (error) throw error
   }
@@ -196,6 +204,7 @@ export function createApi(platform: Platform) {
   }
 
   return {
+    onNewUser,
     startSession: guard(startSession),
     signInWithApple: guard(signInWithApple),
     deleteAccount: guard(deleteAccount),

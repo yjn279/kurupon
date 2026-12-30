@@ -11,6 +11,8 @@ create table public.sets (
   color text not null check (color ~ '^#[0-9a-fA-F]{6}$'),
   status text not null default 'draft' check (status in ('draft', 'pending', 'live', 'returned', 'closed')),
   note text,
+  -- このセットで言葉から作れる回数。運営が差し戻すときに増やす
+  make_limit int not null default 20,
   created_at timestamptz not null default now()
 );
 
@@ -177,12 +179,15 @@ create function public.make_running(created_at timestamptz, done_at timestamptz)
 language sql stable
 return done_at is null and created_at > now() - interval '2 minutes';
 
--- 1セットで言葉から作れるのは20回まで
+-- 言葉から作れる残りの回数
 create function public.makes_left(set_id uuid) returns int
 language sql stable
 return (
-  select 20 - count(*) from public.makes m
-  where m.set_id = makes_left.set_id and (m.done_at is not null or public.make_running(m.created_at, m.done_at))
+  select s.make_limit - (
+    select count(*) from public.makes m
+    where m.set_id = s.id and (m.done_at is not null or public.make_running(m.created_at, m.done_at))
+  )
+  from public.sets s where s.id = makes_left.set_id
 )::int;
 
 -- 表示と抽選は、この割合だけを使う
