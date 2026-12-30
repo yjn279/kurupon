@@ -1,6 +1,9 @@
-// Web 版をスマホの大きさで操作して、画面の画像を残す。ブラウザーのエラーが1件でもあれば失敗する。
+// Web 版をスマホの大きさで、初めて開いてから退会するまで一続きに操作して、画面の画像を残す。
+// ブラウザーのエラーが1件でもあれば失敗する。
 // npm run server、npm run store、npm run demo、npx expo start --web の後に実行する
+const { createClient } = require('@supabase/supabase-js')
 const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
 const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { chromium } = require('playwright')
@@ -70,14 +73,14 @@ async function main() {
     }
     await trade(page, await visitor(browser, errors), shoot, errors)
     console.log('trade')
-    await create(page, shoot, errors)
+    const machine = await create(page, shoot, errors)
     console.log('create')
-    for (const step of [moderation, reduced]) {
+    await review(page, shoot, machine)
+    console.log('review')
+    for (const step of [second, moderation, reduced, about]) {
       await step(page, shoot)
       console.log(step.name)
     }
-    await about(page, shoot)
-    console.log('about')
     assert.deepEqual(errors, [])
   } finally {
     await browser.close()
@@ -433,7 +436,10 @@ async function trade(page, other, shoot, errors) {
   await tab(page, 'まわす')
 }
 
-/** 言葉から品を作り、機械に並べて、審査に出す */
+/** 自分の機械の名前 */
+const MINE = '雨やどり商店'
+
+/** 言葉から品を作り、機械に並べて、審査に出す。機械の番号を返す */
 async function create(page, shoot, errors) {
   let asked = 0
   page.on('request', (request) => (asked += request.method() === 'POST' && request.url().endsWith('/make-item')))
@@ -447,10 +453,14 @@ async function create(page, shoot, errors) {
     await tap(page, '機械に入れる')
   }
   await tab(page, 'つくる')
+  await tap(page, '名前はまだない　なおす')
+  await page.locator('textarea').fill(MINE)
+  await tap(page, 'これにする')
   await page.locator('.painted img').waitFor()
   await shoot('make-start')
   await tap(page, '無料ではじめる')
   await reading(page, 'なにを、つくる？')
+  const machine = new global.URL(page.url()).pathname.split('/').at(-1)
   await tap(page, '言葉をまわす')
   assert.notEqual(await page.locator('textarea').inputValue(), '')
   await shoot('make-write')
@@ -467,19 +477,27 @@ async function create(page, shoot, errors) {
   await shoot('make-born')
   await tap(page, '機械に入れる')
 
+  // 返事だけが届かなくても、同じ番号で送り直して、1回分で1品だけができる
+  await tap(page, 'つぎの品をつくる')
+  for (let n = 0; n < 3; n++) await lose(page, '/make-item', n === 2)
+  await write('正座するたこ')
+  await reading(page, '電波が、途中で切れました')
+  await shoot('make-lost')
+  await wait(page, 'さわる')
+  await page.getByLabel('あと18回つくれます').waitFor()
+  await tap(page, '機械に入れる')
+
   // 断られた言葉は、訳を伝えて、1回分を減らす
   await tap(page, 'つぎの品をつくる')
   await write('どこかで見た顔[断る]')
   await reading(page, 'のみこめませんでした')
-  await page.getByLabel('あと18回つくれます').waitFor()
+  await page.getByLabel('あと17回つくれます').waitFor()
   assert.match(errors.pop(), /400/)
   await shoot('make-refused')
   await tap(page, 'やめる')
 
-  for (const words of ['正座するたこ', '残業中の扇風機']) {
-    await tap(page, 'つぎの品をつくる')
-    await make(words)
-  }
+  await tap(page, 'つぎの品をつくる')
+  await make('残業中の扇風機')
   await reading(page, '定番、あと1種')
   assert.equal(await page.getByRole('button', { name: '審査に出す' }).count(), 0)
   await tap(page, 'つぎの品をつくる')
@@ -505,7 +523,77 @@ async function create(page, shoot, errors) {
   await reading(page, 'あと3,000円です')
   await shoot('earnings')
   await tap(page, 'もどる')
+  return machine
+}
+
+/** 手元のデータベースを、運営として読み書きする */
+function connect() {
+  const { API_URL, SECRET_KEY } = JSON.parse(
+    execFileSync('node_modules/.bin/supabase', ['status', '-o', 'json', '--agent', 'no'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }),
+  )
+  const admin = createClient(API_URL, SECRET_KEY, { auth: { persistSession: false } })
+  return async (table, run) => {
+    const { data, error } = await run(admin.from(table))
+    if (error) throw error
+    return data
+  }
+}
+
+/** 運営が審査して並べ、ほかの人にコインで75回まわされて、収益を申請する */
+async function review(page, shoot, machine) {
+  const database = connect()
+  const [{ creator_id }] = await database('sets', (sets) =>
+    sets.update({ status: 'live' }).eq('id', machine).eq('status', 'pending').select('creator_id'),
+  )
+  const [{ id: item_id }] = await database('items', (items) => items.select('id').eq('set_id', machine).limit(1))
+  const rolls = Array.from({ length: 75 }, () => ({ item_id, creator_yen: 40 }))
+  await database('capsules', (capsules) => capsules.insert(rolls))
+
   await tab(page, 'まわす')
+  await page.getByRole('button', { name: MINE }).waitFor()
+  await drawn(page, '.machines button')
+  await shoot('live')
+  await tab(page, 'つくる')
+  await reading(page, '並んでいます')
+  await tap(page, '収益　3,000円')
+  await page.locator('input').fill('maker@example.com')
+  await shoot('payout')
+  // 返事だけが届かなくても、申請は1件だけ
+  for (let n = 0; n < 3; n++) await lose(page, '/request_payout', n === 2)
+  await tap(page, '3,000円を申請する')
+  await reading(page, 'つながったら、確かめます')
+  await shoot('payout-unsure')
+  await reading(page, '申請しました')
+  await shoot('paid-out')
+  const payouts = await database('payouts', (payouts) => payouts.select('yen').eq('user_id', creator_id))
+  assert.deepEqual(payouts, [{ yen: 3000 }])
+  await tap(page, '閉じる')
+  await wait(page, '収益　0円')
+}
+
+/** 2台目はコイン1枚。始まったか分からないまま戻り、もう一度始めても、1枚で1台 */
+async function second(page, shoot) {
+  await tap(page, 'もう1台つくる')
+  await reading(page, 'コインは戻りません')
+  await reading(page, '手持ち　9枚')
+  await page.locator('.painted img').waitFor()
+  await shoot('make-second')
+  for (let n = 0; n < 6; n++) await lose(page, '/start_set', n === 5)
+  await tap(page, 'コイン1枚ではじめる')
+  await reading(page, 'つながったら、確かめます')
+  await tap(page, 'もどる')
+  await tap(page, 'もう1台つくる')
+  await reading(page, 'まだ分かりません')
+  await shoot('make-second-unsure')
+  await tap(page, '確かめる')
+  await reading(page, 'なにを、つくる？')
+  await button(page, 'もどる').last().tap()
+  await tap(page, 'もどる')
+  await tab(page, 'まわす')
+  await wait(page, 'コイン 8枚')
 }
 
 async function moderation(page, shoot) {
@@ -588,6 +676,9 @@ async function about(page, shoot) {
   const me = await (await fresh).json()
   assert.ok(me.anonymous && me.freeRoll && me.coins === 0)
   await reading(page, '退会しました。')
+  // 前の人の頼み事と同意は、端末に残らない
+  const kept = await page.evaluate(() => ['makes', 'once', 'words-to-ai'].map((key) => localStorage.getItem(key)))
+  assert.deepEqual(kept, ['[]', null, null])
   await wait(page, 'コイン 0枚')
   await drawn(page, '.machines button')
   await shoot('restarted')

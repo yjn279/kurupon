@@ -32,6 +32,21 @@ npm test
 npx expo export --platform ios
 ```
 
+画面は、Web 版をスマホの大きさで、初めて開いてから退会するまで一続きに操作して確かめる。操作できない所か、ブラウザーのエラーが1件でもあれば失敗する。無料の1回、本登録、コインの購入、回す、棚、交換、言葉から作る、審査、収益の申請、通報とブロック、規約、退会の順に進み、途中で通信も落とす。
+
+```sh
+# 初めての1回だけ。操作に使うブラウザーを入れる
+npm install --no-save playwright && npx playwright install chromium
+
+npm run server
+npm run store          # 起動したままにする
+npm run demo
+npx expo start --web   # 起動したままにする
+npm run walk           # 画像は dist/walk に残る
+```
+
+やり直すときは `npm run server` から始める。立体を CPU で描く環境では20分ほどかかる。画像の置き場所と Web 版の URL は `npm run walk -- <置き場所> <URL>` で変えられる。
+
 ## 確認用の代役
 
 Web 版は iPhone の機能を代役に置き換える。Web 版は公開しない。
