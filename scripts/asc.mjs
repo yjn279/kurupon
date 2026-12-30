@@ -40,7 +40,12 @@ async function findAppId() {
   const { bundleIdentifier } = config.ios;
   const apps = await getAll(`/v1/apps?filter[bundleId]=${bundleIdentifier}`);
   const app = apps.find(({ attributes }) => attributes.bundleId === bundleIdentifier);
-  if (!app) throw new Error(`${bundleIdentifier} のアプリが App Store Connect にありません`);
+  if (!app) {
+    console.error(`${bundleIdentifier} のアプリが App Store Connect にありません。次の順で作ってから、もう一度実行してください。
+1. https://developer.apple.com/account/resources/identifiers で、Identifiers に ${bundleIdentifier} を「Sign in with Apple」を付けて登録する
+2. https://appstoreconnect.apple.com/apps の「+」→「新規 App」で、バンドル ID に ${bundleIdentifier} を選んで作る`);
+    process.exit(1);
+  }
   return app.id;
 }
 

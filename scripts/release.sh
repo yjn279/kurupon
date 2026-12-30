@@ -1,6 +1,5 @@
 #!/bin/bash
-# origin/main の先頭を TestFlight へ送り、GitHub のタグとリリースを付ける。
-# 使い方と必要な設定は README.md の「リリース」にある。
+# いまの HEAD（コミット済みの中身）の見本版を TestFlight へ送る。使い方と必要な設定は README.md にある。
 set -euo pipefail
 export LANG=en_US.UTF-8
 cd "$(dirname "$0")/.."
@@ -12,15 +11,17 @@ fail() {
 
 version=${1:-}
 [[ $version =~ ^0(\.(0|[1-9][0-9]*)){2}$ ]] || fail '使い方: scripts/release.sh 0.<minor>.<patch>'
-: "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_KEY_PATH:?}" "${EXPO_APPLE_TEAM_ID:?}"
+missing=
+for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH EXPO_APPLE_TEAM_ID; do
+  [[ -n ${!name:-} ]] || missing="$missing $name"
+done
+[[ -z $missing ]] || fail "環境変数が足りません:$missing"
+[[ -f $ASC_KEY_PATH ]] || fail "ASC_KEY_PATH の鍵のファイルがありません: $ASC_KEY_PATH"
+# 見本版は本番の設定を使わない。シェルに残っていても効かないようにする。
+unset APP_ENV
 
-latest=$(git ls-remote --refs --tags --sort=-v:refname origin 'refs/tags/v*' | sed -n '1s#.*/v##p')
-[[ $version != "$latest" && $(printf '%s\n' "$latest" "$version" | sort -V | tail -1) == "$version" ]] ||
-  fail "最新のタグ v${latest} より大きい版を指定してください"
-[[ $(gh api 'repos/{owner}/{repo}' --jq .permissions.push) == true ]] || fail 'gh に、このリポジトリへ書き込む権限がありません'
-
-git fetch --quiet origin main
-sha=$(git rev-parse origin/main)
+sha=$(git rev-parse HEAD)
+# アプリが App Store Connect に無ければ、ここで手順を出して止まる。
 build=$(node scripts/asc.mjs next-build)
 
 work=$(realpath "$(mktemp -d)")
@@ -28,17 +29,13 @@ trap '(($? == 0)) || echo "失敗しました。途中のファイルとログ: 
 echo "v${version}（ビルド ${build}、${sha}）をビルドして送ります。ログ: $work/build.log"
 
 git archive "$sha" | tar -x -C "$work"
-# 本番の設定は Git に無い。Expo が prebuild でも JS のまとめでも読む .env.local の名前で写す。
-[[ ! -f .env.production.local ]] || cp .env.production.local "$work/.env.local"
-# 本番の指定と版はビルドの中だけに置く（asc.mjs も app.config.ts を読むので、外へ出すと設定を求められる）。
+# 版とビルド番号はビルドの中だけに置く。
 # xcodebuild は鍵の ID を出力に含めるため、出力は画面に出さずファイルに残す。
 (
   cd "$work"
-  export APP_ENV=production APP_VERSION="$version" APP_BUILD_NUMBER="$build"
-  npm ci > build.log 2>&1
-  # 本番の設定が欠けていれば、ここで名前を画面に出して止まる。
-  npx expo config > /dev/null
-  exec >> build.log 2>&1
+  export APP_VERSION="$version" APP_BUILD_NUMBER="$build"
+  exec > build.log 2>&1
+  npm ci
 
   npx expo prebuild --platform ios --clean
   # Xcode の名前はアプリの名前から Expo が決めるので、作られた物を読む。
@@ -66,10 +63,8 @@ PLIST
 
 echo "ビルド ${build} を送りました。App Store Connect の処理を待ちます。"
 node scripts/asc.mjs wait "$version" "$build"
-url=$(gh release create "v$version" --target "$sha" --title "v$version" --generate-notes)
 
 rm -rf "$work"
 echo "版: $version"
 echo "ビルド番号: $build"
 echo "SHA: $sha"
-echo "リリース: $url"
