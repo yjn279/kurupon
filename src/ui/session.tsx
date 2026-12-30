@@ -3,7 +3,8 @@ import { createContext, use, useCallback, useEffect, useState, type ReactNode } 
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { type ApiError, getMe, type Me, startSession, watchPurchases } from '@/lib'
-import { Notice, Trouble } from './Trouble'
+import { messages } from './messages'
+import { Notices, post, Trouble } from './Trouble'
 import { color, size } from './theme'
 
 const Session = createContext<{
@@ -40,7 +41,6 @@ function Above({ children }: { children: ReactNode }) {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
-  const [news, tell] = useState('')
   const [unclaimed, setUnclaimed] = useState(false)
   const refreshMe = useCallback(async () => setMe(await getMe()), [])
   const start = useCallback(() => {
@@ -64,6 +64,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     )
   }, [started, refreshMe])
 
+  useEffect(() => {
+    if (started && error) return post(messages[error.code], () => setError(null))
+  }, [started, error])
+
   const spend = useCallback(
     (pay: 'free' | 'coin') =>
       setMe((me) => me && (pay === 'free' ? { ...me, freeRoll: false } : { ...me, coins: me.coins - 1 })),
@@ -79,11 +83,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     )
   }
   return (
-    <Session value={{ me, refreshMe, tell, spend, unclaimed, setUnclaimed }}>
+    <Session value={{ me, refreshMe, tell: post, spend, unclaimed, setUnclaimed }}>
       {children}
       <Above>
-        {error && <Notice error={error} onClose={() => setError(null)} />}
-        {news !== '' && <Notice say={news} onClose={() => tell('')} />}
+        <Notices />
       </Above>
     </Session>
   )

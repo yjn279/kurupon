@@ -5,7 +5,7 @@ import { ApiError, listMachines, replyLost, roll, COIN_YEN, type Capsule, type M
 import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
-import { percent } from '@/ui/items'
+import { percent } from '@/ui/format'
 import { MachineMenu } from '@/ui/MachineMenu'
 import { messages, openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'

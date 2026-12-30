@@ -316,12 +316,18 @@ const moods: [after: number, words: string][] = [
   [0, 'かみくだいています'],
 ]
 
-function Mood({ state, at }: NonNullable<HandView['capsule']>) {
+/** 作り始めてからの長さ */
+function useWaited(at?: number) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
+  return at ? Math.max(0, now - at) : 0
+}
+
+function Mood({ state, at }: NonNullable<HandView['capsule']>) {
+  const waited = useWaited(at)
   const words =
     state === 'waiting'
       ? '順番を、待っています'
@@ -329,11 +335,12 @@ function Mood({ state, at }: NonNullable<HandView['capsule']>) {
         ? '電波が、途中で切れました'
         : state === 'made'
           ? 'ごくり。'
-          : moods.find(([after]) => now - (at ?? now) >= after)![1]
+          : moods.find(([after]) => waited >= after)![1]
   return <span style={{ fontSize: '.75em', wordBreak: 'keep-all' }}>{words}</span>
 }
 
-function Lead({ state, words, failure, shut }: NonNullable<HandView['capsule']> & { shut: boolean }) {
+function Lead({ state, at, words, failure, shut }: NonNullable<HandView['capsule']> & { shut: boolean }) {
+  const waited = useWaited(at)
   if (state === 'failed')
     return (
       !shut && (
@@ -350,7 +357,8 @@ function Lead({ state, words, failure, shut }: NonNullable<HandView['capsule']> 
         ? 'いまの品ができたら、食べはじめます'
         : state === 'unsure'
           ? 'できているか、確かめています。\nつくりなおさなくて平気です'
-          : '長くても1分。\nほかの品を見ていても平気です'}
+          : (waited < 60_000 ? 'ふつうは、1分以内です。' : 'いつもより、かかっています。') +
+            '\nほかの品を見ていても平気です'}
     </span>
   )
 }

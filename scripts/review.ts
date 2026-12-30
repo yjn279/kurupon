@@ -46,6 +46,7 @@ code { font-size:15px; font-weight:400; user-select:all }
 ul { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:32px 16px; margin:24px 0 0; padding:0; list-style:none }
 li img { display:inline-block; width:50%; aspect-ratio:1 }
 b { display:block; font-size:18px }
+p { margin:0 }
 i { color:#193fff; font-style:normal; font-size:13px }
 .error { color:#d9143a; white-space:pre-wrap }
 </style>
@@ -80,6 +81,9 @@ for (const { id, name, color, items } of sets) {
     if (item.secret) add(entry, 'i', 'シークレット')
     add(entry, 'b', item.name)
     add(entry, 'span', '「' + item.words + '」')
+    // 小さい文字や、重なって隠れた文字も読めるように
+    const written = item.recipe.parts.flatMap(({ text }) => text ?? [])
+    if (written.length) add(entry, 'p', '品の中の文字：' + written.join('、'))
     // 裏に書かれた文字も見えるように、前と後ろから撮る
     drawings.push([entry, async () => {
       const model = buildToy(item.recipe)

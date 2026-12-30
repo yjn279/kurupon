@@ -42,7 +42,7 @@ export default function TabsLayout() {
           tabBarIcon: icon(require('@/ui/images/create.png')),
           // 頼んだ品の結果が出たことを、ほかの画面にいる人に点で知らせる
           tabBarBadge: news ? '' : undefined,
-          tabBarBadgeStyle: { backgroundColor: color.free, minWidth: 10, height: 10, borderRadius: 5 },
+          tabBarBadgeStyle: { backgroundColor: color.press, minWidth: 10, height: 10, borderRadius: 5 },
           tabBarAccessibilityLabel: news ? 'つくる、頼んだ品の結果が出ています' : undefined,
         }}
       />

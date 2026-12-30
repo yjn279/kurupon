@@ -13,11 +13,12 @@ ${photoCss}
 .machines button:active .photo { transform: scale(.96) }
 .machines .photo { width: min(${MACHINE}px, 100%); margin-bottom: ${-space.small}px; transition: transform ${motion.appear}ms }
 .machines small { display: block; color: ${color.quiet}; font-size: .88em }
+.machines .call { color: ${color.press} }
 `
 
 type Props = Omit<Common, 'height'> & {
-  /** sample は、機械の窓に載せる品。note は、名前の下に添える言葉 */
-  machines: { id: string; name: string; color: string; sample: Recipe; note?: string }[]
+  /** sample は、機械の窓に載せる品。note は、名前の下に添える言葉。call は、それが次にできること */
+  machines: { id: string; name: string; color: string; sample: Recipe; note?: string; call?: boolean }[]
   onPick: (machineId: string) => Promise<void>
 }
 
@@ -31,7 +32,7 @@ export default function MachinesStage({ machines, fontScale, drawing, onPick, on
             <button type="button" onClick={() => void onPick(machine.id)}>
               <MachinePicture color={machine.color} sample={machine.sample} />
               {machine.name}
-              {machine.note && <small>{machine.note}</small>}
+              {machine.note && <small className={machine.call ? 'call' : undefined}>{machine.note}</small>}
             </button>
           </li>
         ))}

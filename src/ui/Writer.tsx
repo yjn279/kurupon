@@ -52,7 +52,7 @@ export const Field = (props: TextInputProps) => (
     multiline
     submitBehavior="blurAndSubmit"
     returnKeyType="done"
-    placeholderTextColor={color.faint}
+    placeholderTextColor={color.quiet}
     selectionColor={color.press}
     {...props}
     style={[styles.field, props.style]}

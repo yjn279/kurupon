@@ -6,8 +6,6 @@ export const color = {
   quiet: '#5f626b',
   shade: '#12193355',
   line: '#dcdde1',
-  /** 書き出しの例 */
-  faint: '#b4b7c0',
   /** 押す所 */
   press: '#193fff',
   onPress: '#ffffff',

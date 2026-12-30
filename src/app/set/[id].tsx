@@ -5,19 +5,18 @@ import { ApiError, removeItem, saveSet, submitSet, WORDS_MAX, type Item, type Ma
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
 import { Button, Screen, Sheet, Waiting, words } from '@/ui/Controls'
-import { percent, toScene } from '@/ui/items'
+import { percent } from '@/ui/format'
+import { toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
 import { drawWords } from '@/ui/samples'
-import { canEdit, countOf, standing } from '@/ui/sets'
+import { canEdit, countOf, NAME_MAX, STANDARD, standing } from '@/ui/sets'
 import { useOnce } from '@/ui/settle'
 import { color, size, space } from '@/ui/theme'
 import { Trouble } from '@/ui/Trouble'
 import { dismiss, isOpen, loadWorkshop, makesLeft, order, useWorkshop, type Job } from '@/ui/workshop'
 import { Writer } from '@/ui/Writer'
 
-/** 品名とセットの名前の長さ */
-const NAME_MAX = 20
 /** 言葉を AI に送ることへの同意。1度だけ聞く */
 const AGREED = 'words-to-ai'
 const consent = {
@@ -33,7 +32,7 @@ const failures: Partial<Record<ApiError['code'], [title: string, note: string]>>
   words_refused: ['のみこめませんでした', messages.words_refused],
   make_failed: ['形になりませんでした', messages.make_failed],
   make_limit: ['おなかが、いっぱいです', messages.make_limit],
-  network: ['品は、できていませんでした', '電波が、途中で切れました。'],
+  network: ['品は、できていませんでした', '電波が、途中で切れました。\n回数は、減っていません。'],
 }
 
 /** 書いている物。words は言葉、name は品名、dress は機械の名前 */
@@ -58,7 +57,7 @@ export default function SetScreen() {
   const [dress, setDress] = useState<{ name: string; color: string }>()
   const [sheet, setSheet] = useState<'more' | 'remove' | 'submit'>()
   const [busy, setBusy] = useState(false)
-  const { load, scene, trouble, notice, setNotice } = useLoaded(loadWorkshop)
+  const { data, load, scene, trouble, notice, setNotice } = useLoaded(loadWorkshop)
 
   const machine = machines?.find((one) => one.id === id)
   const jobs = all.filter((job) => job.machineId === id)
@@ -74,34 +73,31 @@ export default function SetScreen() {
     async () => (await loadWorkshop()).some((one) => one.id === id && !canEdit(one)) || undefined,
   )
 
-  if (trouble && !(machines && notice))
+  if (trouble && !(machine && notice))
     return (
       <Frame>
         <Trouble error={trouble} onRetry={load} />
       </Frame>
     )
-  if (!machines)
-    return (
-      <Frame>
-        <Waiting />
-      </Frame>
-    )
   if (!machine)
     return (
       <Frame>
-        <Trouble error={new ApiError('machine_unavailable')} onRetry={load} />
+        {/* 始めたばかりの機械は、取り直すまで並びに無い */}
+        {data ? <Trouble error={new ApiError('machine_unavailable')} onRetry={load} /> : <Waiting />}
       </Frame>
     )
 
   const left = makesLeft(machine, all)
   const { standard, secret } = countOf(machine)
-  const { title, lead, ready } = standing(machine, jobs)
+  const { title, lead, ready, end } = standing(machine, jobs)
   const job = jobs.find((one) => one.id === held)
   const item = machine.items.find((one) => one.id === (job ? job.made : held))
   /** 品はできたが、まだカプセルの中 */
   const hatching = job?.state === 'made' && born !== job.id
   // まだカプセルの中の品は、機械の窓にも出さない
   const sample = machine.items.find(({ id }) => !jobs.some(({ made }) => made === id))?.recipe ?? BLANK
+  /** 言葉のせいで、できなかった。同じ言葉でもう一度は勧めない */
+  const reword = job?.failure === 'words_refused' || job?.failure === 'make_failed'
   const ripe = jobs.find((one) => one.state === 'made' && one.id !== held)
 
   function write(next: Writing, words = '') {
@@ -122,15 +118,22 @@ export default function SetScreen() {
     if (job?.state === 'made') dismiss(job.id)
     setHeld(undefined)
   }
-  /** 並びの全部を保存して、サーバーの答えを見せる。保存できたら true を返す */
+  /**
+   * 並びの全部を保存して、サーバーの答えを見せる。保存できたら true を返す。
+   * 作り直しで変わったばかりの名前を古い物で上書きしないように、直前に取り直した並びから始める
+   */
   async function save(change: (now: SetDraft) => SetDraft) {
     setBusy(true)
     setNotice(undefined)
-    const items = machine!.items.map(({ id, name, secret }) => ({ id, name: name!, secret }))
-    const saved = await saveSet(id, change({ name: machine!.name, color: machine!.color, items })).then(
-      () => true,
-      setNotice,
-    )
+    const saved = await loadWorkshop()
+      .then((all) => {
+        const { name, color, items } = all.find((one) => one.id === id)!
+        return saveSet(
+          id,
+          change({ name, color, items: items.map(({ id, name, secret }) => ({ id, name: name!, secret })) }),
+        )
+      })
+      .then(() => true, setNotice)
     await loadWorkshop().catch(setNotice)
     setBusy(false)
     return saved
@@ -147,7 +150,6 @@ export default function SetScreen() {
   }
 
   const again = (words: string, itemId?: string) => write({ kind: 'words', itemId }, words)
-  const more = left > 0 && <Button label="つぎの言葉を書く" onPress={() => write({ kind: 'words' })} />
 
   return (
     <Screen
@@ -188,8 +190,8 @@ export default function SetScreen() {
             odds={odds(machine)}
             seats={seatsOf(machine, jobs)}
             vacant={
-              editable
-                ? Math.max(left > 0 ? 1 : 0, 4 - standard - jobs.filter((one) => !one.itemId && !one.made).length)
+              editable && left > 0
+                ? Math.max(1, STANDARD.min - standard - jobs.filter((one) => !one.itemId && !one.made).length)
                 : 0
             }
             editable={editable}
@@ -219,7 +221,7 @@ export default function SetScreen() {
           </>
         ) : job && (isOpen(job) || hatching) ? (
           <>
-            {left > 0 && <Button primary label="つぎの言葉を書く" onPress={() => write({ kind: 'words' })} />}
+            {left > 0 && <Button primary label="つぎの品をつくる" onPress={() => write({ kind: 'words' })} />}
             <View style={styles.row}>
               {ripe ? (
                 <Button label="できた品を見る" onPress={() => setHeld(ripe.id)} />
@@ -240,15 +242,13 @@ export default function SetScreen() {
         ) : job?.state === 'failed' ? (
           <>
             {left > 0 &&
-              (job.failure === 'words_refused' ? (
+              (reword ? (
                 <Button primary label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />
               ) : (
                 <Button primary label="もう一度つくる" onPress={() => send(job.words, job.itemId)} />
               ))}
             <View style={styles.row}>
-              {left > 0 && job.failure !== 'words_refused' && (
-                <Button label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />
-              )}
+              {left > 0 && !reword && <Button label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />}
               <Button
                 label="やめる"
                 onPress={() => {
@@ -271,14 +271,24 @@ export default function SetScreen() {
           </>
         ) : editable ? (
           <>
-            {left < 1 && <Text style={words.note}>{messages.make_limit}</Text>}
-            {standard < 4 ? (
-              left > 0 && <Button primary label="つぎの品をつくる" onPress={() => write({ kind: 'words' })} />
-            ) : (
-              <>
-                {more}
-                <Button primary label="審査に出す" disabled={!ready} onPress={() => setSheet('submit')} />
-              </>
+            {left < 1 && !end && <Text style={words.note}>{messages.make_limit}</Text>}
+            {left > 0 && (
+              <Button
+                primary={standard < STANDARD.min}
+                label="つぎの品をつくる"
+                onPress={() => write({ kind: 'words' })}
+              />
+            )}
+            {end === 'over' && <Button primary label="つくるにもどる" onPress={() => router.dismissTo('/create')} />}
+            {end === 'secret' && (
+              <Button
+                primary
+                label="シークレットの品を見る"
+                onPress={() => setHeld(machine.items.find(({ secret }) => secret)!.id)}
+              />
+            )}
+            {standard >= STANDARD.min && (
+              <Button primary label="審査に出す" disabled={!ready} onPress={() => setSheet('submit')} />
             )}
           </>
         ) : (
@@ -298,7 +308,7 @@ export default function SetScreen() {
           value={writing.itemId ? text : draft}
           onChange={writing.itemId ? setText : setDraft}
           max={WORDS_MAX}
-          placeholder="正座するタコ"
+          placeholder="例：正座するタコ"
           note={writing.itemId ? 'いまの品と、入れ替わります。' : undefined}
           action={writing.itemId ? 'つくりなおす' : 'つくる'}
           tools={<Left count={left} />}
@@ -359,7 +369,10 @@ export default function SetScreen() {
             </>
           ) : (
             <>
-              <Text style={words.body}>この品は、もどせません。{'\n'}つくった1回も、もどりません。</Text>
+              <Text style={words.body}>
+                この品は、もどせません。{'\n'}つくった1回も、もどりません。
+                {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
+              </Text>
               <Button primary label="はずす" disabled={busy} onPress={() => remove(item)} />
             </>
           )}
@@ -368,7 +381,7 @@ export default function SetScreen() {
       {sheet === 'submit' && (
         <Sheet title="これで、いい？" busy={submission.busy} close={() => setSheet(undefined)}>
           <Text style={words.body}>
-            定番{standard}種{secret > 0 && `と、シークレット${secret}種`}。{'\n'}運営が中を見て、よければ並びます。
+            「{machine.name}」{'\n'}定番{standard}種{secret > 0 && `と、シークレット${secret}種`}
           </Text>
           <Text style={words.note}>
             {submission.unsure
@@ -376,8 +389,8 @@ export default function SetScreen() {
               : submission.error
                 ? submission.error.code === 'invalid_set'
                   ? 'まだ中で動いている品があるようです。\n5分ほどおいて、もう一度どうぞ。'
-                  : messages[submission.error.code] + '\nまだ、出していません。'
-                : '待つあいだは、直せません。'}
+                  : messages[submission.error.code] + (submission.undone ? '\nまだ、出していません。' : '')
+                : '運営が見て、よければ並びます。\n並んだ後は、名前も中身も直せません。'}
           </Text>
           <Button
             primary
@@ -422,7 +435,7 @@ function odds({ items }: Machine) {
 function seatsOf(machine: Machine, jobs: Job[]) {
   const capsule = ({ id, state }: Job) => ({
     id,
-    label: { waiting: '順番待ち', making: 'もぐもぐ中', unsure: '電波待ち', made: 'できました', failed: 'できません' }[
+    label: { waiting: '順番待ち', making: 'もぐもぐ中', unsure: '電波待ち', made: 'あけてみる', failed: 'できません' }[
       state
     ],
     sub: '',

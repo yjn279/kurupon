@@ -46,7 +46,7 @@ const css =
 .play .shopfront { display:flex; align-items:center; width:100%; padding:0 ${space.side}px 0 ${space.small}px; text-align:left }
 .shopfront .photo { flex:0 1 ${MACHINE}px; width:45% }
 .shopfront > div { flex:1; min-width:0; word-break:keep-all }
-.play h1 { margin:0; font-weight:800; line-height:1.3; letter-spacing:-1px }
+.play h1 { margin:0; white-space:pre-line; font-weight:800; line-height:1.3; letter-spacing:-1px }
 .play .shopfront p { margin:0; padding:${space.small}px 0 0; white-space:pre-line }
 .play .shopfront button { padding:0; text-align:left }
 .play .message { width:100%; margin:0; padding:${space.medium}px ${space.side}px; border-top:1px solid ${color.line}; text-align:left; white-space:pre-line }
@@ -55,10 +55,11 @@ const css =
 .play .seats { display:flex; flex-wrap:wrap; justify-content:center; width:100%; margin:0; padding:0 ${space.small}px ${space.large}px; list-style:none; line-height:1.3 }
 .seats li { width:25% }
 .seats.wide li { width:33.33% }
-.play .seat { width:100%; padding:0 2px ${space.small}px; color:${color.ink}; font-size:inherit; font-weight:700; letter-spacing:-.04em }
+.play .seat { width:100%; padding:0 6px ${space.small}px; color:${color.ink}; font-size:inherit; font-weight:700; letter-spacing:-.04em }
 .seat .place { display:block; position:relative; width:min(92px,100%); aspect-ratio:1; margin:auto; transition:transform ${motion.appear}ms }
 .seat:active .place { transform:translateY(-6px) }
 .seat small { display:block; color:${color.press}; font-size:.92em }
+.seat .ready { color:${color.press} }
 .seat .lively .photo { animation:munch 1.8s infinite; transform-origin:50% 88% }
 .empty .place::before { content:''; position:absolute; left:14%; right:14%; bottom:12%; height:26%; border:2px solid ${color.line}; border-radius:50% }
 .play .plus { display:block; position:absolute; inset:0; font-size:34px; font-weight:400; line-height:1.9; color:${color.press} }
@@ -122,8 +123,7 @@ export default function MakeStage(props: Props) {
                           <CapsulePicture color={props.color} />
                         </span>
                       )}
-                      <span>
-                        {'capsule' in seat && seat.capsule.ready && <i className="dot" />}
+                      <span className={'capsule' in seat && seat.capsule.ready ? 'ready' : undefined}>
                         {seat.label}
                       </span>
                       {seat.sub && <small>{seat.sub}</small>}

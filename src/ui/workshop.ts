@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { listMachines, makeItem, newId, type ApiError, type Machine } from '@/lib'
+import { ApiError, listMachines, makeItem, newId, type Machine } from '@/lib'
 
 // 言葉から品を作る場所。頼んだ言葉を順番に1つずつ AI に渡し、画面を閉じても続ける。
 // 頼んだ事は端末に残し、返事が届かなかった回も、アプリを開き直した後も、できたかどうかをサーバーで確かめる
@@ -95,29 +95,38 @@ async function work() {
 }
 
 async function run(job: Job) {
-  const { id, machineId, words, itemId } = job
-  if (job.before) return settle(job, job.before)
-  let before: Job['before']
+  const { id } = job
   try {
-    const machine = mine(await listMachines()).find((one) => one.id === machineId)
-    if (!machine) return dismiss(id)
-    before = {
-      at: Date.now(),
-      left: machine.makesLeft!,
-      ids: machine.items.map((item) => item.id),
-      recipe: recipeOf(machine, itemId),
-    }
-    set({ jobs: change(id, { state: 'making', before }) })
-    const item = await makeItem(newId(), machineId, words, itemId)
-    set({ machines: await fresh(id), jobs: change(id, { state: 'made', made: item.id }) })
+    const made = job.before ? await settle(job, job.before) : await send(job)
+    if (made) set({ machines: await fresh(id), jobs: change(id, { state: 'made', made }) })
   } catch (error) {
-    const { code } = error as ApiError
-    if (!before) return set({ jobs: change(id, { state: 'failed', failure: code }) })
-    if (code === 'network' || code === 'unexpected') {
-      set({ jobs: change(id, { state: 'unsure' }) })
-      return settle(job, before)
-    }
-    set({ machines: await fresh(id), jobs: change(id, { state: 'failed', failure: code }) })
+    const fail = ({ code }: ApiError, now?: Machine[]) =>
+      set({ machines: now ?? state.machines, jobs: change(id, { state: 'failed', failure: code }) })
+    const failure = error as ApiError
+    if (failure.code === 'network') return fail(failure)
+    // 断られた回も1回に数えるので、残りを取り直してから伝える
+    await fresh(id).then((now) => fail(failure, now), fail)
+  }
+}
+
+/** AI に渡して、できた品の番号を返す。待つ間に片付けられた頼み事は、渡さない */
+async function send({ id, machineId, words, itemId }: Job) {
+  const machine = mine(await listMachines()).find((one) => one.id === machineId)
+  if (!state.jobs.some((job) => job.id === id)) return
+  if (!machine) return dismiss(id)
+  const before = {
+    at: Date.now(),
+    left: machine.makesLeft!,
+    ids: machine.items.map((item) => item.id),
+    recipe: recipeOf(machine, itemId),
+  }
+  set({ jobs: change(id, { state: 'making', before }) })
+  try {
+    return (await makeItem(newId(), machineId, words, itemId)).id
+  } catch (error) {
+    if ((error as ApiError).code !== 'network') throw error
+    set({ jobs: change(id, { state: 'unsure' }) })
+    return settle({ id, machineId, words, itemId, state: 'unsure' }, before)
   }
 }
 
@@ -130,29 +139,29 @@ const rest = () => new Promise((resolve) => setTimeout(resolve, INTERVAL))
 
 /** 自分の機械を取り直す。電波が切れている間は、つながるまで待つ */
 async function fresh(id: string): Promise<Machine[]> {
-  const machines = await listMachines().then(mine, () => undefined)
-  if (machines) return machines
+  try {
+    return mine(await listMachines())
+  } catch (error) {
+    if ((error as ApiError).code !== 'network') throw error
+  }
   set({ jobs: change(id, { state: 'unsure' }) })
   await rest()
   return fresh(id)
 }
 
 /**
- * 返事が届かなかった回の結果を、サーバーにある品で決める。もう一度は頼まない。
+ * 電波が切れた回の結果を、サーバーにある品で決める。もう一度は頼まない。
  * 残りの回数は、ほかの端末で作った分でも変わるので、判断に使わない
  */
 async function settle({ id, machineId, itemId }: Job, before: NonNullable<Job['before']>) {
   while (state.jobs.some((job) => job.id === id)) {
-    const machines = await fresh(id)
-    const machine = machines.find((one) => one.id === machineId)
+    const machine = (await fresh(id)).find((one) => one.id === machineId)
     if (!machine) return dismiss(id)
     const made = itemId
       ? recipeOf(machine, itemId) !== before.recipe && itemId
       : machine.items.find((item) => !before.ids.includes(item.id))?.id
-    if (made) return set({ machines, jobs: change(id, { state: 'made', made }) })
-    if (Date.now() - before.at > LIMIT) {
-      return set({ machines, jobs: change(id, { state: 'failed', failure: 'network' }) })
-    }
+    if (made) return made
+    if (Date.now() - before.at > LIMIT) throw new ApiError('network')
     await rest()
   }
 }

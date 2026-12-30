@@ -1,9 +1,13 @@
 import type { Machine } from '@/lib'
-import { isOpen, type Job } from './workshop'
+import { isOpen, makesLeft, type Job } from './workshop'
 
 /** 審査に出せる品の数 */
 export const STANDARD = { min: 4, max: 8 }
 export const SECRET_MAX = 2
+/** 1台で、言葉から作れる回数 */
+export const MAKES = 20
+/** 品名とセットの名前の長さ */
+export const NAME_MAX = 20
 
 export const canEdit = ({ status }: Machine) => status === 'draft' || status === 'returned'
 
@@ -12,8 +16,22 @@ export const countOf = ({ items }: Machine) => {
   return { standard: items.length - secret, secret }
 }
 
-/** 機械のいまの様子。大きい言葉と、添える言葉と、審査に出せるか */
-export function standing(machine: Machine, jobs: Job[]): { title: string; lead: string; ready?: boolean } {
+/** 定番が足りないまま、作れる回数が終わったか。シークレットを定番にもどせばそろうときは secret */
+function ended(machine: Machine, jobs: Job[]) {
+  if (countOf(machine).standard >= STANDARD.min || jobs.some(isOpen) || makesLeft(machine, jobs) > 0) return
+  return machine.items.length >= STANDARD.min ? 'secret' : 'over'
+}
+
+type Standing = {
+  title: string
+  lead: string
+  /** 審査に出せる */
+  ready?: boolean
+  end?: 'secret' | 'over'
+}
+
+/** 機械のいまの様子。大きい言葉と、添える言葉 */
+export function standing(machine: Machine, jobs: Job[]): Standing {
   const { standard, secret } = countOf(machine)
   if (machine.status === 'pending')
     return {
@@ -36,6 +54,19 @@ export function standing(machine: Machine, jobs: Job[]): { title: string; lead: 
       title: `シークレットが${secret}種`,
       lead: `${SECRET_MAX}種までです。\nあと${secret - SECRET_MAX}つ、減らしてください`,
     }
+  const end = ended(machine, jobs)
+  if (end === 'over')
+    return {
+      title: '審査に\n出せません',
+      lead: `定番が${STANDARD.min - standard}種たりないまま、\n作れる回数が終わりました`,
+      end,
+    }
+  if (end === 'secret')
+    return {
+      title: `定番、あと${STANDARD.min - standard}種`,
+      lead: 'シークレットを定番に\nもどすと、そろいます',
+      end,
+    }
   if (standard < STANDARD.min)
     return {
       title: `定番、あと${STANDARD.min - standard}種`,
@@ -48,26 +79,27 @@ export function standing(machine: Machine, jobs: Job[]): { title: string; lead: 
     }
   if (machine.status === 'returned')
     return {
-      title: 'なおったら',
-      lead: 'もう一度、審査に出せます。\nコインは不要です',
+      title: '直して、もう一度',
+      lead: '直す品を、押してください。\nコインは不要です',
       ready: true,
     }
   return {
     title: 'そろいました',
-    lead: '運営が確かめて、\n並びます',
+    lead: '審査に出すと、\n運営が確かめます',
     ready: true,
   }
 }
 
-/** 自分の機械の並びで、名前の下に添える言葉 */
-export function brief(machine: Machine, jobs: Job[]) {
-  if (jobs.some(({ state }) => state === 'made')) return 'できました'
-  if (jobs.some(isOpen)) return '作っています'
-  if (jobs.some(({ state }) => state === 'failed')) return 'できませんでした'
-  if (machine.status === 'returned') return '戻ってきました'
-  if (machine.status === 'pending') return '審査中'
-  if (machine.status === 'live') return '並んでいます'
-  if (machine.status === 'closed') return '店じまい'
+/** 自分の機械の並びで、名前の下に添える言葉。call は、開けばできることがあるとき */
+export function brief(machine: Machine, jobs: Job[]): { note: string; call?: boolean } {
+  if (jobs.some(({ state }) => state === 'made')) return { note: 'あけてみる', call: true }
+  if (jobs.some(isOpen)) return { note: '作っています' }
+  if (jobs.some(({ state }) => state === 'failed')) return { note: 'できませんでした' }
+  if (machine.status === 'pending') return { note: '審査中' }
+  if (machine.status === 'live') return { note: '並んでいます' }
+  if (machine.status === 'closed') return { note: '店じまい' }
+  if (ended(machine, jobs) === 'over') return { note: '審査に出せません' }
+  if (machine.status === 'returned') return { note: '直して、出せます', call: true }
   const left = STANDARD.min - countOf(machine).standard
-  return left > 0 ? `作りかけ　あと${left}種` : '作りかけ'
+  return { note: left > 0 ? `作りかけ　あと${left}種` : '作りかけ' }
 }

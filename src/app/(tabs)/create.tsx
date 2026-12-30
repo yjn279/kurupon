@@ -2,16 +2,17 @@ import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { newId, startSet, type ApiError } from '@/lib'
+import { COIN_YEN, newId, startSet, type ApiError } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MachinesStage from '@/scenes/MachinesStage'
 import PaintStage from '@/scenes/PaintStage'
 import { BackButton, Button, Waiting, words } from '@/ui/Controls'
-import { Earnings, yen } from '@/ui/Earnings'
+import { Earnings } from '@/ui/Earnings'
+import { yen } from '@/ui/format'
 import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
 import { useSession } from '@/ui/session'
-import { brief } from '@/ui/sets'
+import { brief, MAKES, NAME_MAX } from '@/ui/sets'
 import { useOnce } from '@/ui/settle'
 import { Shop, SignIn } from '@/ui/Shop'
 import { color, size, space } from '@/ui/theme'
@@ -66,7 +67,7 @@ export default function Create() {
             name: machine.name,
             color: machine.color,
             sample: machine.items[0]?.recipe ?? BLANK,
-            note: brief(
+            ...brief(
               machine,
               jobs.filter((job) => job.machineId === machine.id),
             ),
@@ -184,12 +185,13 @@ function Start({
             {starting.unsure
               ? '電波が切れました。\n始まったかどうか、まだ分かりません。'
               : starting.error
-                ? messages[starting.error.code] + '\nまだ始まっていません。\nコインも減っていません。'
+                ? messages[starting.error.code] +
+                  (starting.undone ? '\nまだ始まっていません。\nコインも減っていません。' : '')
                 : notice
                   ? messages[notice.code]
                   : free
                     ? '1台目は、無料です'
-                    : `コイン1枚　手持ち${me.coins}枚`}
+                    : `コイン1枚（${yen(COIN_YEN)}）で、${MAKES}回まで作れます。\nはじめたら、コインは戻りません。\n手持ち　${me.coins}枚`}
           </Text>
         </View>
         <Button
@@ -206,8 +208,8 @@ function Start({
           title="機械の名前は？"
           value={text}
           onChange={setText}
-          max={20}
-          note="あとでも、なおせます。"
+          max={NAME_MAX}
+          note="審査に出すまで、なおせます。"
           action="これにする"
           onDone={(next) => {
             setName(next)
@@ -224,7 +226,9 @@ function Start({
             setSignedIn(true)
             onSignedIn()
           }}
-        />
+        >
+          <Text style={words.body}>機械をつくる前に</Text>
+        </SignIn>
       )}
       {sheet === 'shop' && <Shop close={() => setSheet(undefined)} />}
     </View>

@@ -484,7 +484,7 @@ async function create(page, shoot, errors) {
   assert.equal(await page.getByRole('button', { name: '審査に出す' }).count(), 0)
   await tap(page, 'つぎの品をつくる')
   await make('出番待ちのラッコ')
-  await tap(page, 'つぎの言葉を書く')
+  await tap(page, 'つぎの品をつくる')
   await write('湯あがりのポスト')
   await wait(page, 'さわる')
   await tap(page, 'その他')

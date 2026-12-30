@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { type ApiError, CREATOR_YEN, getMe, newId, PAYOUT_MIN_YEN, requestPayout } from '@/lib'
 import { Button, words } from './Controls'
+import { yen } from './format'
 import { messages } from './messages'
 import { useSession } from './session'
 import { useOnce } from './settle'
 import { color, size } from './theme'
 import { Field, Page } from './Writer'
-
-export const yen = (value: number) => value.toLocaleString('ja-JP') + '円'
 
 /** 作った機械の収益と、支払いの申請 */
 export function Earnings({ close }: { close: () => void }) {
@@ -40,10 +39,10 @@ export function Earnings({ close }: { close: () => void }) {
   const note = request.unsure
     ? '電波が切れました。\n申請できたかどうか、まだ分かりません。'
     : request.error
-      ? messages[request.error.code] + '\nまだ、申請していません。'
+      ? messages[request.error.code] + (request.undone ? '\nまだ、申請していません。' : '')
       : error
         ? messages[error.code]
-        : '申請の翌月末までに振り込みます。\n手数料は、かかりません。'
+        : '振込先は、このメールでうかがいます。\n申請の翌月末までに振り込みます。'
   return (
     <Page
       onClose={close}
@@ -83,9 +82,9 @@ export function Earnings({ close }: { close: () => void }) {
       <Text style={styles.sum}>{yen(asked ?? payableYen)}</Text>
       {asked === undefined ? (
         <Text style={words.note}>
-          これまでの合計　{yen(earnedYen)}
-          {'\n\n'}コインで1回まわされると、{CREATOR_YEN}円。{'\n'}
-          無料の回転では、入りません。{'\n'}運営が購入と返金の記録を見てから、{'\n'}手作業で振り込みます。
+          {earnedYen > payableYen && `申請した額　${yen(earnedYen - payableYen)}\n申請の翌月末までに振り込みます\n\n`}
+          コインで1回まわされると、{CREATOR_YEN}円。{'\n'}
+          無料の回転では、入りません。{'\n'}運営が購入と返金の記録を見てから、{'\n'}手数料なしで、手作業で振り込みます。
         </Text>
       ) : (
         <Text style={words.body}>運営からのメールを、お待ちください。{'\n'}翌月末までに、振り込みます。</Text>
