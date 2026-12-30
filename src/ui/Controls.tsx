@@ -10,6 +10,7 @@ export function Button({
   primary,
   erase,
   disabled,
+  busy,
 }: {
   label: string
   onPress: () => void
@@ -17,21 +18,26 @@ export function Button({
   /** 元に戻せない削除 */
   erase?: boolean
   disabled?: boolean
+  /** 押した後の返事を待っている */
+  busy?: boolean
 }) {
+  const off = disabled || busy
   return (
     <Pressable
       accessibilityRole="button"
-      disabled={disabled}
+      disabled={off}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         primary && styles.main,
         erase && { backgroundColor: color.erase },
-        primary && disabled && { backgroundColor: color.line },
-        (pressed || (disabled && !primary)) && { opacity: 0.76 },
+        primary && off && { backgroundColor: color.line },
+        (pressed || (off && !primary)) && { opacity: 0.76 },
       ]}
     >
-      <Text style={[styles.label, primary && { color: disabled ? color.ink : color.onPress }]}>{label}</Text>
+      <Text style={[styles.label, primary && { color: off ? color.ink : color.onPress }]}>
+        {busy ? '確認中…' : label}
+      </Text>
     </Pressable>
   )
 }

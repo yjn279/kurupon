@@ -257,11 +257,7 @@ export function Hand(props: Common & HandView) {
     void props.onBorn().catch(fail)
     // 品は ItemStage が先に組み立て、割れるすき間の奥でふくらみ始めている
     if (!reduceMotion) cover.current!.style.visibility = 'visible'
-    animate(
-      motion.split,
-      (t) => split(mouth.current!, canvas.current!, cover.current!, t),
-      () => (canvas.current!.style.visibility = 'hidden'),
-    )
+    animate(motion.split, (t) => split(mouth.current!, canvas.current!, cover.current!, t))
   }, [phase])
 
   const said = capsule && [...capsule.words]

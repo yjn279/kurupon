@@ -47,7 +47,7 @@ export function MachineMenu({ id }: { id: string }) {
           {mode === 'block' ? (
             <>
               <Text style={words.body}>この人の機械と、その品の交換を隠します。取り消せません。</Text>
-              <Text style={words.note}>手元に品やカプセルがある機械は残り、まわせます。</Text>
+              <Text style={words.note}>品やカプセルがある機械は残り、まわせます。</Text>
               <Button label="ブロックする" primary onPress={submit} disabled={busy} />
             </>
           ) : mode === 'reported' ? (

@@ -196,7 +196,7 @@ function Start({
         </View>
         <Button
           primary
-          disabled={starting.busy}
+          busy={starting.busy}
           label={
             starting.unsure ? '確かめる' : free ? '無料ではじめる' : short ? 'コインを買う' : 'コイン1枚ではじめる'
           }

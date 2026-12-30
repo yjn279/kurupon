@@ -242,7 +242,7 @@ export default function SetScreen() {
             <Button
               primary
               label="これにする"
-              disabled={busy}
+              busy={busy}
               onPress={() => save((now) => ({ ...now, ...dress })).then((saved) => saved && setDress(undefined))}
             />
           </>
@@ -407,7 +407,7 @@ export default function SetScreen() {
                 この品は、もどせません。{'\n'}つくった1回も、もどりません。
                 {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
               </Text>
-              <Button primary label="はずす" disabled={busy} onPress={() => remove(item)} />
+              <Button primary label="はずす" busy={busy} onPress={() => remove(item)} />
             </>
           )}
         </Sheet>
@@ -426,7 +426,7 @@ export default function SetScreen() {
                   ? 'まだ中で動いている品があるようです。\n2分ほどおいて、もう一度どうぞ。'
                   : messages[refusal.code] + '\nまだ、出していません。'}
           </Text>
-          <Button primary label={refusal?.unsure ? '確かめる' : '審査に出す'} disabled={busy} onPress={submit} />
+          <Button primary label={refusal?.unsure ? '確かめる' : '審査に出す'} busy={busy} onPress={submit} />
         </Sheet>
       )}
     </Screen>

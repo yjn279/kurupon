@@ -3,6 +3,7 @@ import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ApiError } from '@/lib'
+import { Button } from './Controls'
 import { messages } from './messages'
 import { color, size, space } from './theme'
 
@@ -13,9 +14,7 @@ export function Trouble({ error, onRetry }: { error: ApiError; onRetry: () => vo
       <Text accessibilityRole="alert" style={styles.words}>
         {messages[error.code]}
       </Text>
-      <Pressable accessibilityRole="button" onPress={onRetry} style={styles.button}>
-        <Text style={styles.buttonWords}>もう一度</Text>
-      </Pressable>
+      <Button primary label="もう一度" onPress={onRetry} />
     </View>
   )
 }
@@ -36,10 +35,11 @@ export function post(words: string, close?: () => void) {
 }
 
 /** 画面はそのままで、うまくいかなかったことを下で伝える。画面が見えている間だけ出す */
-export function Notice({ error, onClose }: { error: ApiError; onClose: () => void }) {
+export function Notice({ onClose, ...news }: { onClose: () => void } & ({ error: ApiError } | { say: string })) {
+  const say = 'say' in news ? news.say : messages[news.error.code]
   const close = useRef(onClose)
   close.current = onClose
-  useFocusEffect(useCallback(() => post(messages[error.code], () => close.current()), [error]))
+  useFocusEffect(useCallback(() => post(say, () => close.current()), [say]))
   return null
 }
 
@@ -74,14 +74,6 @@ export function Notices() {
 const styles = StyleSheet.create({
   page: { flex: 1, justifyContent: 'center', gap: space.large, padding: space.side, backgroundColor: color.ground },
   words: { color: color.ink, fontSize: size.body, fontWeight: '700', textAlign: 'center' },
-  button: {
-    minHeight: size.button,
-    justifyContent: 'center',
-    paddingHorizontal: space.large,
-    borderRadius: size.button / 2,
-    backgroundColor: color.press,
-  },
-  buttonWords: { color: color.onPress, fontSize: size.body, fontWeight: '800', textAlign: 'center' },
   notice: {
     position: 'absolute',
     left: space.side,

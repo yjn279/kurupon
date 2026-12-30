@@ -58,7 +58,8 @@ export function Earnings({ close }: { close: () => void }) {
             <Button
               primary
               label={request.unsure ? '確かめる' : `${yen(payableYen)}を申請する`}
-              disabled={request.busy || !/^\S+@\S+$/.test(email.trim())}
+              busy={request.busy}
+              disabled={!/^\S+@\S+$/.test(email.trim())}
               onPress={async () => {
                 const sum = await request.run({ email: email.trim(), before: earnedYen - payableYen })
                 if (!here.current)
