@@ -254,7 +254,6 @@ export function Hand(props: Common & HandView) {
   }
   useEffect(() => {
     if (phase !== 'toy' || !capsule) return
-    void props.onBorn().catch(fail)
     // 品は ItemStage が先に組み立て、割れるすき間の奥でふくらみ始めている
     if (!reduceMotion) cover.current!.style.visibility = 'visible'
     animate(motion.split, (t) => split(mouth.current!, canvas.current!, cover.current!, t))

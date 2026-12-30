@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { COIN_YEN, startSet, type ApiError } from '@/lib'
 import { BLANK } from '@/recipe/blank'
@@ -184,13 +184,17 @@ function Start({
             {starting.unsure
               ? (starting.error ? messages[starting.error.code] : '返事が、届いていません。') +
                 '\n始まったかどうか、まだ分かりません。' +
-                (starting.busy ? '\nつながったら、確かめます。' : '\nもう一度おしても、1台だけです。')
+                (starting.busy
+                  ? '\nつながったら、確かめます。'
+                  : free
+                    ? '\nもう一度おしても、1台だけです。'
+                    : '\nまだなら、コイン1枚で始まります。\n二重には、減りません。')
               : starting.error
                 ? messages[starting.error.code] + '\nまだ始まっていません。\nコインも減っていません。'
                 : notice
                   ? messages[notice.code]
                   : free
-                    ? '1台目は、無料です'
+                    ? `1台目は、無料です\n${MAKES}回まで作れます`
                     : `コイン1枚（${yen(COIN_YEN)}）で、${MAKES}回まで作れます。\nはじめたら、コインは戻りません。\n手持ち　${me.coins}枚`}
           </Text>
         </View>
@@ -258,5 +262,5 @@ const styles = StyleSheet.create({
     gap: space.small,
     paddingBottom: space.small,
   },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: color.free },
+  dot: { alignSelf: 'flex-start', marginTop: space.small, width: 10, height: 10, borderRadius: 5, backgroundColor: color.free },
 })

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { buildCoin, buildMachine, COIN_VIEW, MACHINE_VIEW } from '@/recipe/machine'
 import type { SceneItem } from '@/ui/scene'
+import { messages } from '@/ui/messages'
 import { color, size, space, stageCss, motion } from '@/ui/theme'
 import ItemStage, { type Origin } from './ItemStage'
 import { clamp, drag, ease, mount, useLive, type Common } from './live'
@@ -13,7 +14,7 @@ type Props = Common & {
   price: number
   lineup: SceneItem[]
   coin: 'free' | 'coin' | null
-  phase: 'waiting' | 'checking' | 'ready'
+  phase: 'waiting' | 'checking' | 'unsure' | 'ready'
   /** 返事が届かず、コインを使ったかを確かめている */
   unsure: boolean
   /** 取り出したカプセルから出た品 */
@@ -136,7 +137,8 @@ export default function MachineStage(props: Props) {
   const free = coin === 'free'
   const turnable = settled && phase === 'ready' && !dropped
   const idle = loaded && !busy && !dragging
-  const available = idle && (!inside || turnable || dropped)
+  const retry = settled && phase === 'unsure'
+  const available = idle && (!inside || turnable || dropped || retry)
   const sample = lineup[0]
 
   useEffect(() => {
@@ -447,7 +449,8 @@ export default function MachineStage(props: Props) {
   }
   function action() {
     page.current!.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
-    if (dropped) take()
+    if (retry) void props.onCoinIn().catch(fail)
+    else if (dropped) take()
     else if (turnable) crank()
     else if (coin) insert()
     else void props.onShop().catch(fail)
@@ -579,7 +582,7 @@ export default function MachineStage(props: Props) {
           ))}
         </div>
         <div aria-live="polite" className="detail" style={text(size.note)}>
-          {detail}
+          {retry ? messages.unexpected : detail}
         </div>
         <button
           type="button"
@@ -588,7 +591,7 @@ export default function MachineStage(props: Props) {
           style={text(size.body)}
           onClick={action}
         >
-          {checking ? '確認中…' : label}
+          {checking ? '確認中…' : retry ? '確かめる' : label}
         </button>
       </div>
       {drawn && (

@@ -3,7 +3,7 @@ import { isOpen, makesLeft, type Job } from './workshop'
 
 /** 審査に出せる品の数 */
 export const STANDARD = { min: 4, max: 8 }
-export const SECRET_MAX = 2
+const SECRET_MAX = 2
 /** 1台で、言葉から作れる回数 */
 export const MAKES = 20
 /** 品名とセットの名前の長さ */

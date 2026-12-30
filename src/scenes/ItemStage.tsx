@@ -17,6 +17,7 @@ type Props = Common & {
   item: SceneItem | null
   /** ほかのカプセルから出てくる。title と lead は出てくるまでの上下の言葉、children は品の後ろに置くカプセル */
   making: boolean
+  onBorn?: () => Promise<void>
   title?: ReactNode
   lead?: ReactNode
   children?: ReactNode
@@ -258,7 +259,10 @@ export default function ItemStage(props: Props) {
       if (making) {
         feel('pop', 'open')
         swell(prize.current!)
-        wait(motion.name, show)
+        wait(motion.name, () => {
+          show()
+          void latest.current.onBorn?.().catch(fail)
+        })
       } else show()
     } catch (e) {
       fail(e)

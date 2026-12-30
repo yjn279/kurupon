@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { ApiError, listMachines, replyLost, roll, COIN_YEN, type Capsule, type Machine } from '@/lib'
+import { ApiError, listMachines, roll, COIN_YEN, type Capsule, type Machine } from '@/lib'
 import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
@@ -9,12 +9,15 @@ import { percent } from '@/ui/format'
 import { MachineMenu } from '@/ui/MachineMenu'
 import { messages, openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
-import { untilReply } from '@/ui/reply'
+import { network, untilReply } from '@/ui/reply'
 import { useScene } from '@/ui/scene'
 import { useSession } from '@/ui/session'
 import { Shop } from '@/ui/Shop'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { endTurn, startTurn, unsettledTurn, type Turn } from '@/ui/turns'
+
+/** エラーが返り、本人が確かめるまで送り直さない回 */
+const paused = new WeakSet<Turn>()
 
 export default function MachineScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -26,7 +29,9 @@ export default function MachineScreen() {
   const [shop, setShop] = useState(false)
   /** 前にこの画面を離れたときに、結果が分からなかった回 */
   const [left] = useState(() => unsettledTurn(id))
-  const [phase, setPhase] = useState<'waiting' | 'checking' | 'ready'>(left ? 'checking' : 'waiting')
+  const [phase, setPhase] = useState<'waiting' | 'checking' | 'unsure' | 'ready'>(
+    left ? (paused.has(left) ? 'unsure' : 'checking') : 'waiting',
+  )
   const [unsure, setUnsure] = useState(!!left)
   const [paid, setPaid] = useState(left?.pay)
   const [capsule, setCapsule] = useState<Capsule>()
@@ -51,7 +56,7 @@ export default function MachineScreen() {
   }, [load])
   useEffect(() => {
     here.current = true
-    if (left) void settle(left)
+    if (left && phase === 'checking') void settle(left)
     return () => void (here.current = false)
   }, [])
 
@@ -61,7 +66,7 @@ export default function MachineScreen() {
       const next = await untilReply(
         () => roll(turn.id, id, turn.pay),
         () => here.current,
-        replyLost,
+        network,
         () => setUnsure(true),
       )
       if (!next) return
@@ -70,6 +75,11 @@ export default function MachineScreen() {
       // 離れていた間の分は、取り直した残高からもう減っていることがある
       if (turn !== left) spend(turn.pay)
     } catch (e) {
+      if ((e as ApiError).code === 'unexpected') {
+        paused.add(turn)
+        setPhase('unsure')
+        return
+      }
       setNotice(e as ApiError)
       setPhase('waiting')
       setPaid(undefined)
@@ -79,6 +89,13 @@ export default function MachineScreen() {
     await refreshMe().catch(setNotice)
   }
   async function insert() {
+    if (phase === 'unsure') {
+      const turn = unsettledTurn(id)
+      if (!turn || !paused.has(turn)) return
+      paused.delete(turn)
+      setPhase('checking')
+      return settle(turn)
+    }
     if (!coin || phase !== 'waiting') return
     setPhase('checking')
     setPaid(coin)

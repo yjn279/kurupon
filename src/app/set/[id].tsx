@@ -79,7 +79,7 @@ export default function SetScreen() {
   }, [!machine])
 
   /** 審査に出せなかった訳。unsure は、出せたかどうかが分からない */
-  const [refusal, setRefusal] = useState<{ code: ApiError['code']; unsure: boolean }>()
+  const [refusal, setRefusal] = useState<{ code?: ApiError['code']; unsure: boolean }>()
 
   if (trouble && !(machine && notice))
     return (
@@ -162,20 +162,29 @@ export default function SetScreen() {
   /** 返事が届かなくても、取り直した機械が審査中なら、出せている */
   async function submit() {
     setBusy(true)
-    setRefusal(undefined)
-    let failure = await submitSet(id).then(
-      () => undefined,
-      ({ code }: ApiError) => code,
-    )
+    let failure: ApiError['code'] | undefined
+    if (!refusal?.unsure)
+      await submitSet(id).catch(({ code }: ApiError) => {
+        failure = code
+      })
     const now = await loadWorkshop().then(
       (all) => all.find((one) => one.id === id),
       ({ code }: ApiError) => void (failure ??= code),
     )
     setBusy(false)
     if (now && !canEdit(now)) setSheet(undefined)
-    else if (failure) setRefusal({ code: failure, unsure: !now })
+    else setRefusal({ code: failure ?? (now ? undefined : 'machine_unavailable'), unsure: !now })
   }
 
+  const cancel = job && (
+    <Button
+      label="やめる"
+      onPress={() => {
+        dismiss(job.id)
+        setHeld(undefined)
+      }}
+    />
+  )
   const again = (words: string, itemId?: string) => write({ kind: 'words', itemId }, words)
 
   return (
@@ -255,15 +264,7 @@ export default function SetScreen() {
               ) : (
                 <Button label="ならびを見る" onPress={() => setHeld(undefined)} />
               )}
-              {job.state === 'waiting' && (
-                <Button
-                  label="やめる"
-                  onPress={() => {
-                    dismiss(job.id)
-                    setHeld(undefined)
-                  }}
-                />
-              )}
+              {job.state === 'waiting' && cancel}
             </View>
           </>
         ) : job?.state === 'failed' ? (
@@ -275,13 +276,7 @@ export default function SetScreen() {
               {left > 0 && !reword && !unknown && (
                 <Button label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />
               )}
-              <Button
-                label="やめる"
-                onPress={() => {
-                  dismiss(job.id)
-                  setHeld(undefined)
-                }}
-              />
+              {cancel}
             </View>
           </>
         ) : item ? (
@@ -298,7 +293,7 @@ export default function SetScreen() {
         ) : editable ? (
           <>
             {left < 1 && !end && <Text style={words.note}>{messages.make_limit}</Text>}
-            {left > 0 && (
+            {left > 0 && !ready && (
               <Button
                 primary={standard < STANDARD.min}
                 label="つぎの品をつくる"
@@ -343,7 +338,11 @@ export default function SetScreen() {
           onChange={writing.itemId ? setText : setDraft}
           max={WORDS_MAX}
           placeholder="例：正座するタコ"
-          note={writing.itemId ? 'いまの品と、入れ替わります。' : undefined}
+          note={
+            writing.itemId
+              ? 'いまの品と、入れ替わります。\nつくりなおすと、1回分使います。'
+              : 'つくると、1回分使います。'
+          }
           action={writing.itemId ? 'つくりなおす' : 'つくる'}
           tools={<Left count={left} />}
           confirm={agreed() ? undefined : consent}
@@ -407,7 +406,7 @@ export default function SetScreen() {
                 この品は、もどせません。{'\n'}つくった1回も、もどりません。
                 {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
               </Text>
-              <Button primary label="はずす" busy={busy} onPress={() => remove(item)} />
+              <Button primary erase label="はずす" busy={busy} onPress={() => remove(item)} />
             </>
           )}
         </Sheet>
@@ -420,11 +419,13 @@ export default function SetScreen() {
           <Text style={words.note}>
             {!refusal
               ? '運営が見て、よければ並びます。\n並んだ後は、名前も中身も直せません。'
-              : refusal.unsure
-                ? messages[refusal.code] + '\n出せたかどうか、まだ分かりません。'
-                : refusal.code === 'invalid_set'
-                  ? 'まだ中で動いている品があるようです。\n2分ほどおいて、もう一度どうぞ。'
-                  : messages[refusal.code] + '\nまだ、出していません。'}
+              : !refusal.code
+                ? 'まだ、出していません。'
+                : refusal.unsure
+                  ? messages[refusal.code] + '\n出せたかどうか、まだ分かりません。'
+                  : refusal.code === 'invalid_set'
+                    ? 'まだ中で動いている品があるようです。\n2分ほどおいて、もう一度どうぞ。'
+                    : messages[refusal.code] + '\nまだ、出していません。'}
           </Text>
           <Button primary label={refusal?.unsure ? '確かめる' : '審査に出す'} busy={busy} onPress={submit} />
         </Sheet>

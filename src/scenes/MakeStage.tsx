@@ -54,7 +54,10 @@ const css =
 .play .odds { width:100%; border-top:1px solid ${color.line}; padding:${space.medium}px ${space.medium}px ${space.small}px }
 .play .seats { display:flex; flex-wrap:wrap; justify-content:center; width:100%; margin:0; padding:0 ${space.small}px ${space.large}px; list-style:none; line-height:1.3 }
 .seats li { width:25% }
-.seats.wide li { width:33.33% }
+.wide .seats li { width:33.33% }
+.play .wide .shopfront .photo { flex-basis:32% }
+.play .wide .message, .play .wide .odds { padding-block:4px }
+.play .wide .shopfront p { padding-top:0 }
 .play .seat { width:100%; padding:0 6px ${space.small}px; color:${color.ink}; font-size:inherit; font-weight:700; letter-spacing:-.04em }
 .seat .place { display:block; position:relative; width:min(92px,100%); aspect-ratio:1; margin:auto; transition:transform ${motion.appear}ms }
 .seat:active .place { transform:translateY(-6px) }
@@ -83,7 +86,7 @@ export default function MakeStage(props: Props) {
           {painting ? (
             <Paint paint={props.color} sample={sample} onPaint={(color) => tap(props.onPaint(color))} />
           ) : (
-            <section style={{ fontSize: size.note * fontScale }}>
+            <section className={fontScale > 1.1 ? 'wide' : undefined} style={{ fontSize: size.note * fontScale }}>
               <div className="shopfront">
                 <MachinePicture color={props.color} sample={sample} />
                 <div>
@@ -106,7 +109,7 @@ export default function MakeStage(props: Props) {
               <div className="odds" style={{ fontSize: size.odds * fontScale }}>
                 {odds}
               </div>
-              <ul className={fontScale > 1.1 ? 'seats wide' : 'seats'}>
+              <ul className="seats">
                 {seats.map((seat) => (
                   <li key={seat.id}>
                     <button

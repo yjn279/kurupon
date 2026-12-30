@@ -16,11 +16,14 @@ export function Earnings({ close }: { close: () => void }) {
   const [asked, setAsked] = useState<number>()
   const { payableYen, earnedYen } = me
   /** 申請できた額を返す。before は、それまでに申請した額 */
-  const request = useOnce('payout', async (id, { email, before }: { email: string; before: number }) => {
-    await requestPayout(id, email)
-    const now = await getMe()
-    return now.earnedYen - now.payableYen - before
-  })
+  const request = useOnce(
+    'payout',
+    async (id, { email, before }: { email: string; before: number; amount: number }) => {
+      await requestPayout(id, email)
+      const now = await getMe()
+      return now.earnedYen - now.payableYen - before
+    },
+  )
   const [email, setEmail] = useState(request.kept?.email ?? '')
   const [error, setError] = useState<ApiError>()
   /** この画面が開いているか */
@@ -34,7 +37,8 @@ export function Earnings({ close }: { close: () => void }) {
   useEffect(() => {
     refreshMe().catch(setError)
   }, [refreshMe])
-  const open = asked === undefined && (payableYen >= PAYOUT_MIN_YEN || request.unsure)
+  const pending = request.kept
+  const open = !pending && asked === undefined && payableYen >= PAYOUT_MIN_YEN
   const note = request.unsure
     ? (request.error ? messages[request.error.code] : '返事が、届いていません。') +
       '\n申請できたかどうか、まだ分かりません。' +
@@ -43,25 +47,27 @@ export function Earnings({ close }: { close: () => void }) {
       ? messages[request.error.code] + '\nまだ、申請していません。'
       : error
         ? messages[error.code]
-        : '振込先は、このメールでうかがいます。\n申請の翌月末までに振り込みます。'
+        : undefined
   return (
     <Page
       onClose={close}
       foot={
         asked !== undefined ? (
           <Button primary label="閉じる" onPress={close} />
-        ) : open ? (
+        ) : open || pending ? (
           <>
-            <Text style={words.note} accessibilityLiveRegion="polite">
-              {note}
-            </Text>
+            {open && <Text style={words.note}>振込先は、このメールでうかがいます。</Text>}
             <Button
               primary
-              label={request.unsure ? '確かめる' : `${yen(payableYen)}を申請する`}
+              label={pending ? '確かめる' : `${yen(payableYen)}を申請する`}
               busy={request.busy}
               disabled={!/^\S+@\S+$/.test(email.trim())}
               onPress={async () => {
-                const sum = await request.run({ email: email.trim(), before: earnedYen - payableYen })
+                const sum = await request.run({
+                  email: email.trim(),
+                  before: earnedYen - payableYen,
+                  amount: payableYen,
+                })
                 if (!here.current)
                   tell(sum ? `${yen(sum)}を申請しました。` : '申請できたかは、\n「収益」で分かります。')
                 if (sum === undefined) return
@@ -79,18 +85,26 @@ export function Earnings({ close }: { close: () => void }) {
       }
     >
       <Text style={styles.title} accessibilityRole="header">
-        {asked === undefined ? 'まだ申請していない収益' : '申請しました'}
+        {pending ? '申請の途中です' : asked === undefined ? 'まだ申請していない収益' : '申請しました'}
       </Text>
-      <Text style={styles.sum}>{yen(asked ?? payableYen)}</Text>
-      {asked === undefined ? (
-        <Text style={words.note}>
-          {earnedYen > payableYen && `申請した額　${yen(earnedYen - payableYen)}\n申請の翌月末までに振り込みます\n\n`}
-          コインで1回まわされると、{CREATOR_YEN}円。{'\n'}
-          無料の回転では、入りません。{'\n'}運営が購入と返金の記録を見てから、{'\n'}手数料なしで、手作業で振り込みます。
+      <Text style={styles.sum}>{yen(asked ?? pending?.amount ?? payableYen)}</Text>
+      {note && (
+        <Text style={words.note} accessibilityLiveRegion="polite">
+          {note}
         </Text>
-      ) : (
-        <Text style={words.body}>運営からのメールを、お待ちください。{'\n'}翌月末までに、振り込みます。</Text>
       )}
+      {!pending &&
+        (asked === undefined ? (
+          <Text style={words.note}>
+            {earnedYen > payableYen && `申請した額　${yen(earnedYen - payableYen)}\n申請の翌月末までに振り込みます\n\n`}
+            コインで1回まわされると、{CREATOR_YEN}円。{'\n'}
+            無料の回転では、入りません。{'\n'}運営が購入と返金の記録を見てから、{'\n'}
+            手数料なしで、手作業で振り込みます。
+            {open && earnedYen === payableYen && '\n申請の翌月末までに振り込みます。'}
+          </Text>
+        ) : (
+          <Text style={words.body}>運営からのメールを、お待ちください。{'\n'}翌月末までに、振り込みます。</Text>
+        ))}
       {open && (
         <View>
           <Field
@@ -99,7 +113,6 @@ export function Earnings({ close }: { close: () => void }) {
             placeholder="連絡先のメール"
             value={email}
             onChangeText={setEmail}
-            editable={!request.kept}
             keyboardType="email-address"
             textContentType="emailAddress"
             autoComplete="email"

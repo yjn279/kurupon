@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react'
 import {
   KeyboardAvoidingView,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -36,8 +35,8 @@ export function Page({
             <BackButton onPress={onClose} />
             {tools}
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
-            {children}
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
+            <View style={styles.body}>{children}</View>
           </ScrollView>
           <View style={styles.foot}>{foot}</View>
         </View>
@@ -157,7 +156,7 @@ export function Writer({
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.ground },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: space.side },
-  body: { flexGrow: 1, justifyContent: 'center', gap: space.medium, paddingHorizontal: space.side },
+  body: { flexGrow: 1, justifyContent: 'center', gap: space.small, paddingHorizontal: space.side },
   title: {
     ...words.body,
     fontSize: size.title,
@@ -169,7 +168,7 @@ const styles = StyleSheet.create({
     fontSize: size.title,
     fontWeight: '800',
     textAlign: 'center',
-    paddingVertical: space.medium,
+    paddingVertical: space.small,
     borderBottomWidth: 2,
     borderBottomColor: color.press,
     outlineColor: 'transparent',

@@ -4,6 +4,8 @@ import { newId, replyLost, type ApiError } from '@/lib'
 /** 送り直す間隔（ミリ秒） */
 const INTERVAL = 2000
 
+export const network = ({ code }: ApiError) => code === 'network'
+
 /**
  * 結果が分かるまで、同じ番号で送り直す。send は、済んだ番号を送っても最初の結果が返る操作。
  * goOn が偽になったら、分からないまま undefined で終える
@@ -23,7 +25,7 @@ export async function untilReply<Result>(
       const error = e as ApiError
       if (!again(error)) throw error
       // 通信が一瞬切れただけなら、待たずに送り直して気づかせない
-      if (!tries && replyLost(error)) continue
+      if (!tries && network(error)) continue
       onWait(error)
       await new Promise((resolve) => setTimeout(resolve, INTERVAL))
     }
@@ -75,7 +77,7 @@ export function useOnce<Body, Result>(
       const result = await untilReply(
         () => send(one.id, one.body),
         () => here.current,
-        ({ code }) => code === 'network',
+        network,
         () => setUnsure(true),
       )
       if (result === undefined) return
