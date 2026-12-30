@@ -36,7 +36,7 @@ create table public.makes (
   done_at timestamptz,
   -- 済んだ回の結果。保存した品か、保存しなかった理由のエラー名
   item_id uuid references public.items on delete set null,
-  error text
+  error text check (error in ('words_refused', 'make_unusable'))
 );
 create index on public.makes (set_id);
 
@@ -172,10 +172,10 @@ return (
   end
 );
 
--- 途中で落ちた回は、5分で数えなくなる
+-- 途中で止まった回は、2分で数えなくなる。AI の答えは45秒で打ち切るので、作っている途中の回はこれより短い
 create function public.make_running(created_at timestamptz, done_at timestamptz) returns boolean
 language sql stable
-return done_at is null and created_at > now() - interval '5 minutes';
+return done_at is null and created_at > now() - interval '2 minutes';
 
 -- 1セットで言葉から作れるのは20回まで
 create function public.makes_left(set_id uuid) returns int

@@ -44,8 +44,8 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 | 印 | 画面に届くエラー | 作れる回数 |
 |---|---|---|
 | `[断る]`、`[refusal]` | `words_refused` | 減る |
-| `[max_tokens]`、`[context]`、`[schema]`、`[pause]` | `make_failed` | 減る |
-| `[形式]`、`[長い名前]` | `make_failed` | 減る |
+| `[max_tokens]`、`[context]`、`[schema]`、`[pause]` | `make_unusable` | 減る |
+| `[形式]`、`[長い名前]` | `make_unusable` | 減る |
 | `[混雑]`、`[切断]` | `make_failed` | 減らない |
 | `[無応答]` | `make_failed`（約45秒後） | 減らない |
 | `[遅い]` | なし（1.5秒後に答える） | 減る |

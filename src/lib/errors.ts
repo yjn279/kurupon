@@ -14,6 +14,7 @@ const CODES = [
   'invalid_set',
   'words_refused',
   'make_failed',
+  'make_unusable',
   'make_limit',
   'make_running',
   'trade_unavailable',

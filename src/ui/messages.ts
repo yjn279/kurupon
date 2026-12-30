@@ -18,6 +18,7 @@ export const messages: Record<ApiError['code'], string> = {
   invalid_set: 'このままでは並べられません。\n中身を見直してください。',
   words_refused: 'その言葉では作れませんでした。\n別の言い方でどうぞ。',
   make_failed: '作りかけで転がっていきました。\nもう一度どうぞ。',
+  make_unusable: 'うまく形になりませんでした。\nもう一度どうぞ。',
   make_limit: 'このセットで作れる回数を、使い切りました。',
   make_running: 'まだ作っている途中です。\n少し待ってください。',
   trade_unavailable: 'ひと足ちがいで、\n交換は終わっていました。',

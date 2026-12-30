@@ -16,6 +16,7 @@ const STATUS = {
   make_running: 409,
   words_refused: 400,
   make_failed: 502,
+  make_unusable: 502,
   unexpected: 500,
 }
 
@@ -24,7 +25,7 @@ const refuse = (error: keyof typeof STATUS) => reply(STATUS[error], { error })
 
 /** データベースの関数が返す決まりのエラー名は、そのまま画面に返す */
 function failure(error: { message: string }) {
-  const name = (['invalid_set', 'make_limit', 'make_running', 'make_failed'] as const).find((known) => known === error.message)
+  const name = (['invalid_set', 'make_limit', 'make_running'] as const).find((known) => known === error.message)
   if (!name) throw error
   return refuse(name)
 }
@@ -50,8 +51,8 @@ async function make(request: Request) {
   if (begun.data?.error) return refuse(begun.data.error)
   if (begun.data) return reply(200, begun.data.item)
 
-  /** 保存せずに回を終える。AI が答えた回は、画面へのエラー名を渡して数える */
-  const drop = async (answered?: 'words_refused' | 'make_failed' | 'invalid_set') => {
+  /** 保存せずに回を終える。AI が答えた回は、画面へのエラー名を渡して数える。make_failed は数えない回だけに返す */
+  const drop = async (answered?: 'words_refused' | 'make_unusable') => {
     const { error } = await db.rpc('drop_make', { make_id: id, error: answered })
     if (error) throw error
   }
@@ -70,8 +71,8 @@ async function make(request: Request) {
     made = read(message)
   } catch (error) {
     console.error(error)
-    await drop('make_failed')
-    return refuse('make_failed')
+    await drop('make_unusable')
+    return refuse('make_unusable')
   }
   if (!made) {
     await drop('words_refused')
@@ -80,8 +81,9 @@ async function make(request: Request) {
 
   const finished = await db.rpc('finish_make', { make_id: id, words, item_id: itemId, ...made })
   if (finished.error) {
-    await drop(finished.error.message === 'invalid_set' ? 'invalid_set' : 'make_failed')
-    return failure(finished.error)
+    console.error(finished.error)
+    await drop('make_unusable')
+    return refuse('make_unusable')
   }
   return reply(200, finished.data)
 }

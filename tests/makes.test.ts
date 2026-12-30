@@ -88,11 +88,11 @@ test('G22 できた回と断られた回は数え、失敗した回は数えな�
   assert.equal((await machine(user, set.id)).items.length, 5)
 })
 
-test('G22 済まないまま5分たった回は数えず、後から保存もできない', async () => {
+test('G22 済まないまま2分たった回は数えず、後から保存もできない', async () => {
   const { user, set } = await draft()
-  await insertMakes(set.id, 20, { created_at: minutesAgo(4) })
+  await insertMakes(set.id, 20, { created_at: minutesAgo(1) })
   assert.equal((await begin(user, set.id)).error?.message, 'make_limit')
-  assert.ifError((await admin.from('makes').update({ created_at: minutesAgo(6) }).eq('set_id', set.id)).error)
+  assert.ifError((await admin.from('makes').update({ created_at: minutesAgo(3) }).eq('set_id', set.id)).error)
   assert.equal(await left(user, set.id), 20)
 
   const { data } = await admin.from('makes').select('id').eq('set_id', set.id).limit(1).single()
@@ -106,7 +106,7 @@ test('作っている途中のセットは送れない', async () => {
   const { user, set } = await draft()
   const make = await begun(user, set.id)
   await rejects(user, 'submit_set', { machine_id: set.id }, 'invalid_set')
-  assert.ifError((await admin.from('makes').update({ created_at: minutesAgo(6) }).eq('id', make)).error)
+  assert.ifError((await admin.from('makes').update({ created_at: minutesAgo(3) }).eq('id', make)).error)
   await call(user, 'submit_set', { machine_id: set.id })
 })
 

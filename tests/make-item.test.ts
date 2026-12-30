@@ -74,15 +74,15 @@ test('言葉から品ができ、同じ品を作り直せる', async () => {
   assert.ok(!('fallbacks' in sent) && !('thinking' in sent))
 })
 
-const results: [mark: string, error: 'words_refused' | 'make_failed'][] = [
+const results: [mark: string, error: 'words_refused' | 'make_unusable' | 'make_failed'][] = [
   ['[断る]', 'words_refused'],
   ['[refusal]', 'words_refused'],
-  ['[max_tokens]', 'make_failed'],
-  ['[context]', 'make_failed'],
-  ['[schema]', 'make_failed'],
-  ['[pause]', 'make_failed'],
-  ['[形式]', 'make_failed'],
-  ['[長い名前]', 'make_failed'],
+  ['[max_tokens]', 'make_unusable'],
+  ['[context]', 'make_unusable'],
+  ['[schema]', 'make_unusable'],
+  ['[pause]', 'make_unusable'],
+  ['[形式]', 'make_unusable'],
+  ['[長い名前]', 'make_unusable'],
   ['[混雑]', 'make_failed'],
   ['[切断]', 'make_failed'],
 ]
@@ -96,8 +96,8 @@ test('G23 作れなかった結果は、表のとおりのエラーと回数に�
     const made = await makeItem(user, { machineId: set.id, words: said, itemId: set.items[0].id })
     assert.deepEqual(made.body, { error }, mark)
     assert.equal(made.status, error === 'words_refused' ? 400 : 502, mark)
-    // 答えが返った回は数える。混雑と切断は、答えが返っていない
-    if (mark !== '[混雑]' && mark !== '[切断]') left--
+    // 答えが返った回は数える。make_failed は、答えが返っていない
+    if (error !== 'make_failed') left--
     const after = await machine(user, set.id)
     assert.equal(after.makesLeft, left, mark)
     assert.deepEqual(after.items, before, mark)
@@ -112,7 +112,7 @@ test('G22 答えを待つ間に作り直す品を消しても、回数は減る'
   const making = makeItem(user, { machineId: set.id, words: said, itemId: set.items[0].id })
   while ((await asked(said)).length === 0) await new Promise((resolve) => setTimeout(resolve, 100))
   await call(user, 'remove_item', { item_id: set.items[0].id })
-  assert.deepEqual((await making).body, { error: 'invalid_set' })
+  assert.deepEqual((await making).body, { error: 'make_unusable' })
   assert.equal((await machine(user, set.id)).makesLeft, 19)
 })
 
@@ -220,7 +220,7 @@ test('AI が答えなかった回と、途中で止まった回は、同じ番�
   assert.equal((await machine(user, set.id)).makesLeft, 20)
 
   const id = randomUUID()
-  const created_at = new Date(Date.now() - 6 * 60_000).toISOString()
+  const created_at = new Date(Date.now() - 3 * 60_000).toISOString()
   assert.ifError((await admin.from('makes').insert({ id, set_id: set.id, created_at })).error)
   assert.equal((await makeItem(user, { id, machineId: set.id, words: words() })).status, 200)
   assert.equal((await machine(user, set.id)).makesLeft, 19)
