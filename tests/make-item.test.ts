@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { anthropicEnv, answerFor, DESIGNS, editFor, saidIn } from '../scripts/store.ts'
 import { ask, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
@@ -109,7 +110,9 @@ test('言葉で直すと、データベースの品名と設計図をもとに�
   assert.deepEqual(current(sent), { name: made.name, recipe: made.recipe })
   assert.equal(sent.system.length, 1)
   assert.deepEqual(sent.system[0].cache_control, { type: 'ephemeral' })
-  assert.ok(sent.system[0].text.startsWith('あなたは、カプセルトイのちいさなミニチュアを直す。'))
+  // 指示は固定の文で、利用者ごとの内容を含まない
+  const guide = readFileSync('supabase/functions/_shared/recipe/recipe.md', 'utf8')
+  assert.equal(sent.system[0].text, editInstructions(guide))
 })
 
 test('直し方や品名に指示を書いても、指示の立て方は変わらず、決まりに合わない答えは使わない', async () => {
