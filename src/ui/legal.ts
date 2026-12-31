@@ -1,4 +1,4 @@
-import { COIN_YEN, CREATOR_YEN, MONTHLY_LIMIT_YEN, operator, PAYOUT_MIN_YEN } from '@/lib'
+import { COIN_YEN, CREATOR_YEN, MONTHLY_LIMIT_YEN, operator, PAYOUT_MIN_YEN, SET_COINS } from '@/lib'
 
 /** 規約が始まる日（2027-01-31 の形）。空は設定の無い開発中だけ（本番は app.config.ts が止める） */
 const termsStart = process.env.EXPO_PUBLIC_TERMS_START
@@ -48,7 +48,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
         text:
           price +
           '支払いが済んだ月の分として数えます。返金されても、その月に買える額は戻りません。購入が途中で止まったときは、その分の枠が24時間以内に戻ります。' +
-          'コインに期限はありません。1回まわすのに1枚、2つ目からはセットを作り始めるたびに1枚使います。換金や譲渡はできません。',
+          `コインに期限はありません。1回まわすのに1枚、2つ目からはセットを作り始めるたびに${SET_COINS}枚使います。換金や譲渡はできません。`,
       },
       {
         title: '払い戻し',
@@ -148,7 +148,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
     sections: [
       {
         title: '販売する物',
-        text: 'アプリの中で使うコイン。1枚で1回まわすか、2つ目からのセットを1つ作り始められます。',
+        text: `アプリの中で使うコイン。1回まわすのに1枚、2つ目からのセットを作り始めるのに${SET_COINS}枚使います。`,
       },
       { title: '販売価格', text: price },
       { title: '販売者', text: operator?.name ?? unset },

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import {
-  admin, anonymousUser, call, giveCoins, giveItem, makeItem, placeSet, race, registeredUser, rejects,
+  admin, anonymousUser, call, giveCoins, giveItem, makeItem, placeSet, pulledCount, race, registeredUser, rejects,
   type User,
 } from './helpers.ts'
 
@@ -133,17 +133,21 @@ test('G4 1つ目は残高0で始められ、同時に5つ始めても1つだけ'
   const result = await race(user, Array.from({ length: 5 }, () => ['start_set', args]))
   assert.equal(result.succeeded, 1)
   assert.deepEqual(result.errors, Array(4).fill('not_enough_coins'))
-  assert.equal((await call(user, 'my_state')).nextSetCoins, 1)
+  assert.equal((await call(user, 'my_state')).nextSetCoins, 3)
   await rejects(user, 'start_set', args, 'not_enough_coins')
   assert.equal((await setsOf(user)).length, 1)
 })
 
-test('G4 残高1で同時に5つ始めると成功は1つ。保存と送信では減らない', async () => {
+test('G4 2つ目は残高2では始められず、残高3で同時に5つ始めると成功は1つ。保存と送信では減らない', async () => {
   const user = await registeredUser()
   await start(user)
-  await giveCoins(user, 1)
+  const args = { name: 'せっと', color: '#22aa88' }
+  await giveCoins(user, 2)
+  await rejects(user, 'start_set', args, 'not_enough_coins')
+  assert.equal(await coins(user), 2)
 
-  const result = await race(user, Array.from({ length: 5 }, () => ['start_set', { name: 'せっと', color: '#22aa88' }]))
+  await giveCoins(user, 1)
+  const result = await race(user, Array.from({ length: 5 }, () => ['start_set', args]))
   assert.equal(result.succeeded, 1)
   assert.deepEqual(result.errors, Array(4).fill('not_enough_coins'))
   assert.equal(await coins(user), 0)
@@ -155,6 +159,18 @@ test('G4 残高1で同時に5つ始めると成功は1つ。保存と送信で�
   await call(user, 'save_set', { machine_id: set.id, draft: draftOf(set.items) })
   await call(user, 'submit_set', { machine_id: set.id })
   assert.equal(await coins(user), before)
+})
+
+test('1枚で始めた2つ目があっても残高は1枚分だけ減り、次に始めるのは3枚', async () => {
+  const user = await registeredUser()
+  await start(user)
+  await giveCoins(user, 4)
+  const second = await placeSet({ creator: user, status: 'draft' })
+  assert.ifError((await admin.from('sets').update({ paid_coins: 1 }).eq('id', second.id)).error)
+  assert.equal(await coins(user), 3)
+
+  await start(user)
+  assert.equal(await coins(user), 0)
 })
 
 test('G4 作り始めると回すを同時に行っても、残高はマイナスにならない', async () => {
@@ -171,8 +187,12 @@ test('G4 作り始めると回すを同時に行っても、残高はマイナ�
         ['roll', { machine_id: target.id, pay: 'coin' }],
       ]).flat() as [string, Record<string, unknown>][],
     )
-    assert.equal(result.succeeded, 3)
-    assert.deepEqual(result.errors, Array(9).fill('not_enough_coins'))
+    // 3枚は、1台の作り始めか、3回の回転に使われる
+    const started = (await setsOf(user)).length - 1
+    const rolled = await pulledCount(user)
+    assert.equal(started * 3 + rolled, 3)
+    assert.equal(result.succeeded, started + rolled)
+    assert.deepEqual(result.errors, Array(12 - result.succeeded).fill('not_enough_coins'))
     assert.equal(await coins(user), 0)
   }
 })

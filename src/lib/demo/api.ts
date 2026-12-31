@@ -6,6 +6,7 @@ import {
   CREATOR_YEN,
   MONTHLY_LIMIT_YEN,
   PAYOUT_MIN_YEN,
+  SET_COINS,
   type Capsule,
   type Item,
   type Machine,
@@ -49,8 +50,8 @@ type StoredTrade = {
 }
 type State = {
   anonymous: boolean
-  /** 利用者が作ったセット */
-  sets: StoredSet[]
+  /** 利用者が作ったセット。paidCoins は、作るときに払った枚数 */
+  sets: (StoredSet & { paidCoins: number })[]
   capsules: StoredCapsule[]
   purchases: { coins: number; at: string }[]
   trades: StoredTrade[]
@@ -91,6 +92,8 @@ export function createApi(platform: Platform) {
   const stored = localStorage.getItem(KEY)
   let state: State = stored ? JSON.parse(stored) : initial()
   const save = () => localStorage.setItem(KEY, JSON.stringify(state))
+  // 端末に残ったセットのうち、払った枚数を持たない物は、1台目が0枚、ほかが1枚
+  state.sets.forEach((set, i) => (set.paidCoins ??= i ? 1 : 0))
   /** アプリを開いてから作り始め、まだ終わっていない回 */
   const running = new Set<string>()
 
@@ -139,7 +142,7 @@ export function createApi(platform: Platform) {
   const coins = () =>
     sum(state.purchases.map((p) => p.coins)) -
     state.capsules.filter((c) => c.pulled && !c.freeOn).length -
-    Math.max(state.sets.length - 1, 0)
+    sum(state.sets.map((set) => set.paidCoins))
 
   const coinYenLeft = () =>
     Math.max(
@@ -154,12 +157,14 @@ export function createApi(platform: Platform) {
     sum(state.capsules.filter((c) => findItem(c.itemId)?.set.creator === 'me').map((c) => c.yen))
   const payableYen = () => earnedYen() - sum(Object.values(state.payouts))
 
+  const nextSetCoins = () => (state.sets.length ? SET_COINS : 0)
+
   const getMe = (): Me => ({
     anonymous: state.anonymous,
     coins: coins(),
     freeRoll: !freeUsed(),
     coinYenLeft: coinYenLeft(),
-    nextSetCoins: state.sets.length ? 1 : 0,
+    nextSetCoins: nextSetCoins(),
     earnedYen: earnedYen(),
     payableYen: payableYen(),
   })
@@ -238,8 +243,9 @@ export function createApi(platform: Platform) {
     signedIn()
     if (state.sets.some((s) => s.id === id)) return
     if (fixedSets.some((s) => s.id === id) || !validLabel(name, color)) fail('invalid_set')
-    if (state.sets.length && coins() < 1) fail('not_enough_coins')
-    state.sets.push({ id, creator: 'me', name, color, status: 'draft', createdAt: now(), items: [] })
+    const paidCoins = nextSetCoins()
+    if (paidCoins && coins() < paidCoins) fail('not_enough_coins')
+    state.sets.push({ id, creator: 'me', name, color, status: 'draft', createdAt: now(), items: [], paidCoins })
   }
 
   async function makeItem(id: string, machineId: string, words: string, itemId?: string): Promise<Item> {

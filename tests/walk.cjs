@@ -706,15 +706,16 @@ async function review(page, shoot, machine) {
   await tab(page, 'つくる')
 }
 
-/** 2台目はコイン1枚。始まったか分からないまま戻り、もう一度始めても、1枚で1台 */
+/** 2台目はコイン3枚。始まったか分からないまま戻り、もう一度始めても、3枚で1台 */
 async function second(page, shoot) {
   await tap(page, 'もう1台つくる')
+  await reading(page, 'コイン3枚（300円）')
   await reading(page, 'コインは戻りません')
   await reading(page, '手持ち　9枚')
   await page.locator('.painted img').waitFor()
   await shoot('make-second')
   for (let n = 0; n < 6; n++) await lose(page, '/start_set', n === 5)
-  await tap(page, 'コイン1枚ではじめる')
+  await tap(page, 'コイン3枚ではじめる')
   await reading(page, 'つながったら、確かめます')
   await page.getByRole('button', { name: '確認中…', exact: true, disabled: true }).waitFor()
   await tap(page, 'もどる')
@@ -727,7 +728,7 @@ async function second(page, shoot) {
   await button(page, 'もどる').last().tap()
   await tap(page, 'もどる')
   await tab(page, 'まわす')
-  await wait(page, 'コイン 8枚')
+  await wait(page, 'コイン 6枚')
 }
 
 async function moderation(page, shoot) {

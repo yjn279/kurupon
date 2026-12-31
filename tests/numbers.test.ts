@@ -50,7 +50,7 @@ test('日ごとの数字が、手計算と一致する', async () => {
   const extra = await placeSet({ creator: a, status: 'pending' })
   const draft = await placeSet({ creator: a, status: 'draft' })
   const official = await placeSet()
-  // a の2つ目のセットは、作り始めた2日目にコイン1枚を使う
+  // a の2つ目のセットは、作り始めた2日目にコイン3枚を使う
   for (const [id, day] of [
     [extra.id, 1],
     [draft.id, 2],
@@ -58,6 +58,7 @@ test('日ごとの数字が、手計算と一致する', async () => {
   ] as const) {
     assert.ifError((await admin.from('sets').update({ created_at: at(day) }).eq('id', id)).error)
   }
+  assert.ifError((await admin.from('sets').update({ paid_coins: 3 }).eq('id', draft.id)).error)
   const trade = await admin
     .from('trades')
     .insert({
@@ -85,9 +86,9 @@ test('日ごとの数字が、手計算と一致する', async () => {
     }
     assert.deepEqual(rows, [
       row('2001-03-01', [2, 1, 1, 2, 1, 0, 8]),
-      row('2001-03-02', [2, 1, 1, 1, 0, 1, 7]),
-      row('2001-03-03', [1, 0, 0, 0, 0, 0, 7]),
-      row('2001-03-04', [0, 0, 0, 0, 0, 0, 7]),
+      row('2001-03-02', [2, 1, 1, 1, 0, 1, 5]),
+      row('2001-03-03', [1, 0, 0, 0, 0, 0, 5]),
+      row('2001-03-04', [0, 0, 0, 0, 0, 0, 5]),
     ])
     const [{ last }] = sql<{ last: boolean }>(
       'select max(day) = public.jst_date(now()) as last from public.daily_numbers',

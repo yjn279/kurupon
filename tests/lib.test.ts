@@ -91,6 +91,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
 
   const spent = platform.newId()
   await lib.startSet(spent, '二台目', '#193fff')
+  assert.equal((await lib.getMe()).coins, 6)
   await admin.from('makes').insert(Array.from({ length: 20 }, () => ({ id: randomUUID(), set_id: spent, done_at: new Date().toISOString() })))
   await fails(lib.makeItem(platform.newId(), spent, 'たこ焼き'), 'make_limit')
 
