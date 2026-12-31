@@ -641,6 +641,8 @@ async function friends(page, other, shoot) {
   await toy.tap()
   await tap(other, 'その他')
   await tap(other, '友だちをやめる')
+  // 友だちの画面に戻ってから、一覧から消えたことを確かめる
+  await other.getByLabel('もらった合言葉').waitFor()
   await shelf(other).waitFor({ state: 'hidden' })
   await other.close()
   await tap(page, 'もどる')
