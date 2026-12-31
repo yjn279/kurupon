@@ -1,7 +1,7 @@
 // 言葉から設計図と品名を作り、今の品を言葉で直す。AI への頼み方と答えの受け取り方は、題材を決める時（plan.ts）も同じ
 import { checkRecipe } from './recipe/check.ts'
 import { matches, type Recipe, type Schema } from './recipe/format.ts'
-import { ANSWER_SCHEMA, editInstructions, instructions, NAME_MAX } from './recipe/request.ts'
+import { answerSchema, editInstructions, instructions, NAME_MAX, type Label } from './recipe/request.ts'
 
 const MODEL = 'claude-sonnet-5-6'
 const EFFORT = 'medium'
@@ -44,47 +44,51 @@ export function parse(message: Message, schema: Schema): unknown {
   return answer
 }
 
-/** 品の依頼。作る時と直す時で、指示のほかは同じ */
-const design = (client: Client, content: Parameters<typeof send>[1], instruction: string, timeoutMs: number) =>
+/** 品の依頼。作る時と直す時で、指示と、言葉の前に置く物のほかは同じ */
+const design = (
+  client: Client,
+  before: string[],
+  words: string,
+  { machine, labels }: Shelving,
+  instruction: string,
+  timeoutMs: number,
+) =>
   send(
     client,
-    content,
+    [...before, `機械の名前（分類にだけ使う）：${machine}`, words].map((text) => ({ type: 'text' as const, text })),
     {
       system: [{ type: 'text', text: instruction, cache_control: { type: 'ephemeral' } }],
       effort: EFFORT,
-      schema: ANSWER_SCHEMA,
+      schema: answerSchema(labels),
     },
     timeoutMs,
   )
 
-export const ask = (client: Client, words: string, guide: string, timeoutMs = TIMEOUT_MS) =>
-  design(client, words, instructions(guide), timeoutMs)
+/** 品を分類するための、機械の名前と小分類の一覧 */
+export type Shelving = { machine: string; labels: Label[] }
+
+export const ask = (client: Client, words: string, shelving: Shelving, guide: string, timeoutMs = TIMEOUT_MS) =>
+  design(client, [], words, shelving, instructions(guide, shelving.labels), timeoutMs)
 
 /** 今の品を言葉で直す。品は利用者ごとに違うので、キャッシュする固定の指示の後ろに置く */
 export const askEdit = (
   client: Client,
   words: string,
   { name, recipe }: { name: string; recipe: unknown },
+  shelving: Shelving,
   guide: string,
   timeoutMs = TIMEOUT_MS,
 ) =>
-  design(
-    client,
-    [
-      { type: 'text', text: JSON.stringify({ name, recipe }) },
-      { type: 'text', text: words },
-    ],
-    editInstructions(guide),
-    timeoutMs,
-  )
+  design(client, [JSON.stringify({ name, recipe })], words, shelving, editInstructions(guide, shelving.labels), timeoutMs)
 
 /** 答えから品を取り出す。断られた題材は null。使えない答えは投げる */
-export function read(message: Message): { name: string; recipe: Recipe } | null {
-  const answer = parse(message, ANSWER_SCHEMA)
+export function read(message: Message, labels: Label[]): { name: string; label: number; recipe: Recipe } | null {
+  const answer = parse(message, answerSchema(labels))
   if (answer === null) return null
-  const { refused, name, recipe } = answer as { refused: boolean; name?: string; recipe?: unknown }
+  const { refused, name, label, recipe } = answer as { refused: boolean; name?: string; label?: number; recipe?: unknown }
   if (refused) return null
   if (!name?.trim() || [...name].length > NAME_MAX) throw new Error(`品名: ${name}`)
+  if (label === undefined) throw new Error('小分類が無い')
   checkRecipe(recipe)
-  return { name, recipe }
+  return { name, label, recipe }
 }

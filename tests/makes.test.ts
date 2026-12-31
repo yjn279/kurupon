@@ -27,7 +27,7 @@ const begun = async (user: User, machineId: string): Promise<string> => {
   return id
 }
 const finish = (make_id: string) =>
-  admin.rpc('finish_make', { make_id, name: 'カエル', words: 'ねるカエル', recipe: { late: true } })
+  admin.rpc('finish_make', { make_id, name: 'カエル', words: 'ねるカエル', recipe: { late: true }, label: 8 })
 const drop = (make_id: string, error?: string) => admin.rpc('drop_make', { make_id, error })
 const machine = async (user: User, id: string) =>
   (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
@@ -41,7 +41,7 @@ test('G21 利用者は作成の関数を呼べない', async () => {
   const id = randomUUID()
   const calls: [string, object][] = [
     ['begin_make', { id, user_id: user.id, machine_id: set.id, words: 'カエル' }],
-    ['finish_make', { make_id: id, name: 'カエル', words: 'カエル', recipe: {} }],
+    ['finish_make', { make_id: id, name: 'カエル', words: 'カエル', recipe: {}, label: 8 }],
     ['drop_make', { make_id: id }],
   ]
   for (const client of [user.client, newClient()]) {
@@ -133,7 +133,7 @@ test('作っている間に審査へ出たセットと消された品には、�
   assert.ifError((await begin(user, set.id, 'カエル', set.items[0].id, removed)).error)
   await call(user, 'remove_item', { item_id: set.items[0].id })
   const late = await admin.rpc('finish_make', {
-    make_id: removed, name: 'カエル', words: 'カエル', recipe: {}, item_id: set.items[0].id,
+    make_id: removed, name: 'カエル', words: 'カエル', recipe: {}, label: 8, item_id: set.items[0].id,
   })
   assert.equal(late.error?.message, 'invalid_set')
   assert.equal((await machine(user, set.id)).items.length, 3)

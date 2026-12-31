@@ -312,12 +312,15 @@ async function messages(body: string, request: IncomingMessage) {
   if (has('[遅い]')) await new Promise((resolve) => setTimeout(resolve, 1500))
 
   // 答えの形で、題材決めと品作りを見分ける
-  const planning = 'slots' in sent.output_config.format.schema.properties
+  const { properties } = sent.output_config.format.schema
+  const planning = 'slots' in properties
   const item = () => {
-    const made = typeof content === 'string' ? answerFor(words) : editFor(JSON.parse(content[0].text))
+    // 直す依頼は、今の品、機械の名前、言葉の3つ。作る依頼は、機械の名前と言葉の2つ
+    const made = content.length === 3 ? editFor(JSON.parse(content[0].text)) : answerFor(words)
     return {
       refused: false,
       name: has('[長い名前]') ? 'あ'.repeat(21) : made.name,
+      label: has('[ラベルなし]') ? undefined : has('[ラベル外]') ? 0 : properties.label.enum[0],
       recipe: has('[形式]')
         ? { ...made.recipe, parts: [] }
         : has('[仕掛けなし]')
@@ -351,7 +354,7 @@ async function messages(body: string, request: IncomingMessage) {
 // /auth/token の id_token の sub は、認可コードの # より前
 // GET /auth/revoked → 取り消したトークン
 // POST /v1/messages は Claude API と同じ形。直す依頼には、受け取った品名のまま、設計図の色を替えて返す。言葉に [断る] があれば AI が断る印、[形式] があれば決まりに合わない設計図、[仕掛けなし] があれば仕掛けの無い設計図、
-// [長い名前] があれば長すぎる品名、[一度混雑] は同じ言葉の1回目だけ 529。題材決めの依頼には席の一覧を答え、[定番N]、[シークレットN] はその個数、
+// [長い名前] があれば長すぎる品名、[ラベルなし] があれば小分類の無い答え、[ラベル外] があれば一覧の外の小分類、[一度混雑] は同じ言葉の1回目だけ 529。題材決めの依頼には席の一覧を答え、[定番N]、[シークレットN] はその個数、
 // [重なり]、[空の題材]、[長い題材] は決まりに合わない題材、[一席混雑] は2席目の題材に [一度混雑] を付ける。STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
 // GET /v1/messages → 受け取った依頼の本文
 const routes: Record<string, (body: string, request: IncomingMessage) => object | Promise<object>> = {

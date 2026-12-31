@@ -148,7 +148,11 @@ export async function pulledCount(user: User): Promise<number> {
 }
 
 /** サーバーとして、言葉からの作成1回を成功させる */
-export async function makeItem(setId: string, user: User, { itemId, recipe = {} }: { itemId?: string; recipe?: object } = {}) {
+export async function makeItem(
+  setId: string,
+  user: User,
+  { itemId, recipe = {}, label = 8 }: { itemId?: string; recipe?: object; label?: number } = {},
+) {
   const id = randomUUID()
   const begun = await admin.rpc('begin_make', { id, user_id: user.id, machine_id: setId, words: 'ねるカエル', item_id: itemId })
   assert.ifError(begun.error)
@@ -157,6 +161,7 @@ export async function makeItem(setId: string, user: User, { itemId, recipe = {} 
     name: 'カエル',
     words: 'ねるカエル',
     recipe,
+    label,
     item_id: itemId,
   })
   assert.ifError(made.error)

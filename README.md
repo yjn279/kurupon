@@ -17,7 +17,9 @@ Expo（iPhone）と Supabase でできている。画面は `src/lib` の型つ�
 
 画面の端から右へなぞると、前の画面に戻る。読み上げ（VoiceOver）では「ひねってあける」「回して見る」「さわる」「もうひとつ、さわる」のボタンで同じ操作ができる。「視差効果を減らす」では傾きで動かず、仕掛けの動きは控えめになる。
 
-品は言葉から作る。できた品は「ここを変える」に直し方を書くと、今の姿をもとに直る。どちらも Claude API を使う。送るのは、書いたテーマや言葉と、直す時はその品の品名と設計図。品名と設計図は、サーバーがデータベースから読む。見本版は AI が無く、直すと、いちばん大きい色だけが替わる。
+品は言葉から作る。できた品は「ここを変える」に直し方を書くと、今の姿をもとに直る。どちらも Claude API を使う。送るのは、書いたテーマや言葉、品を入れる機械の名前と、直す時はその品の品名と設計図。機械の名前、品名、設計図は、サーバーがデータベースから読む。見本版は AI が無く、直すと、いちばん大きい色だけが替わる。
+
+機械には、探すためのラベルが自動で付く。ラベルは大分類と小分類の2階層で、機械に付くのは小分類。AI が品ごとに小分類を1つ選び、審査に出す時に、品の小分類の多い順に3つまでが機械に付く。見本版は、機械の名前、品名、作る時の言葉に含まれる言葉で決め、当たる言葉が無ければ付かない。
 
 ## 2つの版
 
@@ -139,7 +141,7 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 |---|---|---|
 | `[断る]`、`[refusal]` | `words_refused` | 減る |
 | `[max_tokens]`、`[context]`、`[schema]`、`[pause]` | `make_unusable` | 減る |
-| `[形式]`、`[長い名前]` | `make_unusable` | 減る |
+| `[形式]`、`[長い名前]`、`[ラベルなし]`、`[ラベル外]` | `make_unusable` | 減る |
 | `[混雑]`、`[切断]` | `make_failed` | 減らない |
 | `[無応答]` | `make_failed`（約45秒後） | 減らない |
 | `[遅い]` | なし（1.5秒後に答える） | 減る |
@@ -275,7 +277,7 @@ App Store Connect で次を入れ、ビルドを選んで審査に出す。
 npm run review   # http://127.0.0.1:8790
 ```
 
-見るのは、すでにあるキャラクターや商品に似ていないか、だれかを傷つけないか、個人の情報が無いか。1台ずつ、ページに出ている機械の番号で次のどれかを行う。戻す理由は、作った人の画面にそのまま出る。
+見るのは、すでにあるキャラクターや商品に似ていないか、だれかを傷つけないか、個人の情報が無いか。ページに出るラベルが中身に合わなければ、「ラベル」の手順で直す。1台ずつ、ページに出ている機械の番号で次のどれかを行う。戻す理由は、作った人の画面にそのまま出る。
 
 ```sql
 -- 承認して並べる
@@ -285,6 +287,48 @@ update sets set status = 'returned', note = '<理由>', make_limit = make_limit 
 where id = '<機械の番号>' and status = 'pending';
 -- 並んだ機械を下げる（回せず、交換できず、友だちの棚に出ない。持っている人の棚には残る）
 update sets set status = 'closed' where id = '<機械の番号>' and status = 'live';
+```
+
+### ラベル
+
+付け外しは、承認の前でも、並んだ後でもできる。ラベルの数え直しは審査に出す時だけなので、戻して出し直された機械は付き直す。
+
+ラベルの一覧と、付いている機械の数。`parent` が空の行は大分類。
+
+```sql
+select l.id, p.name as parent, l.name, count(x.set_id)::int as machines
+from labels l
+left join labels p on p.id = l.parent_id
+left join set_labels x on x.label_id = l.id
+group by l.id, p.id
+order by coalesce(p.position, l.position), coalesce(p.id, l.id), p.id is not null, l.position, l.id;
+```
+
+機械ごとの付き方と、審査待ちか並んでいるのにラベルが無い機械。
+
+```sql
+select s.id, s.name, s.status, string_agg(l.name, '、' order by l.id) as labels
+from sets s join set_labels x on x.set_id = s.id join labels l on l.id = x.label_id
+group by s.id
+order by s.created_at desc;
+select s.id, s.name, s.status from sets s
+where s.status in ('pending', 'live') and not exists (select from set_labels x where x.set_id = s.id)
+order by s.created_at desc;
+```
+
+機械に付ける、外す。付けるのは小分類だけ。
+
+```sql
+insert into set_labels (set_id, label_id) values ('<機械の番号>', <小分類の番号>);
+delete from set_labels where set_id = '<機械の番号>' and label_id = <小分類の番号>;
+```
+
+小分類を足す、名前を変える。名前は20字以内で、ほかのラベルと重ねない。足した小分類は、次に作る品から AI が選ぶ。
+
+```sql
+insert into labels (parent_id, name, position)
+select <大分類の番号>, '<名前>', coalesce(max(position), 0) + 1 from labels where parent_id = <大分類の番号>;
+update labels set name = '<名前>' where id = <ラベルの番号>;
 ```
 
 ### 通報

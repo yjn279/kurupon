@@ -58,7 +58,7 @@ test('指示は、個数の指定か、テーマが示す個数に合わせる�
   const fixed = planInstructions({ standard: 8, secret: 0 })
   assert.ok(fixed.includes('定番の数：8個') && fixed.includes('シークレットの数：0個'))
   assert.ok(!fixed.includes('7つ道具'))
-  for (const text of [free, instructions('')]) assert.ok(text.includes(REFUSALS))
+  for (const text of [free, instructions('', [])]) assert.ok(text.includes(REFUSALS))
 })
 
 test('AI には、テーマだけを利用者の言葉として、少ない考える量と45秒の打ち切りで頼む', async () => {

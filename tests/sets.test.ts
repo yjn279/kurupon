@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   admin,
+  execute,
+  sql,
   anonymousUser,
   call,
   giveCoins,
@@ -17,6 +20,7 @@ import {
   look,
   lookArgs,
 } from './helpers.ts'
+import seed from '../src/lib/demo/demo-seed.json' with { type: 'json' }
 
 const coins = async (user: User) => (await call(user, 'my_state')).coins
 const setsOf = async (user: User) => {
@@ -320,4 +324,85 @@ test('通報は1人1台に1件。運営と自分の機械は通報もブロッ�
     await rejects(creator, fn, { machine_id: set.id }, 'machine_unavailable')
   }
   await admin.from('sets').delete().eq('id', official.id)
+})
+
+/** 機械に付いているラベルの番号 */
+const labelsOn = async (setId: string) => {
+  const { data, error } = await admin.from('set_labels').select('label_id').eq('set_id', setId).order('label_id')
+  assert.ifError(error)
+  return data!.map((row) => row.label_id)
+}
+
+test('審査に出すと、品の小分類の多い順（同数はラベルの順）に3つまでが付き、出し直すと数え直す', async () => {
+  const user = await registeredUser()
+  const id = await start(user)
+  const items = []
+  for (const label of [20, 9, 9, 13, 12, 12]) items.push(await makeItem(id, user, { label }))
+  assert.deepEqual(await labelsOn(id), [])
+  await call(user, 'submit_set', { machine_id: id })
+  assert.deepEqual(await labelsOn(id), [9, 12, 13])
+
+  // 戻されて、品を直し、消し、足してから出し直す
+  await setStatus(id, 'returned')
+  await makeItem(id, user, { itemId: items[1].id, label: 27 })
+  await call(user, 'remove_item', { item_id: items[2].id })
+  await makeItem(id, user, { label: 20 })
+  assert.deepEqual(await labelsOn(id), [9, 12, 13])
+  await call(user, 'submit_set', { machine_id: id })
+  assert.deepEqual(await labelsOn(id), [12, 13, 20])
+})
+
+test('小分類の無い品は数えず、同じラベルを複数の機械に付けられる', async () => {
+  const user = await registeredUser()
+  const sets = [
+    await placeSet({ creator: user, status: 'draft' }),
+    await placeSet({ creator: user, status: 'draft' }),
+  ]
+  for (const set of sets) {
+    assert.ifError((await admin.from('items').update({ label_id: 25 }).eq('id', set.items[0].id)).error)
+    await call(user, 'submit_set', { machine_id: set.id })
+    assert.deepEqual(await labelsOn(set.id), [25])
+  }
+})
+
+test('運営の5台に、見本版と同じラベルが付いている', async () => {
+  for (const set of seed.sets.filter(({ creator }) => creator === 'official')) {
+    assert.deepEqual(await labelsOn(set.id), [...set.labels!].sort((a, b) => a - b), set.name)
+  }
+})
+
+test('README の SQL で、ラベルの一覧と付き方を確かめて直せる', async () => {
+  const set = await placeSet()
+  const tag = randomUUID().slice(0, 8)
+  const section = readFileSync('README.md', 'utf8').split('\n### ラベル\n')[1].split('\n### ')[0]
+  const statements = [...section.matchAll(/```sql\n([\s\S]*?)```/g)]
+    .flatMap((match) => match[1].split(';'))
+    .map((statement) => statement.replace(/^--.*$/gm, '').trim())
+    .filter(Boolean)
+  assert.equal(statements.length, 7)
+  const [list, attached, unlabeled, attach, detach, add, rename] = statements
+  const run = (statement: string, values: Record<string, string | number> = {}) => {
+    const filled = Object.entries(values).reduce((text, [key, value]) => text.replaceAll(key, String(value)), statement)
+    return filled.startsWith('select') ? sql<any>(filled) : void execute(filled)
+  }
+  const onMachine = () => run(attached)!.find((row) => row.id === set.id)?.labels
+  const isUnlabeled = () => run(unlabeled)!.some((row) => row.id === set.id)
+
+  assert.ok(run(list)!.some((row) => row.id === 8 && row.parent === 'いきもの' && row.name === '水の生き物'))
+  assert.ok(isUnlabeled())
+  run(attach, { '<機械の番号>': set.id, '<小分類の番号>': 8 })
+  assert.equal(onMachine(), '水の生き物')
+  assert.ok(!isUnlabeled())
+  run(detach, { '<機械の番号>': set.id, '<小分類の番号>': 8 })
+  assert.equal(onMachine(), undefined)
+
+  run(add, { '<大分類の番号>': 1, '<名前>': `足す${tag}` })
+  const added = run(list)!.find((row) => row.name === `足す${tag}`)
+  assert.equal(added.parent, 'いきもの')
+  try {
+    run(rename, { '<名前>': `改名${tag}`, '<ラベルの番号>': added.id })
+    assert.equal(run(list)!.find((row) => row.id === added.id).name, `改名${tag}`)
+  } finally {
+    execute(`delete from public.labels where id = ${added.id}`)
+  }
 })
