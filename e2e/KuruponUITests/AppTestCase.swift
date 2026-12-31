@@ -7,6 +7,9 @@ import XCTest
 class AppTestCase: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.yjn279.kurupon")
 
+    /// tap で押した回数。
+    private(set) var taps = 0
+
     override func setUpWithError() throws {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
@@ -55,6 +58,21 @@ class AppTestCase: XCTestCase {
     func launch(_ step: String) {
         timed(step, { app.launch() }, until: button("このアプリについて"))
         wait(button(containing: "いろいろなカエル"))
+    }
+
+    /// 端末の控えに残っている値。
+    func stored(_ key: String) throws -> String {
+        var database: OpaquePointer?
+        var statement: OpaquePointer?
+        defer {
+            sqlite3_finalize(statement)
+            sqlite3_close(database)
+        }
+        let file = ProcessInfo.processInfo.environment["APP_DATA"]! + "/Documents/SQLite/ExpoSQLiteStorage"
+        XCTAssertEqual(sqlite3_open(file, &database), SQLITE_OK)
+        XCTAssertEqual(sqlite3_prepare_v2(database, "SELECT value FROM storage WHERE key = '\(key)'", -1, &statement, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW, "控えに \(key) がありません")
+        return String(cString: try XCTUnwrap(sqlite3_column_text(statement, 0)))
     }
 
     private func wipe() throws {
@@ -123,6 +141,7 @@ class AppTestCase: XCTestCase {
             defer { last = frame }
             return frame == last
         }
+        taps += 1
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
@@ -131,13 +150,14 @@ class AppTestCase: XCTestCase {
         let start = Date()
         action()
         wait(next, file: file, line: line)
-        note(step, Date().timeIntervalSince(start))
+        note(step, seconds: Date().timeIntervalSince(start))
     }
 
     /// 押してから next が出るまでを測る。時間には、押す前の待ちを含めない。
     func tap(_ element: XCUIElement, then next: XCUIElement, _ step: String, file: StaticString = #filePath, line: UInt = #line) {
         wait(element, file: file, line: line)
         Thread.sleep(forTimeInterval: 0.3)
+        taps += 1
         timed(step, {
             element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }, until: next, file: file, line: line)
@@ -158,7 +178,7 @@ class AppTestCase: XCTestCase {
                 changed = Date()
             }
         }
-        note(step, changed.timeIntervalSince(start))
+        note(step, seconds: changed.timeIntervalSince(start))
     }
 
     /// 時計の出る上端を除いた、画面の小さな写し。
@@ -184,9 +204,18 @@ class AppTestCase: XCTestCase {
         try! XCUIScreen.main.screenshot().pngRepresentation.write(to: shots.appendingPathComponent(name + ".png"))
     }
 
-    private func note(_ step: String, _ seconds: TimeInterval) {
+    /// before から後に押した回数を残す。
+    func noteTaps(_ step: String, since before: Int) {
+        note(step, "\(taps - before)回")
+    }
+
+    private func note(_ step: String, seconds: TimeInterval) {
+        note(step, String(format: "%.1f秒", seconds))
+    }
+
+    private func note(_ step: String, _ value: String) {
         let file = shots.deletingLastPathComponent().appendingPathComponent("timings.tsv")
-        let line = String(format: "%.1f秒\t%@\t%@\n", seconds, step, testName)
+        let line = "\(value)\t\(step)\t\(testName)\n"
         if !FileManager.default.fileExists(atPath: file.path) { FileManager.default.createFile(atPath: file.path, contents: nil) }
         let handle = try! FileHandle(forWritingTo: file)
         handle.seekToEndOfFile()

@@ -92,7 +92,7 @@ trap - EXIT
 sed -nE "s/^Test Case '-\[.* (test.*)\]' passed \((.*) seconds\)\.$/通過 \1（\2 秒）/p; s/^Test Case '-\[.* (test.*)\]' failed \((.*) seconds\)\.$/失敗 \1（\2 秒）/p" \
   "$results/test.log" | tee "$results/summary.txt"
 if [[ -f $results/timings.tsv ]]; then
-  echo "--- 押してから次の表示まで（Mac のシミュレータでの値）"
+  echo "--- 押してから次の表示までの時間（Mac のシミュレータでの値）と、押した回数"
   cat "$results/timings.tsv"
 fi
 echo "テストの時間: ${SECONDS} 秒"
