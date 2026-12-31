@@ -11,6 +11,8 @@ export const MONTHLY_LIMIT_YEN = 10000
 export const CREATOR_YEN = 40
 export const PAYOUT_MIN_YEN = 3000
 export const WORDS_MAX = 60
+/** テーマからまとめて作るのに要る残りの回数。1台分の最大（定番8とシークレット2） */
+export const SET_MAKES = 10
 
 export type Item = {
   id: string

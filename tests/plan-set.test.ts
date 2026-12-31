@@ -144,8 +144,10 @@ test('始められない依頼は、AI を呼ばない', async () => {
   for (const target of [filled, locked]) {
     assert.deepEqual((await planSet(user, target.id, theme)).body, { error: 'invalid_set' })
   }
+  // 残りが1台分の10回に足りない（20回のうち11回を使った）
   const done_at = new Date().toISOString()
-  assert.ifError((await admin.from('makes').insert(Array.from({ length: 20 }, () => ({ id: randomUUID(), set_id: set.id, done_at })))).error)
+  assert.ifError((await admin.from('makes').insert(Array.from({ length: 11 }, () => ({ id: randomUUID(), set_id: set.id, done_at })))).error)
   assert.deepEqual((await planSet(user, set.id, theme)).body, { error: 'make_limit' })
   assert.equal((await asked(theme)).length, 0)
+  assert.equal((await machine(user, set.id)).makesLeft, 9)
 })

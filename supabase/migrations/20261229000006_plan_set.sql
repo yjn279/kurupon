@@ -9,7 +9,7 @@ alter table public.sets
   add check ((theme is null) = (slots is null));
 
 -- null なら AI を呼んで決める。決まったセットには、引数を読まずに保存した題材を返す。
--- 作っている途中の回があれば make_running。standard と secret は個数の指定で、省くと AI が決める
+-- 残りの回数が1台分の最大（10回）に足りなければ make_limit。作っている途中の回があれば make_running。standard と secret は個数の指定で、省くと AI が決める
 create function public.begin_plan(
   id uuid, user_id uuid, machine_id uuid, theme text, standard int default null, secret int default null
 ) returns jsonb
@@ -39,7 +39,7 @@ begin
   ) then
     raise exception 'make_running';
   end if;
-  if public.makes_left(machine_id) < 1 then
+  if public.makes_left(machine_id) < 10 then
     raise exception 'make_limit';
   end if;
   insert into public.makes (id, set_id) values (begin_plan.id, machine_id);

@@ -74,7 +74,8 @@ export function standing(machine: Machine, jobs: Job[]): Standing {
       end,
     }
   const missed = jobs.filter((job) => job.batch && job.state === 'failed').length
-  if (missed)
+  // 回数が残っていなければ、作り直せるとは言わない
+  if (missed && makesLeft(machine, jobs) > 0)
     return {
       title: `${missed}席、\nできません`,
       lead: '押すと、作り直せます',

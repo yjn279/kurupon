@@ -91,10 +91,11 @@ const fails = (run: Promise<unknown>, code: ApiError['code']) =>
 
 test('見本版は、同じ決まりで題材を決め、品を同時に作れる', async () => {
   let id = 0
-  const app = createApi({
+  const platform = {
     newId: () => `id-${id++}`,
     purchase: async () => ({ jws: '', finish: async () => {} }),
-  } as unknown as Parameters<typeof createApi>[0])
+  } as unknown as Parameters<typeof createApi>[0]
+  let app = createApi(platform)
   await app.signInWithApple()
   const set = 'set'
   await app.startSet(set, '風呂', '#193fff')
@@ -127,7 +128,6 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   // 定番4種があれば、残りの席が無くても審査に出せる
   await app.submitSet(set)
 
-
   // 指定した数。品のある機械では始められない
   await app.buyCoins(10)
   await app.startSet('second', '指定', '#193fff')
@@ -136,4 +136,13 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   await app.startSet('third', '指定', '#193fff')
   const chosen = await app.planSet('third', 'お風呂', 8, 2)
   assert.deepEqual(read(chosen, { standard: 8, secret: 2 }), chosen)
+
+  // 残りが1台分の10回に足りない機械では始められない。20回のうち11回を使った状態を、端末の保存に作る
+  await app.startSet('used', '指定', '#193fff')
+  const kept = JSON.parse(stored.get('kurupon-demo')!)
+  for (let i = 0; i < 11; i++) kept.makes[`used-${i}`] = { setId: 'used', done: true }
+  stored.set('kurupon-demo', JSON.stringify(kept))
+  app = createApi(platform)
+  await fails(app.planSet('used', 'お風呂'), 'make_limit')
+  assert.equal((await app.listMachines()).find((m) => m.id === 'used')!.makesLeft, 9)
 })

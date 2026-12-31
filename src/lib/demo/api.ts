@@ -7,6 +7,7 @@ import {
   MONTHLY_LIMIT_YEN,
   PAYOUT_MIN_YEN,
   SET_COINS,
+  SET_MAKES,
   type Capsule,
   type Item,
   type Machine,
@@ -263,7 +264,7 @@ export function createApi(platform: Platform) {
     if (set.items.length || length < 1 || length > 60 || !within(standard, 5, 8) || !within(secret, 0, 2))
       fail('invalid_set')
     if (Object.entries(state.makes).some(([id, m]) => m.setId === set.id && running.has(id))) fail('make_running')
-    if (makesLeft(set.id) < 1) fail('make_limit')
+    if (makesLeft(set.id) < SET_MAKES) fail('make_limit')
     const id = platform.newId()
     state.makes[id] = { setId: set.id, done: false }
     running.add(id)

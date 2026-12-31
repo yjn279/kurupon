@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Image, StyleSheet, Text, View } from 'react-native'
-import { ApiError, removeItem, saveSet, submitSet, WORDS_MAX, type Item, type Machine, type SetDraft } from '@/lib'
+import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Machine, type SetDraft } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
 import { Button, Screen, Sheet, Waiting, words } from '@/ui/Controls'
@@ -85,7 +85,7 @@ export default function SetScreen() {
   const editable = !!machine && canEdit(machine)
   // 始めた機械は、開いたらすぐに書ける
   useEffect(() => {
-    if (machine && editable && !started) write({ kind: machine.theme === null ? 'theme' : 'words' })
+    if (machine && editable && !started) write({ kind: machine.theme === null && makesLeft(machine, jobs) >= SET_MAKES ? 'theme' : 'words' })
   }, [!machine])
 
   /** 審査に出せなかった訳。unsure は、出せたかどうかが分からない */
@@ -224,7 +224,7 @@ export default function SetScreen() {
   function rewrite({ words, itemId, secret, plan }: Job) {
     if (!plan) return again(words, itemId, secret)
     setCounts(plan)
-    write({ kind: 'theme' }, words)
+    write({ kind: left < SET_MAKES ? 'words' : 'theme' }, words)
   }
 
   return (
@@ -337,7 +337,7 @@ export default function SetScreen() {
             )}
             <Button primary label={job ? '機械に入れる' : '機械にもどす'} onPress={putBack} />
           </>
-        ) : editable && bare && left > 0 ? (
+        ) : editable && bare && left >= SET_MAKES ? (
           <Button primary label="テーマからつくる" onPress={() => write({ kind: 'theme' })} />
         ) : editable ? (
           <>
