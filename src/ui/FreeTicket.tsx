@@ -6,7 +6,7 @@ import { color, motion, size, space } from './theme'
 
 const coin = require('./images/coin.png')
 
-/** 無料の札。左のコインがきょうのあと回数、右の7つの印がたまった日数で、7つ目がたまると1回ふえる */
+/** 無料の札。「無料」の印の右のコインがきょうのあと回数、右の7つの印がたまった日数で、7つ目がたまると1回ふえる */
 export function FreeTicket() {
   const { freeRolls, stamps } = useSession().me
   const still = useReduceMotion()
@@ -18,6 +18,12 @@ export function FreeTicket() {
       }`}
       style={styles.ticket}
     >
+      <View style={styles.mark}>
+        <View style={[styles.dot, !freeRolls && styles.usedDot]} />
+        <Text maxFontSizeMultiplier={1.4} style={[styles.free, !freeRolls && styles.used]}>
+          無料
+        </Text>
+      </View>
       <Pop on={freeRolls} still={still} style={styles.coins}>
         {freeRolls ? (
           Array.from({ length: freeRolls }, (_, i) => <Image key={i} source={coin} style={styles.coin} />)
@@ -61,19 +67,24 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: space.medium,
-    paddingHorizontal: space.medium,
+    gap: space.small,
+    paddingHorizontal: 10,
     paddingVertical: space.small,
     borderRadius: space.medium,
     borderWidth: 1.5,
     borderColor: color.line,
   },
+  mark: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: color.free },
+  usedDot: { backgroundColor: color.line },
+  free: { color: color.ink, fontSize: size.odds, fontWeight: '700' },
+  used: { color: color.quiet },
   // 枚数が変わっても、札の大きさは変えない
-  coins: { flexDirection: 'row', justifyContent: 'center', gap: 4, width: 92 },
+  coins: { flexDirection: 'row', justifyContent: 'center', gap: 2, width: 88 },
   coin: { width: 28, height: 28 },
   none: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: color.line },
   cut: { width: 1.5, height: 24, backgroundColor: color.line },
-  days: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  days: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   day: { width: 11, height: 11, borderRadius: 6, backgroundColor: color.line },
   stamped: { backgroundColor: color.free },
   bonus: { flexDirection: 'row', alignItems: 'center', gap: 2 },
