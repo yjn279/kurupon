@@ -275,7 +275,7 @@ test('G6 承認前のセットは他人に見えず、承認すると並ぶ', as
   const creator = await registeredUser()
   const viewer = await registeredUser()
   const { id } = await placeSet({ creator, status: 'draft' })
-  const visible = async (user: User) => (await machine(user, id)) !== undefined
+  const visible = async (user: User) => (await machine(user, id)) !== null
 
   for (const status of ['draft', 'pending', 'returned']) {
     await setStatus(id, status)

@@ -245,7 +245,7 @@ test('退会した人の機械は、品を持つ人にだけ出て、運営の�
 
   const listed = await machine(holder, set.id)
   assert.deepEqual([listed.status, listed.official, listed.mine], ['closed', false, false])
-  assert.equal(await machine(await anonymousUser(), set.id), undefined)
+  assert.equal(await machine(await anonymousUser(), set.id), null)
   for (const fn of ['report_machine', 'block_creator']) {
     await rejects(holder, fn, { machine_id: set.id }, 'machine_unavailable')
   }
