@@ -18,6 +18,7 @@ const CODES = [
   'make_limit',
   'make_running',
   'trade_unavailable',
+  'nickname_full',
   'payout_too_small',
   'network',
   'unexpected',

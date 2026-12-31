@@ -24,6 +24,8 @@ export const {
   submitSet,
   reportMachine,
   blockCreator,
+  myProfile,
+  setNickname,
   setWant,
   listTrades,
   offerTrade,

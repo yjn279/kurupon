@@ -26,6 +26,7 @@ export const messages: Record<ApiError['code'], string> = {
   make_unusable: '別の言い方だと、できるかも。\n1回分、使いました。',
   make_running: 'まだ、作っている途中です。\n使うのは、1回分だけです。',
   trade_unavailable: 'ひと足ちがいで、\n交換は終わっていました。',
+  nickname_full: 'その呼び名は、いっぱいです。\n別の言葉で、どうぞ。',
   payout_too_small: '申請できるのは3,000円から。\nもう少しです。',
   network: '電波が、どこかで詰まっています。',
   unexpected: 'なにかが、引っかかりました。',

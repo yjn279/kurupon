@@ -141,3 +141,15 @@ test('前の状態は、開いた時に一度だけ直し、シークレット�
   assert.equal((await app.listCapsules()).length, 1)
   await app.offerTrade('again', plain, other)
 })
+
+test('呼び名は、言葉を選び直せて、開き直しても残り、ほかの人の募集に出る', async () => {
+  const app = open()
+  await fails(app.myProfile(), 'sign_in_required')
+  await app.signInWithApple()
+  const { nickname } = await app.myProfile()
+  assert.deepEqual((await createApi(platform).myProfile()).nickname, nickname)
+  const chosen = (await app.setNickname(1, 2)).nickname
+  assert.deepEqual([chosen.first, chosen.second], [1, 2])
+  assert.deepEqual((await app.setNickname(1, 2)).nickname, chosen)
+  assert.ok((await app.listTrades()).every((t) => t.nickname?.number === 27))
+})

@@ -16,6 +16,10 @@ import {
   type Look,
   type Machine,
   type Me,
+  NICKNAME_FIRST,
+  NICKNAME_SECOND,
+  type Nickname,
+  type Profile,
   type Recipe,
   type SetDraft,
   type Slot,
@@ -65,6 +69,8 @@ type State = {
   blocked: boolean
   /** 「ほしい」の印を付けた品 */
   wants: string[]
+  /** 呼び名。必要になった時に決める */
+  nickname?: Nickname
   /** サインインした利用者に、交換を試すシークレットのカプセルを渡した */
   gifted?: boolean
   /** 言葉から作った品の通し番号 */
@@ -75,6 +81,9 @@ const KEY = 'kurupon-demo'
 const fixedSets = seed.sets as unknown as StoredSet[]
 /** 売り手がシークレットを出して、別のシークレットを求めている募集 */
 const secretTrade = (seed.trades as StoredTrade[])[1]
+/** 売り手の呼び名 */
+const SELLER: Nickname = { first: 0, second: 0, number: 27 }
+const pick = (length: number) => Math.floor(Math.random() * length)
 
 const initial = (): State => ({
   anonymous: true,
@@ -458,6 +467,26 @@ export function createApi(platform: Platform) {
     state.trades = state.trades.filter((t) => t.by !== 'me' || t.acceptedBy || !involvesSeller(tradeItems(t)))
   }
 
+  function myProfile(): Profile {
+    signedIn()
+    for (;;) {
+      state.nickname ??= { first: pick(NICKNAME_FIRST.length), second: pick(NICKNAME_SECOND.length), number: 10 + pick(90) }
+      if (JSON.stringify(state.nickname) !== JSON.stringify(SELLER)) return { nickname: state.nickname }
+      delete state.nickname
+    }
+  }
+
+  function setNickname(first: number, second: number): Profile {
+    const { nickname } = myProfile()
+    if (!NICKNAME_FIRST[first] || !NICKNAME_SECOND[second]) fail('unexpected')
+    if (nickname.first !== first || nickname.second !== second) {
+      let number = 10 + pick(90)
+      if (first === SELLER.first && second === SELLER.second && number === SELLER.number) number++
+      state.nickname = { first, second, number }
+    }
+    return myProfile()
+  }
+
   function setWant(itemId: string, wanted: boolean) {
     if (!findItem(itemId)) fail('unexpected')
     state.wants = state.wants.filter((id) => id !== itemId)
@@ -489,6 +518,7 @@ export function createApi(platform: Platform) {
           want: itemJson(want),
           done: mine && !!t.acceptedBy,
           canAccept: !mine && !!spare(want),
+          nickname: mine ? null : SELLER,
         }
       })
 
@@ -602,6 +632,8 @@ export function createApi(platform: Platform) {
     submitSet: reply(submitSet),
     reportMachine: reply(reportMachine),
     blockCreator: reply(blockCreator),
+    myProfile: reply(myProfile),
+    setNickname: reply(setNickname),
     setWant: reply(setWant),
     listTrades: reply(listTrades),
     offerTrade: reply(offerTrade),

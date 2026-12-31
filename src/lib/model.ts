@@ -58,8 +58,24 @@ export type Machine = Look & {
 
 export type Capsule = { id: string; machineId: string; machineName: string; /** カプセルの色 */ color: string; createdAt: string }
 
-/** done は、自分が出して成立し、まだ見ていない物 */
-export type Trade = { id: string; mine: boolean; give: Item; want: Item; canAccept: boolean; done: boolean }
+/** 呼び名の言葉。サーバーは番号で持つので、言葉は末尾に足すだけで、順を変えない */
+export const NICKNAME_FIRST = [
+  'ねぼすけ', 'のんびり', 'くいしんぼ', 'はりきり', 'ふんわり', 'まんまる', 'ぴかぴか', 'ころころ',
+  'うっかり', 'にこにこ', 'すやすや', 'わくわく', 'てくてく', 'もぐもぐ', 'しっかり', 'のびのび',
+  'ほかほか', 'そよそよ', 'きらきら', 'ゆらゆら', 'ぽかぽか', 'はらぺこ', 'ごきげん', 'ひなたの',
+]
+export const NICKNAME_SECOND = [
+  'ラッコ', 'カエル', 'タコ', 'ペンギン', 'ハリネズミ', 'フクロウ', 'アザラシ', 'リス',
+  'カメ', 'クジラ', 'ヤギ', 'モグラ', 'プリン', 'だんご', 'おにぎり', 'どんぐり',
+  'ポスト', 'ふうせん', 'こけし', 'だるま', 'ヨーヨー', 'やかん', 'じょうろ', 'こま',
+]
+/** first と second は、言葉の番号 */
+export type Nickname = { first: number; second: number; number: number }
+export const nicknameText = ({ first, second, number }: Nickname) => `${NICKNAME_FIRST[first]}${NICKNAME_SECOND[second]} ${number}`
+export type Profile = { nickname: Nickname }
+
+/** done は、自分が出して成立し、まだ見ていない物。nickname は、ほかの人の募集を出した人の呼び名 */
+export type Trade = { id: string; mine: boolean; give: Item; want: Item; canAccept: boolean; done: boolean; nickname: Nickname | null }
 
 export type Me = {
   anonymous: boolean
