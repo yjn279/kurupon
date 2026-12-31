@@ -15,6 +15,7 @@ import {
   sql,
   type PlacedSet,
   type User,
+  machineOf,
 } from './helpers.ts'
 
 const times = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value)
@@ -23,7 +24,7 @@ const trades = (user: User) => call<any[]>(user, 'list_trades')
 const offer = (user: User, give: string, want: string, id: string = randomUUID()) =>
   call(user, 'offer_trade', { id, give_item_id: give, want_item_id: want })
 const itemOf = async (user: User, set: PlacedSet, itemId: string) =>
-  (await call<any[]>(user, 'list_machines')).find((m) => m.id === set.id)?.items.find((i: any) => i.id === itemId)
+  (await machineOf(user, set.id))?.items.find((i: any) => i.id === itemId)
 /** user の募集で、want が欲しい物の番号 */
 const tradeWanting = async (viewer: User, want: string) => (await trades(viewer)).find((t) => t.want.id === want)?.id
 
@@ -127,7 +128,7 @@ test('G8 シークレットは、手放すと名前が見えなくなる', async
 
   await call(b, 'accept_trade', { id: seen.id })
   assert.equal((await itemOf(a, set, secret.id)).name, null)
-  assert.ok(!JSON.stringify(await call(a, 'list_machines')).includes(secret.name))
+  assert.ok(!JSON.stringify([await machineOf(a, set.id), await call(a, 'my_machines')]).includes(secret.name))
   assert.equal((await itemOf(b, set, secret.id)).name, secret.name)
 })
 
@@ -445,11 +446,11 @@ test('ほしいの印は、登録なしでも持っていない品に付き、�
   const user = await anonymousUser()
   const [plain, secret] = [set.items[0].id, set.items[4].id]
   const wanted = async () =>
-    (await call<any[]>(user, 'list_machines')).find((m) => m.id === set.id).items.filter((i: any) => i.wanted).map((i: any) => i.id)
+    (await machineOf(user, set.id)).items.filter((i: any) => i.wanted).map((i: any) => i.id)
   for (const item_id of [plain, plain, secret]) await call(user, 'set_want', { item_id, wanted: true })
   assert.deepEqual(await wanted(), [plain, secret])
   // 影のシークレットに印を付けても、名前は返さない
-  assert.ok(!JSON.stringify(await call(user, 'list_machines')).includes(set.items[4].name))
+  assert.ok(!JSON.stringify([await machineOf(user, set.id), await call(user, 'my_machines')]).includes(set.items[4].name))
   for (const item_id of [plain, plain]) await call(user, 'set_want', { item_id, wanted: false })
   assert.deepEqual(await wanted(), [secret])
 })

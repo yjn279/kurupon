@@ -6,17 +6,7 @@ import { test } from 'node:test'
 import { anthropicEnv, answerFor, DESIGNS, editFor, saidIn } from '../scripts/store.ts'
 import { ask, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
 import { answerSchema, editInstructions } from '../supabase/functions/_shared/recipe/request.ts'
-import {
-  admin,
-  anonymousUser,
-  apiUrl,
-  call,
-  giveItem,
-  placeSet,
-  registeredUser,
-  until,
-  type User,
-} from './helpers.ts'
+import { admin, anonymousUser, apiUrl, call, giveItem, placeSet, registeredUser, until, type User, machineOf } from './helpers.ts'
 
 const storeUrl = 'http://127.0.0.1:8787'
 
@@ -44,8 +34,7 @@ async function draft() {
   return { user, set: await placeSet({ creator: user, status: 'draft' }) }
 }
 
-const machine = async (user: User, id: string) =>
-  (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
+const machine = (user: User, id: string) => machineOf(user, id)
 
 /** 並べた品は設計図が仮の物なので、直す前に本物の設計図にする */
 async function editable(itemId: string, recipe: object = DESIGNS[0].recipe) {

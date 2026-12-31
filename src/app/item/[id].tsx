@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
-import { ApiError, listMachines, newId, offerTrade, replyLost, type Item } from '@/lib'
+import { ApiError, myMachines, newId, offerTrade, replyLost, type Item } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
 import ItemStage from '@/scenes/ItemStage'
 import { Button, Screen, words as text } from '@/ui/Controls'
@@ -49,7 +49,7 @@ export default function ItemScreen() {
     notice,
     setNotice,
   } = useLoaded(async () => {
-    const list = await listMachines()
+    const list = await myMachines()
     if (!list.some(({ items }) => items.some((item) => item.id === id && item.owned))) throw new ApiError('not_owned')
     return list
   })

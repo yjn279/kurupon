@@ -42,6 +42,8 @@ jobs:
           npm run store > store.log 2>&1 &
           curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/auth/revoked
       - run: npm test
+      # 3000台を足すので、ほかの試験が終わってから流す
+      - run: node --test tests/thousands.ts
       - name: 失敗の手がかりを出す
         if: failure()
         run: |

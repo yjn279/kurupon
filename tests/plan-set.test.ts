@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { admin, apiUrl, call, placeSet, registeredUser, rejects, until, type User } from './helpers.ts'
+import { admin, apiUrl, call, placeSet, registeredUser, rejects, until, type User, machineOf } from './helpers.ts'
 
 const storeUrl = 'http://127.0.0.1:8787'
 
@@ -31,8 +31,7 @@ async function draft() {
   return { user, set: await placeSet({ creator: user, status: 'draft', standard: 0 }) }
 }
 
-const machine = async (user: User, id: string) =>
-  (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
+const machine = (user: User, id: string) => machineOf(user, id)
 
 test('テーマから題材を決めると回数は減らず、送り直しは AI を呼ばずに同じ題材を返す', async () => {
   const { user, set } = await draft()

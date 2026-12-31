@@ -1,6 +1,7 @@
 'use dom'
 
-import type { Look, Recipe } from '@/lib'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import type { Cursor, Look, MachinePage, Recipe } from '@/lib'
 import { color, motion, photoCss, size, space } from '@/ui/theme'
 import { useLive, type Common } from './live'
 import { MACHINE, MachinePicture, Pictures } from './Picture'
@@ -14,38 +15,147 @@ ${photoCss}
 .machines .photo { width: min(${MACHINE}px, 100%); margin-bottom: ${-space.small}px; transition: transform ${motion.appear}ms }
 .machines small { display: block; color: ${color.quiet}; font-size: .88em }
 .machines .call { color: ${color.press} }
+/* 上の行を残して、並びだけを送る */
+.list { overflow-y: auto; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100% }
+.list .machines { padding-bottom: ${space.large}px }
 `
 
+/** 画面の前後1画面分。ここに入った行の絵を描き、端がここに来たら続きを頼む */
+const NEARBY = '100% 0px'
+
+
+/** sample は、機械の窓に載せる品。note は、名前の下に添える言葉。call は、それが次にできること */
+type Entry = Look & { id: string; name: string; sample: Recipe; note?: string; call?: boolean }
+
 type Props = Omit<Common, 'height'> & {
-  /** sample は、機械の窓に載せる品。note は、名前の下に添える言葉。call は、それが次にできること */
-  machines: (Look & { id: string; name: string; sample: Recipe; note?: string; call?: boolean })[]
+  machines: Entry[]
   onPick: (machineId: string) => Promise<void>
+  /**
+   * 渡すと、この高さの中で送る並びになる。machines は最初のページで、続きは next を onMore に渡して読む。
+   * 遠い行は絵を外す。渡さなければ、全部を中身の高さで並べる
+   */
+  height?: number
+  next?: Cursor | null
+  /** 変わると、読んだ続きを捨てる */
+  epoch?: number
+  onMore?: (after: Cursor) => Promise<MachinePage | null>
+}
+
+type Listed = { epoch?: number; machines: Entry[]; next?: Cursor | null }
+
+/**
+ * 取り直した最初のページに、読んである続きをつなぐ。最初のページの終わりの機械が読んだ中にあれば、
+ * その後ろを残し、送った位置を保つ。無ければ最初のページだけにする
+ */
+function merge(old: Listed, first: Listed): Listed {
+  const last = first.machines.at(-1)?.id
+  const at = old.machines.findIndex(({ id }) => id === last)
+  const rest = old.machines.slice(at + 1)
+  if (old.epoch !== first.epoch || !first.next || at < 0 || !rest.length) return first
+  return { ...old, machines: [...first.machines, ...rest] }
+}
+
+/** 置いた行が、root の見える所から前後1画面分に出入りするたびに知らせる */
+function useNearby(root: RefObject<HTMLDivElement | null>, change: (near: boolean) => void) {
+  const place = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    const watch = new IntersectionObserver((entries) => change(entries.at(-1)!.isIntersecting), {
+      root: root.current,
+      rootMargin: NEARBY,
+    })
+    watch.observe(place.current!)
+    return () => watch.disconnect()
+  }, [])
+  return place
+}
+
+type Pressing = (machine: Entry) => void
+
+function Choice({ machine, drawn, pick }: { machine: Entry; drawn: boolean | undefined; pick: Pressing }) {
+  return (
+    <button type="button" onClick={() => pick(machine)}>
+      {drawn ? (
+        <MachinePicture look={machine} sample={machine.sample} />
+      ) : (
+        // data-far は、遠いので描かない絵
+        <span className="photo" data-far={drawn === false || undefined} />
+      )}
+      {machine.name}
+      {machine.note && <small className={machine.call ? 'call' : undefined}>{machine.note}</small>}
+    </button>
+  )
+}
+
+/** 名前と高さは残し、近い時だけ絵を描く */
+function Row({ root, machine, pick }: { root: RefObject<HTMLDivElement | null>; machine: Entry; pick: Pressing }) {
+  const [near, setNear] = useState<boolean>()
+  const place = useNearby(root, setNear)
+  return (
+    <li ref={place}>
+      <Choice machine={machine} drawn={near} pick={pick} />
+    </li>
+  )
+}
+
+/** 並びの終わり。近づくと続きを頼む */
+function End({ root, onNear }: { root: RefObject<HTMLDivElement | null>; onNear: () => void }) {
+  const place = useNearby(root, (near) => near && onNear())
+  return <li ref={place} aria-hidden style={{ flexBasis: '100%', height: 1 }} />
 }
 
 export default function MachinesStage(props: Props) {
-  const { machines, fontScale, drawing, onPick, onError } = props
-  // 高さは中身に合わせるので、持たない
-  const { feel, fail, touched } = useLive({ ...props, height: 0 })
+  const { machines, fontScale, drawing, height, next, epoch, onMore, onPick, onError } = props
+  // 高さは渡されたまま使うので、持たない
+  const { feel, fail, touched } = useLive({ ...props, height: height ?? 0 })
+  const root = useRef<HTMLDivElement>(null)
+  const loading = useRef(false)
+  const [listed, setListed] = useState<Listed>({ epoch, machines, next })
+  useEffect(() => {
+    setListed((old) => merge(old, { epoch, machines, next }))
+  }, [machines, next, epoch])
+
+  async function more(after: Cursor) {
+    if (loading.current) return
+    loading.current = true
+    try {
+      const page = await onMore!(after)
+      // 待つ間に先頭から読み直した並びには、つながない
+      if (page)
+        setListed((old) =>
+          old.next?.id === after.id
+            ? { ...old, machines: [...old.machines, ...page.machines], next: page.next }
+            : old,
+        )
+    } finally {
+      loading.current = false
+    }
+  }
+  const pick: Pressing = (machine) => {
+    feel('soft')
+    void onPick(machine.id).catch(fail)
+  }
+  const style = { fontSize: size.machine * fontScale }
   return (
     <Pictures drawing={drawing} onError={onError}>
       <style>{css}</style>
-      <ul className="machines" style={{ fontSize: size.machine * fontScale }} {...touched}>
-        {machines.map((machine) => (
-          <li key={machine.id}>
-            <button
-              type="button"
-              onClick={() => {
-                feel('soft')
-                void onPick(machine.id).catch(fail)
-              }}
-            >
-              <MachinePicture look={machine} sample={machine.sample} />
-              {machine.name}
-              {machine.note && <small className={machine.call ? 'call' : undefined}>{machine.note}</small>}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {height === undefined ? (
+        <ul className="machines" style={style} {...touched}>
+          {machines.map((machine) => (
+            <li key={machine.id}>
+              <Choice machine={machine} drawn pick={pick} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div ref={root} className="list" style={{ height }} {...touched}>
+          <ul className="machines" style={style}>
+            {listed.machines.map((machine) => (
+              <Row key={machine.id} root={root} machine={machine} pick={pick} />
+            ))}
+            {listed.next && <End key={listed.next.id} root={root} onNear={() => void more(listed.next!).catch(fail)} />}
+          </ul>
+        </div>
+      )}
     </Pictures>
   )
 }

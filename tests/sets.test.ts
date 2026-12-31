@@ -19,6 +19,8 @@ import {
   type User,
   look,
   lookArgs,
+  machineOf,
+  listedIds,
 } from './helpers.ts'
 import seed from '../src/lib/demo/demo-seed.json' with { type: 'json' }
 
@@ -28,8 +30,7 @@ const setsOf = async (user: User) => {
   assert.ifError(error)
   return data!
 }
-const machine = async (user: User, id: string) =>
-  (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
+const machine = (user: User, id: string) => machineOf(user, id)
 const setStatus = async (id: string, status: string) =>
   assert.ifError((await admin.from('sets').update({ status }).eq('id', id)).error)
 const start = async (user: User, name = `せっと${randomUUID().slice(0, 8)}`) => {
@@ -300,7 +301,7 @@ test('ブロックすると自分の一覧から消え、ほかの人の一覧�
 
   await call(user, 'block_creator', { machine_id: set.id })
   await call(user, 'block_creator', { machine_id: set.id })
-  const ids = async (who: User) => (await call<any[]>(who, 'list_machines')).map((m) => m.id)
+  const ids = listedIds
   assert.equal((await ids(user)).includes(set.id), false)
   // カプセルがある機械は残る
   assert.equal((await ids(user)).includes(held.id), true)

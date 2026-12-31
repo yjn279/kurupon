@@ -56,6 +56,18 @@ export type Machine = Look & {
   items: Item[]
 }
 
+/** 一覧に並ぶ1台。sample は、窓に載せる品 */
+export type MachineCard = Look & { id: string; name: string; sample: Recipe }
+
+/** 大分類（parent が null）か小分類。machines は、そのラベルの機械の台数 */
+export type Label = { id: number; parent: number | null; name: string; machines: number }
+
+/** 一覧の続きの目印。中身は見ずに、次の呼び出しに渡す */
+export type Cursor = { at: string; id: string }
+
+/** 一覧の1ページ。total と labels は、最初のページにだけ入る */
+export type MachinePage = { machines: MachineCard[]; next: Cursor | null; total?: number; labels?: Label[] }
+
 export type Capsule = { id: string; machineId: string; machineName: string; /** カプセルの色 */ color: string; createdAt: string }
 
 /** 呼び名の言葉。サーバーは番号で持つので、言葉は末尾に足すだけで、順を変えない */

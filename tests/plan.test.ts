@@ -99,7 +99,7 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   await app.signInWithApple()
   const set = 'set'
   await app.startSet(set, '風呂', { color: '#193fff', capsuleColor: '#193fff', shape: 'box' })
-  const machine = async () => (await app.listMachines()).find((m) => m.id === set)!
+  const machine = async () => (await app.getMachine(set))!
   assert.equal((await machine()).theme, null)
 
   await fails(app.planSet(platform.newId(), set, ''), 'invalid_set')

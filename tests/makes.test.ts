@@ -13,6 +13,7 @@ import {
   rejects,
   type User,
   look,
+  machineOf,
 } from './helpers.ts'
 
 async function draft() {
@@ -29,8 +30,7 @@ const begun = async (user: User, machineId: string): Promise<string> => {
 const finish = (make_id: string) =>
   admin.rpc('finish_make', { make_id, name: 'カエル', words: 'ねるカエル', recipe: { late: true }, label: 8 })
 const drop = (make_id: string, error?: string) => admin.rpc('drop_make', { make_id, error })
-const machine = async (user: User, id: string) =>
-  (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
+const machine = (user: User, id: string) => machineOf(user, id)
 const left = async (user: User, id: string): Promise<number> => (await machine(user, id)).makesLeft
 const insertMakes = async (setId: string, count: number, row: object) =>
   assert.ifError((await admin.from('makes').insert(Array.from({ length: count }, () => ({ id: randomUUID(), set_id: setId, ...row })))).error)

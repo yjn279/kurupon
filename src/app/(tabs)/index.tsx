@@ -1,10 +1,12 @@
 import { router } from 'expo-router'
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useState } from 'react'
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { listMachines } from '@/lib'
+import { listMachines, type ApiError, type Cursor } from '@/lib'
 import MachinesStage from '@/scenes/MachinesStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { FreeTicket } from '@/ui/FreeTicket'
+import { listEpoch } from '@/ui/listing'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { color, size, space } from '@/ui/theme'
@@ -14,65 +16,64 @@ import { Notice, Trouble } from '@/ui/Trouble'
 export default function Machines() {
   const { top } = useSafeAreaInsets()
   const { refreshMe } = useSession()
-  const {
-    data: machines,
-    load,
-    scene,
-    trouble,
-    notice,
-    setNotice,
-  } = useLoaded(async () => {
-    const [list] = await Promise.all([listMachines(), refreshMe()])
-    return list
+  const [height, setHeight] = useState(0)
+  const { data, load, scene, trouble, notice, setNotice } = useLoaded(async () => {
+    const epoch = listEpoch()
+    const [page] = await Promise.all([listMachines(), refreshMe()])
+    return { ...page, epoch }
   })
+  /** 続きのページ。読めなければ知らせて null を返し、次に端まで送った時にまた頼む */
+  const more = (after: Cursor) =>
+    listMachines(undefined, after).catch((error: ApiError) => {
+      setNotice(error)
+      return null
+    })
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingTop: top + space.medium, paddingBottom: space.large }}>
-        <View style={styles.head}>
-          <View style={styles.row}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="このアプリについて"
-              onPress={() => router.push('/about')}
-              style={({ pressed }) => [styles.brand, pressed && { opacity: 0.76 }]}
-            >
-              <Image source={require('@/ui/images/mark.png')} style={styles.mark} />
-              <Text style={styles.brandWords}>くるポン</Text>
-              <View style={styles.info}>
-                <View style={styles.point} />
-                <View style={styles.stem} />
-              </View>
-            </Pressable>
-            <CoinCount />
-          </View>
-          <Text accessibilityRole="header" style={styles.title}>
-            どれ、まわす？
-          </Text>
-          <View style={styles.free}>
-            <FreeTicket />
-          </View>
+      <View style={[styles.head, { paddingTop: top + space.medium }]}>
+        <View style={styles.row}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="このアプリについて"
+            onPress={() => router.push('/about')}
+            style={({ pressed }) => [styles.brand, pressed && { opacity: 0.76 }]}
+          >
+            <Image source={require('@/ui/images/mark.png')} style={styles.mark} />
+            <Text style={styles.brandWords}>くるポン</Text>
+            <View style={styles.info}>
+              <View style={styles.point} />
+              <View style={styles.stem} />
+            </View>
+          </Pressable>
+          <CoinCount />
         </View>
+        <Text accessibilityRole="header" style={styles.title}>
+          どれ、まわす？
+        </Text>
+        <View style={styles.free}>
+          <FreeTicket />
+        </View>
+      </View>
+      {/* 隠れている間の高さ0は使わない。並びを作り直すと、読んだ続きと送った位置が消える */}
+      <View style={{ flex: 1 }} onLayout={(e) => setHeight((old) => e.nativeEvent.layout.height || old)}>
         {trouble ? (
           <Trouble error={trouble} onRetry={load} />
-        ) : machines && (
-          <MachinesStage
-            {...scene}
-            dom={{ matchContents: true, scrollEnabled: false }}
-            machines={machines
-              .filter(({ status }) => status === 'live')
-              .map(({ id, name, color, capsuleColor, shape, items }) => ({
-                id,
-                name,
-                color,
-                capsuleColor,
-                shape,
-                sample: items[0].recipe,
-              }))}
-            onPick={async (id) => router.push({ pathname: '/machine/[id]', params: { id } })}
-          />
+        ) : (
+          data &&
+          height > 0 && (
+            <MachinesStage
+              {...scene}
+              height={height}
+              machines={data.machines}
+              next={data.next}
+              epoch={data.epoch}
+              onMore={more}
+              onPick={async (id) => router.push({ pathname: '/machine/[id]', params: { id } })}
+            />
+          )
         )}
-      </ScrollView>
+      </View>
       {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
   )

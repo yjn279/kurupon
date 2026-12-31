@@ -3,11 +3,12 @@ import { test } from 'node:test'
 import type { Item, Machine } from '../src/lib/model.ts'
 import { buildToy } from '../src/recipe/model.ts'
 import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
-import { anonymousUser, call } from './helpers.ts'
+import { anonymousUser, listedIds, machineOf } from './helpers.ts'
 
-const machines = await call<Machine[]>(await anonymousUser(), 'list_machines')
+const visitor = await anonymousUser()
 // 運営の番号は固定。試験が並べた機械と区別する
-const ours = machines.filter(({ id }) => id.startsWith('00000000-'))
+const ids = (await listedIds(visitor)).filter((id) => id.startsWith('00000000-'))
+const ours = await Promise.all(ids.map((id) => machineOf<Machine>(visitor, id)))
 const items = ours.flatMap((machine) => machine.items)
 
 test('運営の機械が5台、決まった順に並ぶ', () => {

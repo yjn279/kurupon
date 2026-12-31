@@ -2,7 +2,7 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { listCapsules, listMachines, listTrades, type Capsule } from '@/lib'
+import { listCapsules, myMachines, listTrades, type Capsule } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
 import { takeArrival } from '@/ui/arrival'
 import { Button } from '@/ui/Controls'
@@ -13,7 +13,7 @@ import { space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
 async function read() {
-  const [machines, capsules, trades] = await Promise.all([listMachines(), listCapsules(), listTrades()])
+  const [machines, capsules, trades] = await Promise.all([myMachines(), listCapsules(), listTrades()])
   return { machines, capsules, trades, arrived: takeArrival() }
 }
 

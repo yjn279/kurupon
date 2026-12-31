@@ -88,7 +88,8 @@ async function machines(page, shoot) {
   const names = ['いろいろなカエル', 'ちいさな食品サンプル', '押したくなるボタン', 'なつかしの遊び', 'コップのお客さん']
   for (const name of ['まちかど雑貨', ...names]) await page.getByRole('button', { name }).waitFor()
   const drawn = () => {
-    const buttons = [...document.querySelectorAll('.machines button')]
+    // data-far の行は、画面から遠いので絵を描かない
+    const buttons = [...document.querySelectorAll('.machines button:not(:has([data-far]))')]
     return buttons.every((button) => button.querySelector('img')?.complete) && document.getAnimations().length === 0
   }
   await page.waitForFunction(drawn, undefined, { timeout: DRAWING })
@@ -192,8 +193,14 @@ async function making(browser, page, shoot, errors) {
   console.log('about')
 }
 
+/** まわす側の終わり。3000台を足したままにするので、ほかの段がすべて済んでから流す */
+async function many(browser, page, shoot, errors) {
+  await thousands(browser, shoot, errors)
+  console.log('thousands')
+}
+
 async function main() {
-  const walks = { play: [turning], make: [making], all: [turning, making] }[part]
+  const walks = { play: [turning, many], make: [making], all: [turning, making, many] }[part]
   assert.ok(walks, `play、make、all のどれかを指定する: ${part}`)
   mkdirSync(shots, { recursive: true })
   const browser = await chromium.launch()
@@ -203,7 +210,7 @@ async function main() {
       const page = await visitor(browser, errors)
       let before = true
       page.on('response', async (response) => {
-        if (before && response.url().endsWith('/list_machines') && (await response.text()).includes('おうさまの休日'))
+        if (before && /(list|get|my)_machines?$/.test(response.url()) && (await response.text()).includes('おうさまの休日'))
           errors.push('シークレットの名前')
         if (response.url().endsWith('/open_capsule')) before = false
       })
@@ -235,7 +242,9 @@ const say = (page, name) => button(page, name).dispatchEvent('click', undefined,
 const drawn = (page, places) =>
   page.waitForFunction(
     (places) => {
-      const all = [...document.querySelectorAll(places)].filter((place) => place.offsetParent)
+      const all = [...document.querySelectorAll(places)].filter(
+        (place) => place.offsetParent && !place.querySelector('[data-far]'),
+      )
       const still = document.getAnimations().every(({ playState }) => playState === 'finished')
       return still && all.length > 0 && all.every((place) => place.querySelector('img')?.complete)
     },
@@ -1122,4 +1131,115 @@ async function about(page, shoot) {
   await reading(page, 'まだ、からっぽ')
   await drawn(page, '.toy')
   await shoot('withdraw-empty')
+}
+
+/** 見えている行の絵がそろうまで待つ */
+const settled = (page) =>
+  page.waitForFunction(
+    () => {
+      const box = document.querySelector('.list').getBoundingClientRect()
+      const seen = [...document.querySelectorAll('.list .machines button')].filter((button) => {
+        const { top, bottom } = button.getBoundingClientRect()
+        return bottom > box.top && top < box.bottom
+      })
+      return seen.length > 0 && seen.every((button) => button.querySelector('img')?.complete)
+    },
+    undefined,
+    { timeout: DRAWING },
+  )
+
+/** 並んでいる機械を3000台足す。運営の機械より古くし、運営の品の設計図を順に使う */
+function addThousands() {
+  const query = `
+    with made as (
+      insert into public.sets (name, color, capsule_color, shape, status, created_at)
+      select 'たくさん' || n, '#193fff', '#193fff', 'box', 'live', timestamptz '2020-01-01' + n * interval '1 second'
+      from generate_series(1, 3000) n
+      returning id, name
+    )
+    insert into public.items (set_id, position, name, recipe)
+    select made.id, 1, 'しな', official.recipe
+    from made
+    join (
+      select recipe, row_number() over (order by id) - 1 as k from public.items
+      where set_id::text like '00000000-0000-4000-8000-%'
+    ) official on official.k = substr(made.name, 5)::int % 35`
+  const run = (sql) => execFileSync('node_modules/.bin/supabase', ['db', 'query', sql, '--agent', 'no'], { stdio: 'pipe' })
+  run(query)
+  // 本番と同じく、表の大きさを分かった上で問い合わせを組み立てさせる
+  run('analyze public.sets, public.items')
+}
+
+/** 3000台でも、一覧はすぐに出て、描くのは画面の近くだけ。送っても、機械を開いて戻っても、壊れない */
+async function thousands(browser, shoot, errors) {
+  /** 新しい利用者が開いて、一覧の名前が出るまでの時間。3回の真ん中 */
+  async function opening() {
+    const times = []
+    let page
+    for (let i = 0; i < 3; i++) {
+      await page?.close()
+      page = await visitor(browser, errors)
+      const started = Date.now()
+      await page.goto(URL)
+      await page.locator('.list .machines button').first().waitFor()
+      times.push(Date.now() - started)
+    }
+    return { page, time: times.sort((a, b) => a - b)[1] }
+  }
+  const few = await opening()
+  await few.page.close()
+  addThousands()
+  const { page, time } = await opening()
+  console.log(`一覧が出るまで: 数台 ${few.time}ミリ秒、3000台 ${time}ミリ秒`)
+  assert.ok(time <= few.time * 1.5)
+
+  // 開いた直後に絵を描くのは、見える数と前後1画面分まで
+  await settled(page)
+  const opened = await page.evaluate(() => {
+    const box = document.querySelector('.list').getBoundingClientRect()
+    const buttons = [...document.querySelectorAll('.list .machines button')]
+    const near = buttons.filter((button) => !button.querySelector('[data-far]'))
+    const outside = near.filter((button) => {
+      const { top, bottom } = button.getBoundingClientRect()
+      return bottom < box.top - box.height - 1 || top > box.bottom + box.height + 1
+    })
+    return { all: buttons.length, near: near.length, outside: outside.length }
+  })
+  assert.equal(opened.all, 24)
+  assert.ok(opened.near < opened.all && opened.outside === 0, JSON.stringify(opened))
+  await shoot('thousands', page)
+
+  const list = page.locator('.list')
+  const rows = page.locator('.list .machines button')
+  for (let n = 0; n < 10; n++) {
+    const count = await rows.count()
+    await list.evaluate((list) => list.scrollTo(0, list.scrollHeight))
+    await page.waitForFunction(
+      (count) => document.querySelectorAll('.list .machines button').length > count,
+      count,
+      { timeout: DRAWING },
+    )
+  }
+  await settled(page)
+  // 通り過ぎた遠い行の絵は、外れている
+  assert.ok((await rows.count()) >= 240 && (await list.locator('img').count()) < 60)
+  await shoot('thousands-far', page)
+
+  // 機械を開いて戻ると、読んだ台数と送った位置が残る
+  await list.evaluate((list) => list.scrollTo(0, list.scrollHeight / 2))
+  await settled(page)
+  const place = () => list.evaluate((list) => [list.scrollTop, list.querySelectorAll('.machines button').length])
+  const before = await place()
+  const shown = await rows.evaluateAll((buttons) => {
+    const box = document.querySelector('.list').getBoundingClientRect()
+    return buttons.findIndex((button) => {
+      const { top, bottom } = button.getBoundingClientRect()
+      return top >= box.top && bottom <= box.bottom
+    })
+  })
+  await rows.nth(shown).tap()
+  await page.getByRole('button', { name: 'もどる' }).last().tap()
+  await settled(page)
+  assert.deepEqual(await place(), before)
+  await shoot('thousands-back', page)
 }

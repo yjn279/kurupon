@@ -8,6 +8,7 @@ import { wished } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { blockParts, messages } from '@/ui/messages'
 import { Notice, Trouble } from '@/ui/Trouble'
+import { relist } from '@/ui/listing'
 import { useWant } from '@/ui/want'
 
 /** 友だちの棚。品を押すと「ほしい」が付く */
@@ -101,7 +102,7 @@ export default function FriendShelfScreen() {
           {menu === 'block' ? (
             <>
               <Phrases parts={blockParts} />
-              <Button primary label="ブロックする" disabled={busy} onPress={() => leave(blockFriend)} />
+              <Button primary label="ブロックする" disabled={busy} onPress={() => leave(async (id) => (await blockFriend(id), relist()))} />
             </>
           ) : (
             <>

@@ -43,7 +43,7 @@ test('募集を出すと呼び名が付き、ほかの人の募集にだけ出�
   const seen = (await call<any[]>(viewer, 'list_trades')).find((t) => t.id === id)
   assert.deepEqual(seen.nickname, (await profile(seller)).nickname)
   assert.equal((await call<any[]>(seller, 'list_trades')).find((t) => t.id === id).nickname, null)
-  for (const answer of [await call(viewer, 'list_trades'), await profile(seller), await call(viewer, 'list_machines')])
+  for (const answer of [await call(viewer, 'list_trades'), await profile(seller), await call(viewer, 'list_machines'), await call(viewer, 'my_machines')])
     for (const user of [seller, viewer]) assert.ok(!JSON.stringify(answer).includes(user.id))
 
   await withdraw(seller)
