@@ -1,6 +1,8 @@
 'use dom'
 
+import type { Ref } from 'react'
 import type { Recipe } from '@/lib'
+import type { TiltHandle } from '@/recipe/tilt'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
 import { Hand, handCss, type HandView } from './Hand'
@@ -14,6 +16,8 @@ type Seat = { id: string; label: string; sub: string } & (
 )
 
 type Props = Common & {
+  /** 端末の傾き。中の品の部品が受け取る */
+  ref?: Ref<TiltHandle>
   color: string
   /** 機械の窓に載せる品 */
   sample: Recipe

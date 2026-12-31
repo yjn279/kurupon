@@ -1,9 +1,11 @@
 'use dom'
 
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useDOMImperativeHandle } from 'expo/dom'
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { buildCapsule, CAPSULE_VIEW, marker } from '@/recipe/machine'
 import { buildToy, CURVES, type Toy } from '@/recipe/model'
 import { LEAN, TOY_VIEW } from '@/recipe/studio'
+import { LEVEL, leanOf, type TiltHandle } from '@/recipe/tilt'
 import { capsuleNote } from '@/ui/messages'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
@@ -13,6 +15,8 @@ import { clamp, drag, ease, mount, split, useLive, type Common } from './live'
 export type Origin = { x: number; y: number; size: number }
 
 type Props = Common & {
+  /** 端末の傾きを受け取る。品を手に取る画面は、この部品が1つだけ持つ */
+  ref?: Ref<TiltHandle>
   capsuleColor: string | null
   item: SceneItem | null
   /** ほかのカプセルから出てくる。title と lead は出てくるまでの上下の言葉、children は品の後ろに置くカプセル */
@@ -30,6 +34,8 @@ type Props = Common & {
   onAgain?: () => Promise<void>
   onShelf?: () => Promise<void>
 }
+/** 傾きが止まってから、きれいな1枚を描くまでの時間（ミリ秒） */
+const REST = 250
 /** 指1px で回す角度と、勢いが止まったとみなす速さ（度、ミリ秒あたりの度） */
 const TURN = 0.72
 const SLOW = 0.02
@@ -81,11 +87,19 @@ export default function ItemStage(props: Props) {
   const pressed = useRef({ depth: 0, held: false })
   /** 仕掛けごとの、動き終わった後の値（開いた、入れ替わったは 1）と、次に動かす番 */
   const acting = useRef({ settled: [0, 0], next: 0 })
+  /** 仕掛けごとの、傾きを除いた今の値 */
+  const values = useRef([0, 0])
+  /** 傾きで、品の向きに足す角度と、揺れる部分の値 */
+  const lean = useRef(leanOf(LEVEL))
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** 回しているのは、指か、離した後の勢いとボタンか */
   const turning = useRef<'hand' | 'coast' | null>(null)
   const locked = busy || !loaded || dragging
   const closed = scene === 'closed'
   const open = scene === 'open'
+
+  useDOMImperativeHandle<TiltHandle>(props.ref ?? null, () => ({ tilt: (x: number, y: number) => tilt(x, y) }), [])
+  useEffect(() => () => clearTimeout(resting.current), [])
 
   useEffect(() => {
     if (!capsuleColor) return
@@ -189,15 +203,41 @@ export default function ItemStage(props: Props) {
       from,
     )
   }
+  /** 回した向きに傾きの分を足した、品を見る向き */
+  function facing(): [yaw: number, pitch: number] {
+    const { yaw, pitch } = direction.current
+    return [yaw + lean.current.yaw, Math.max(-LEAN, Math.min(LEAN, pitch + lean.current.pitch))]
+  }
+  /** 仕掛けを value の姿にする。揺れる仕掛けは、傾きの分だけ、描く範囲を超えずにずれる */
+  function put(i: number, value: number) {
+    values.current[i] = value
+    const sway = latest.current.item!.recipe.acts![i].do === 'swing' ? lean.current.sway : 0
+    toy.current!.model.move(i, sway ? Math.max(-0.4, Math.min(1, value + sway)) : value)
+  }
+  /** 端末の傾きが変わった */
+  function tilt(x: number, y: number) {
+    lean.current = leanOf({ x, y })
+    if (!toy.current) return
+    toy.current.turn(...facing())
+    latest.current.item?.recipe.acts?.forEach((_, i) => put(i, values.current[i]))
+    toy.current.draw(true)
+    // 傾きが止まったら、きれいな1枚にする。指で回している間は描かない
+    clearTimeout(resting.current)
+    resting.current = setTimeout(() => {
+      if (turning.current !== 'hand') toy.current?.draw()
+    }, REST)
+  }
   /** 品を、見せる前に組み立てて描いておく */
   function set(item: SceneItem) {
-    direction.current = { ...TOY_VIEW }
+    direction.current = { yaw: item.recipe.yaw ?? TOY_VIEW.yaw, pitch: item.recipe.pitch ?? TOY_VIEW.pitch }
+    values.current = [0, 0]
     pressed.current = { depth: 0, held: false }
     acting.current = { settled: [0, 0], next: 0 }
     turning.current = null
     const place = (canvas: HTMLCanvasElement, silhouette: boolean) => {
       const model = buildToy(item.recipe, { silhouette })
       const placed = mount(canvas, model, TOY_VIEW, model)
+      placed.turn(...facing())
       placed.draw()
       return placed
     }
@@ -352,7 +392,7 @@ export default function ItemStage(props: Props) {
     const view = direction.current
     view.yaw -= dx
     view.pitch = Math.max(-LEAN, Math.min(LEAN, view.pitch + dy))
-    toy.current!.turn(view.yaw, view.pitch)
+    toy.current!.turn(...facing())
     toy.current!.draw(!still)
   }
   function look() {
@@ -375,7 +415,7 @@ export default function ItemStage(props: Props) {
   }
   /** 仕掛けを、動き終わった姿にそろえる */
   function settle() {
-    item!.recipe.acts?.forEach((_, i) => toy.current!.model.move(i, acting.current.settled[i]))
+    item!.recipe.acts?.forEach((_, i) => put(i, acting.current.settled[i]))
   }
   /** 仕掛けを、触るたびに順に1つ動かす */
   function work() {
@@ -390,7 +430,7 @@ export default function ItemStage(props: Props) {
     feel(kind === 'swap' || kind === 'light' ? 'pop' : 'soft')
     const duration = kind === 'spin' ? motion.turn : motion.touch
     const show = (value: number, moving: boolean) => {
-      toy.current!.model.move(i, value)
+      put(i, value)
       toy.current!.draw(moving || turning.current === 'hand')
     }
     // 光は、動きを減らす設定でも、光った姿を見せてから消す

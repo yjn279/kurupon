@@ -13,6 +13,7 @@ import { network, untilReply } from '@/ui/reply'
 import { useScene } from '@/ui/scene'
 import { useSession } from '@/ui/session'
 import { Shop } from '@/ui/Shop'
+import { Tilted } from '@/ui/tilt'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { endTurn, startTurn, unsettledTurn, type Turn } from '@/ui/turns'
 
@@ -126,28 +127,33 @@ export default function MachineScreen() {
         ) : (
           machine &&
           height > 0 && (
-            <MachineStage
-              {...scene}
-              {...opening}
-              height={height}
-              color={machine.color}
-              lineup={machine.items.map((item) => ({
-                id: item.id,
-                recipe: item.recipe,
-                silhouette: item.secret,
-                label: item.secret ? '？？？' : item.name!,
-                sub: percent(item.rate),
-              }))}
-              coin={paid ?? coin}
-              phase={phase}
-              unsure={unsure}
-              price={COIN_YEN}
-              onCoinIn={insert}
-              onShop={async () => setShop(true)}
-              onTake={async () => setTaken(true)}
-              onAgain={async () => again()}
-              onShelf={async () => router.dismissTo('/shelf')}
-            />
+            <Tilted when={taken}>
+              {(ref) => (
+                <MachineStage
+                  ref={ref}
+                  {...scene}
+                  {...opening}
+                  height={height}
+                  color={machine.color}
+                  lineup={machine.items.map((item) => ({
+                    id: item.id,
+                    recipe: item.recipe,
+                    silhouette: item.secret,
+                    label: item.secret ? '？？？' : item.name!,
+                    sub: percent(item.rate),
+                  }))}
+                  coin={paid ?? coin}
+                  phase={phase}
+                  unsure={unsure}
+                  price={COIN_YEN}
+                  onCoinIn={insert}
+                  onShop={async () => setShop(true)}
+                  onTake={async () => setTaken(true)}
+                  onAgain={async () => again()}
+                  onShelf={async () => router.dismissTo('/shelf')}
+                />
+              )}
+            </Tilted>
           )
         )}
       </View>

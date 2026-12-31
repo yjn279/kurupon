@@ -12,6 +12,7 @@ import { buzz } from '@/ui/scene'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
 import { space } from '@/ui/theme'
+import { Tilted } from '@/ui/tilt'
 import { Notice, Trouble } from '@/ui/Trouble'
 
 const ask = {
@@ -131,15 +132,20 @@ export default function ItemScreen() {
               onBack={async () => setOffer(undefined)}
             />
           ) : (
-            <ItemStage
-              {...scene}
-              height={height}
-              capsuleColor={null}
-              making={false}
-              item={giving(item)}
-              secret={item.secret}
-              onTwisted={async () => {}}
-            />
+            <Tilted>
+              {(ref) => (
+                <ItemStage
+                  ref={ref}
+                  {...scene}
+                  height={height}
+                  capsuleColor={null}
+                  making={false}
+                  item={giving(item)}
+                  secret={item.secret}
+                  onTwisted={async () => {}}
+                />
+              )}
+            </Tilted>
           ))
         )}
       </View>

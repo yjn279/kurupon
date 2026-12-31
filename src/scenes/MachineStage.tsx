@@ -1,9 +1,10 @@
 'use dom'
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react'
 import * as T from 'three'
 import { buildCoin, buildMachine, COIN_VIEW, MACHINE_VIEW } from '@/recipe/machine'
 import { createPile, RADIUS, START, sunk } from '@/recipe/pile'
+import type { TiltHandle } from '@/recipe/tilt'
 import type { SceneItem } from '@/ui/scene'
 import { messages } from '@/ui/messages'
 import { color, size, space, stageCss, motion } from '@/ui/theme'
@@ -12,6 +13,8 @@ import { clamp, drag, ease, mount, useLive, type Common } from './live'
 import { ItemPicture, itemPhoto, Pictures } from './Picture'
 
 type Props = Common & {
+  /** 端末の傾き。中の品の部品が受け取る */
+  ref?: Ref<TiltHandle>
   color: string
   price: number
   lineup: SceneItem[]
