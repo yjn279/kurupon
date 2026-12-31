@@ -8,7 +8,7 @@ import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
 
 type Item = { id: string; name: string; secret: boolean; recipe: Recipe }
 const seed: { sets: { items: Item[] }[]; designs: { recipe: Recipe }[] } = JSON.parse(
-  readFileSync('src/lib/demo-seed.json', 'utf8'),
+  readFileSync('src/lib/demo/demo-seed.json', 'utf8'),
 )
 // 見本データの先頭の5台が運営の機械
 const items = seed.sets.slice(0, 5).flatMap((set) => set.items)
