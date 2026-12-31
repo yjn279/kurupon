@@ -321,6 +321,11 @@ export default function MachineStage(props: Props) {
   useEffect(() => {
     if (phase !== 'waiting') {
       asked.current = true
+      // 読み込み直した画面は waiting で組み立ち、いまの phase は後から届く。ここで入れていないコインは、入って止まった姿にする
+      if (!busy && !inside) {
+        setInside(true)
+        setSettled(true)
+      }
       return
     }
     if (!asked.current) return
