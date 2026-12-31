@@ -1,11 +1,12 @@
 import { useSegments } from 'expo-router'
-import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { type ApiError, getMe, type Me, onNewUser, startSession, watchPurchases } from '@/lib'
 import { takeArrival } from './arrival'
 import { messages } from './messages'
 import { forgetOnce } from './reply'
+import { buzz } from './scene'
 import { Notices, post, Trouble } from './Trouble'
 import { color, size } from './theme'
 import { forgetTurns } from './turns'
@@ -60,6 +61,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     startSession().then(refreshMe).catch(setError)
   }, [refreshMe])
   useEffect(start, [start])
+
+  // 手持ちのコインが増えたら、枚数の表示が変わるのと同時に手応えを返す
+  const coins = me?.coins
+  const held = useRef(coins)
+  useEffect(() => {
+    // 最初に取ってきた枚数は、比べる前の枚数が無いので、増えたことにならない
+    if (coins! > held.current!) buzz('thud')
+    held.current = coins
+  }, [coins])
 
   const started = me !== null
   useEffect(() => {

@@ -8,6 +8,7 @@ import { Button, Screen, words as text } from '@/ui/Controls'
 import { farewell, getting, giving, toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
+import { buzz } from '@/ui/scene'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
 import { space } from '@/ui/theme'
@@ -73,6 +74,7 @@ export default function ItemScreen() {
       if (!watching.current) tell(`${give.name}を出せたかは、\n「こうかん」で分かります。`)
       return setStep('unsure')
     }
+    if (!error) buzz('soft')
     if (!error && watching.current) return router.dismissTo('/trade')
     tell(error ? messages[error.code] : `${give.name}を、交換に出しました。`)
     setOffer(undefined)
