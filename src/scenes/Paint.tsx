@@ -2,11 +2,14 @@ import type { Look, Recipe } from '@/lib'
 // DOM の部品は、サーバーの呼び出しを含まない所から取る
 import { SHAPES } from '@/lib/model'
 import { CAPSULE_PAINTS, MACHINE_PAINTS, SHAPE_NAMES } from '@/recipe/looks'
+import { MACHINE_COLORS } from '@/recipe/machineColors'
 import { color, motion, size, space } from '@/ui/theme'
 import { MACHINE, MachinePicture } from './Picture'
 
 /** 形を選ぶ絵の1辺 */
 const SHAPE = 68
+/** 形を選ぶ絵の色。選んだ色では描き直さないので、色を押して描くのは大きい絵の1枚だけ */
+const PLAIN = MACHINE_COLORS.steel
 
 // 色の丸は2列ある。機械の色は角の丸い四角、カプセルの色は合わせ目のある丸で見分ける
 export const paintCss = `
@@ -61,7 +64,7 @@ export function Paint({ look, sample, onPaint }: Props) {
             aria-label={SHAPE_NAMES[shape]}
             onClick={() => onPaint({ shape })}
           >
-            <MachinePicture look={{ ...look, shape }} sample={sample} size={SHAPE} />
+            <MachinePicture look={{ color: PLAIN, capsuleColor: PLAIN, shape }} sample={sample} size={SHAPE} />
           </button>
         ))}
       </div>
