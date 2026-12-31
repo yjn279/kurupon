@@ -104,7 +104,7 @@ npx expo start --web   # 起動したままにする
 npm run walk           # 画像は dist/walk に残る
 ```
 
-やり直すときは `npm run server` から始める。立体を CPU で描く環境では20分ほどかかる。画像の置き場所と Web 版の URL は `npm run walk -- <置き場所> <URL>` で変えられる。
+やり直すときは `npm run server` から始める。立体を CPU で描く環境では40分ほどかかる。画像の置き場所と Web 版の URL は `npm run walk -- <置き場所> <URL>` で変えられる。
 
 ### 確認用の代役
 
