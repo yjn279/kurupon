@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   admin,
   anonymousUser,
   call,
+  execute,
   giveItem,
   placeSet,
   race,
@@ -112,10 +114,11 @@ test('ブロックした人が作った品を含む募集は出せない', async
 test('G8 シークレットは、手放すと名前が見えなくなる', async () => {
   const set = await placeSet({ creator: await registeredUser(), secret: 1 })
   const [a, b] = [await registeredUser(), await registeredUser()]
-  const [plain, secret] = [set.items[0], set.items[4]]
+  const other = await placeSet({ creator: await registeredUser(), secret: 1 })
+  const [wanted, secret] = [other.items[4], set.items[4]]
   await giveItem(a, secret.id)
-  await giveItem(b, plain.id)
-  await offer(a, secret.id, plain.id)
+  await giveItem(b, wanted.id)
+  await offer(a, secret.id, wanted.id)
   assert.equal((await itemOf(a, set, secret.id)).name, secret.name)
   // 持っていない人には、募集でも名前が無い
   const seen = (await trades(b)).find((t) => t.give.id === secret.id)
@@ -426,4 +429,105 @@ test('片方が退会しても、もう片方のお知らせと記録は残る',
   await call(d, 'accept_trade', { id: offererLeaves })
   assert.deepEqual(await listed(d, offererLeaves), [])
   assert.deepEqual([...rows(accepterLeaves), ...rows(offererLeaves)], [{ done: true }, { done: true }])
+})
+
+/** 募集を表に直接入れる。出す1個は、出す人に持たせる */
+const post = async (user: User, give: string, want: string) => {
+  const id = randomUUID()
+  const capsule_id = await giveItem(user, give)
+  assert.ifError((await admin.from('trades').insert({ id, capsule_id, want_item_id: want, offered_by: user.id })).error)
+  return id
+}
+const remove = async (ids: string[]) => assert.ifError((await admin.from('trades').delete().in('id', ids)).error)
+
+test('ほしいの印は、登録なしでも持っていない品に付き、外せる', async () => {
+  const set = await placeSet({ creator: await registeredUser(), secret: 1 })
+  const user = await anonymousUser()
+  const [plain, secret] = [set.items[0].id, set.items[4].id]
+  const wanted = async () =>
+    (await call<any[]>(user, 'list_machines')).find((m) => m.id === set.id).items.filter((i: any) => i.wanted).map((i: any) => i.id)
+  for (const item_id of [plain, plain, secret]) await call(user, 'set_want', { item_id, wanted: true })
+  assert.deepEqual(await wanted(), [plain, secret])
+  // 影のシークレットに印を付けても、名前は返さない
+  assert.ok(!JSON.stringify(await call(user, 'list_machines')).includes(set.items[4].name))
+  for (const item_id of [plain, plain]) await call(user, 'set_want', { item_id, wanted: false })
+  assert.deepEqual(await wanted(), [secret])
+})
+
+test('他人の募集は、応じられる、出る品がほしい物、渡す品が2個以上、新しい、の順', async () => {
+  const set = await placeSet({ creator: await registeredUser(), standard: 8 })
+  const [seller, viewer] = [await registeredUser(), await registeredUser()]
+  const [wanted, plain, double, single, none] = set.items.map((i) => i.id)
+  for (const item of [double, double, single]) await giveItem(viewer, item)
+  await call(viewer, 'set_want', { item_id: wanted, wanted: true })
+  // 望む順に出すので、新しい順とは逆になる。最後の2件は条件が同じで、新しいほうが先
+  const ids: string[] = []
+  for (const [give, want] of [
+    [wanted, double],
+    [wanted, single],
+    [plain, double],
+    [plain, single],
+    [wanted, none],
+    [plain, none],
+    [plain, none],
+  ])
+    ids.push(await post(seller, give, want))
+  const listed = (await trades(viewer)).map((t) => t.id).filter((id) => ids.includes(id))
+  assert.deepEqual(listed, [...ids.slice(0, 5), ids[6], ids[5]])
+  await remove(ids)
+})
+
+test('合う募集は、新しい101件より古くても、一覧の先頭に出る', async () => {
+  const { users: [a, b], x, y } = await traders()
+  const z = (await placeSet({ creator: await registeredUser() })).items[0].id
+  await giveItem(a, y)
+  await call(a, 'set_want', { item_id: x, wanted: true })
+  const match = await post(b, x, y)
+  const capsules = await Promise.all(Array.from({ length: 101 }, () => giveItem(b, x)))
+  const others = capsules.map((capsule_id) => ({ id: randomUUID(), capsule_id, want_item_id: z, offered_by: b.id }))
+  assert.ifError((await admin.from('trades').insert(others)).error)
+  const listed = await trades(a)
+  assert.equal(listed[0].id, match)
+  assert.equal(listed.length, 100)
+  await remove([match, ...others.map((t) => t.id)])
+})
+
+test('シークレット同士は交換でき、シークレットと定番の募集は作れない', async () => {
+  const set = await placeSet({ creator: await registeredUser(), secret: 2 })
+  const [a, b] = [await registeredUser(), await registeredUser()]
+  const [plain, first, second] = [set.items[0].id, set.items[4].id, set.items[5].id]
+  await giveItem(a, first)
+  await giveItem(a, plain)
+  await giveItem(b, second)
+  for (const [give, want] of [
+    [first, plain],
+    [plain, second],
+  ])
+    await rejects(a, 'offer_trade', { id: randomUUID(), give_item_id: give, want_item_id: want }, 'trade_unavailable')
+  const id = randomUUID()
+  await offer(a, first, second, id)
+  await call(b, 'accept_trade', { id })
+  assert.deepEqual(await holdings([a, b], set), [
+    [1, 0, 0, 0, 0, 1],
+    [0, 0, 0, 0, 1, 0],
+  ])
+})
+
+test('移行は、シークレットと定番の募集を消し、出していた品はまた出せる', async () => {
+  const set = await placeSet({ creator: await registeredUser(), secret: 1 })
+  const user = await registeredUser()
+  const [plain, other, secret] = [set.items[0].id, set.items[1].id, set.items[4].id]
+  const mixed = [await post(user, plain, secret), await post(user, secret, plain)]
+  const kept = await post(user, plain, other)
+  const migration = readFileSync('supabase/migrations/20261229000009_wants.sql', 'utf8')
+  execute(migration.match(/^delete from public\.trades t\nusing[^;]*;/m)![0])
+
+  const left = (await trades(user)).filter((t) => t.mine).map((t) => t.id)
+  assert.deepEqual(left, [kept])
+  assert.ok(mixed.every((id) => !left.includes(id)))
+  assert.equal((await itemOf(user, set, secret)).offered, 0)
+  // 出していた定番も、シークレットも、手元にあって出し直せる
+  assert.equal((await itemOf(user, set, secret)).owned, 1)
+  await giveItem(user, plain)
+  await offer(user, plain, other)
 })

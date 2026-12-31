@@ -509,13 +509,22 @@ async function trade(page, other, shoot, errors) {
   await tap(other, '無料コインを入れる')
   await tap(other, '取っ手をまわす')
   await tap(other, 'カプセルを取り出す')
+  const mine = await named(page)
+  // シークレットと定番は交換できないので、開ける前に、2人目の品を1人目の品と同じ種類にする
+  const database = connect()
+  const [capsule] = await database('capsules', (capsules) =>
+    capsules.select('id, items(set_id)').order('created_at', { ascending: false }).limit(1),
+  )
+  const [same] = await database('items', (items) =>
+    items.select('id').eq('set_id', capsule.items.set_id).eq('secret', mine.seen === '？？？').order('position').limit(1),
+  )
+  await database('capsules', (capsules) => capsules.update({ item_id: same.id }).eq('id', capsule.id))
   await say(other, 'ひねってあける')
   await wait(other, 'さわる')
   const theirs = await named(other)
   await tap(other, 'たなへ')
   await tab(other, 'こうかん')
 
-  const mine = await named(page)
   const row = `${theirs.name}を出して、${mine.seen}をもらう`
   async function offer(meanwhile = async () => {}) {
     await tap(page, '交換に出す')

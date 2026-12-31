@@ -36,6 +36,8 @@ export type Item = {
   owned: number
   /** そのうち交換に出している数 */
   offered: number
+  /** 「ほしい」の印 */
+  wanted: boolean
 }
 
 export type Machine = Look & {

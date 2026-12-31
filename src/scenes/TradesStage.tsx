@@ -91,7 +91,7 @@ export default function TradesStage(props: Props) {
                 <li key={pair.id}>
                   <button
                     className="pair"
-                    aria-label={`${pair.give.label}を出して、${pair.get.label}をもらう${pair.count > 1 ? ` ${pair.count}件` : ''}`}
+                    aria-label={`${pair.give.label}を出して、${pair.get.label}をもらう${pair.get.wanted ? '（ほしい物）' : ''}${pair.count > 1 ? ` ${pair.count}件` : ''}`}
                     onClick={() => {
                       feel('soft')
                       run(props.onPick(pair.id))

@@ -9,7 +9,7 @@ export const color = {
   /** 押す所 */
   press: '#193fff',
   onPress: '#ffffff',
-  /** 無料の印 */
+  /** 無料の印と、「ほしい」のハート */
   free: '#ff2145',
   /** 元に戻せない削除のボタンだけに使う */
   erase: '#d9143a',
@@ -98,6 +98,8 @@ body { margin:0 }
 @keyframes appear { from { opacity:0 } }
 .photo { display:block; position:relative; aspect-ratio:1; margin:0 auto }
 .photo img { display:block; width:100%; animation:appear ${motion.appear}ms }
+.photo svg.heart { position:absolute; inset:0 auto auto 0; width:22px; height:22px; fill:${color.ground}; stroke:${color.quiet}; stroke-width:2; stroke-linejoin:round; overflow:visible }
+.photo svg.heart.on { fill:${color.free}; stroke:${color.free} }
 .photo:not(:has(img))::before { content:''; position:absolute; inset:auto 12% 6%; height:18%; background:radial-gradient(closest-side, ${color.shade}, transparent) }
 @media (prefers-reduced-motion) { .photo, .photo img { transition:none !important; animation:none !important } }
 `

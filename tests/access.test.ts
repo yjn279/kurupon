@@ -20,6 +20,7 @@ const callable = [
   'roll',
   'save_set',
   'see_trade',
+  'set_want',
   'start_purchase',
   'start_set',
   'submit_set',

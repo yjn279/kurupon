@@ -102,6 +102,7 @@ export default function ItemScreen() {
               height={height}
               from={toScene(item)}
               lead={`${item.name}と、とりかえる品は？`}
+              rule="定番は定番と、シークレットはシークレットと"
               groups={machines!
                 .filter(({ status }) => status === 'live')
                 .map(({ id, name, items }) => ({
@@ -109,11 +110,12 @@ export default function ItemScreen() {
                   label: name,
                   sub: '',
                   items: items
-                    .filter((one) => one.id !== item.id)
+                    .filter((one) => one.id !== item.id && one.secret === item.secret)
                     .map((one) => ({ ...getting(one), count: one.owned })),
                 }))
-                // 集めかけのセットを先に見せる
-                .sort((a, b) => Number(started(b)) - Number(started(a)))}
+                .filter(({ items }) => items.length)
+                // ほしい品のあるセット、集めかけのセットの順に、先に見せる
+                .sort((a, b) => Number(wanted(b)) - Number(wanted(a)) || Number(started(b)) - Number(started(a)))}
               swap={
                 offer && {
                   ...words[step],
@@ -184,6 +186,9 @@ export default function ItemScreen() {
     </Screen>
   )
 }
+
+/** ほしい品があるセットか */
+const wanted = ({ items }: { items: { wanted?: boolean }[] }) => items.some((item) => item.wanted)
 
 /** 1つでも持っているセットか */
 const started = ({ items }: { items: { count: number }[] }) => items.some(({ count }) => count)

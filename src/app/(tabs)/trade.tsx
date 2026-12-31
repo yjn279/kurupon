@@ -4,7 +4,7 @@ import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { acceptTrade, ApiError, cancelTrade, listTrades, replyLost, type Trade } from '@/lib'
 import TradesStage from '@/scenes/TradesStage'
-import { farewell, getting, giving, toScene } from '@/ui/items'
+import { farewell, getting, giving, toScene, wished } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
@@ -112,11 +112,11 @@ export default function Trades() {
                     : 'いまは、だれも出していません。\n最初のひとりに、なりませんか'
             }
             ready={bundle(ready).map(([t, count]) => ({ id: t.id, give: giving(t.want), get: getting(t.give), count }))}
-            mine={mine.map((t) => ({ id: t.id, give: toScene(t.give), get: toScene(t.want), count: 1 }))}
+            mine={mine.map((t) => ({ id: t.id, give: toScene(t.give), get: wished(t.want), count: 1 }))}
             others={bundle(others).map(([t, count]) => ({
               id: t.id,
               give: toScene(t.want),
-              get: toScene(t.give),
+              get: wished(t.give),
               count,
             }))}
             onPick={async (id) => {

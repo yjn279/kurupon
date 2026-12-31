@@ -6,7 +6,7 @@ import { ApiError, type Recipe } from '@/lib'
 import { messages } from './messages'
 import { post } from './Trouble'
 
-export type SceneItem = { id: string; recipe: Recipe; silhouette: boolean; label: string; sub: string }
+export type SceneItem = { id: string; recipe: Recipe; silhouette: boolean; label: string; sub: string; wanted?: boolean }
 export type Feedback = 'tick' | 'thud' | 'pop' | 'soft'
 
 const strength = {

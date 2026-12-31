@@ -132,6 +132,9 @@ test('G19 匿名の持ち物が口座へ移り、匿名の利用者は消える'
   const account = await registeredUser()
   const capsule = await roll(anonymous, set, 'free')
   await call(anonymous, 'block_creator', { machine_id: blocked.id })
+  // 両方が印を付けた品があっても移る
+  for (const item of [set.items[0], set.items[1]]) await call(anonymous, 'set_want', { item_id: item.id, wanted: true })
+  await call(account, 'set_want', { item_id: set.items[0].id, wanted: true })
 
   assert.equal(await call(account, 'adopt_anonymous', { session_id: await sessionId(anonymous) }), 0)
   assert.equal(exists(anonymous), false)
@@ -139,6 +142,8 @@ test('G19 匿名の持ち物が口座へ移り、匿名の利用者は消える'
   // きょう匿名で使った1回は、口座の回数から引く
   assert.equal((await me(account)).freeRolls, 2)
   assert.ok(!(await machineIds(account)).includes(blocked.id))
+  const items = (await call<any[]>(account, 'list_machines')).find((m) => m.id === set.id).items
+  assert.deepEqual(items.filter((i: any) => i.wanted).map((i: any) => i.id), [set.items[0].id, set.items[1].id])
 })
 
 test('G19 同じ日に両方が無料を回していたら、匿名側のその1個だけ移らない', async () => {

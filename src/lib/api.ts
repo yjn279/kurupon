@@ -232,6 +232,7 @@ export function createApi(platform: Platform) {
     submitSet: guard((machineId: string) => rpc('submit_set', { machine_id: machineId })),
     reportMachine: guard((id: string) => rpc('report_machine', { machine_id: id })),
     blockCreator: guard((id: string) => rpc('block_creator', { machine_id: id })),
+    setWant: guard((itemId: string, wanted: boolean) => rpc('set_want', { item_id: itemId, wanted })),
     listTrades: guard(() => rpc<Trade[]>('list_trades')),
     offerTrade: guard((id: string, giveItemId: string, wantItemId: string) =>
       rpc('offer_trade', { id, give_item_id: giveItemId, want_item_id: wantItemId }),

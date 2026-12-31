@@ -68,7 +68,7 @@ await addSet('審査まちの机', '#ff2145', 'pending', lineup.slice(0, 4), 4)
 
 for (const [give, want] of [
   [0, 1],
-  [2, 8],
+  [8, 9],
 ]) {
   ok(
     await admin

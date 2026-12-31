@@ -27,12 +27,13 @@ function Drawn({ url }: { url: Promise<string> }) {
 }
 
 /** 並べて見せる静止画。できるまでは、置き場所に床の影だけを出す */
-export function Picture({ url }: { url: Promise<string> }) {
+export function Picture({ url, children }: { url: Promise<string>; children?: ReactNode }) {
   return (
     <span className="photo">
       <Suspense fallback={<Waiting url={url} />}>
         <Drawn url={url} />
       </Suspense>
+      {children}
     </span>
   )
 }
@@ -40,8 +41,18 @@ export function Picture({ url }: { url: Promise<string> }) {
 export const itemPhoto = ({ recipe, silhouette }: SceneItem) =>
   toyPhoto(recipe, silhouette, Math.round(PICTURE * devicePixelRatio))
 
-export function ItemPicture({ item }: { item: SceneItem }) {
-  return <Picture url={itemPhoto(item)} />
+/** 「ほしい」のハート。on でない形は、品を押すと付けられることを示す */
+export function Heart({ on }: { on: boolean }) {
+  return (
+    <svg className={on ? 'heart on' : 'heart'} viewBox="0 0 24 24" {...(on ? { role: 'img', 'aria-label': 'ほしい' } : { 'aria-hidden': true })}>
+      <path d="M12 20.5C5.5 16 2.8 12.4 2.8 8.8a4.8 4.8 0 0 1 9.2-2 4.8 4.8 0 0 1 9.2 2c0 3.6-2.7 7.2-9.2 11.7Z" />
+    </svg>
+  )
+}
+
+/** 品の絵。children が無ければ、ほしい品にハートを重ねる */
+export function ItemPicture({ item, children = item.wanted && <Heart on /> }: { item: SceneItem; children?: ReactNode }) {
+  return <Picture url={itemPhoto(item)}>{children}</Picture>
 }
 
 /** 閉じたカプセル */

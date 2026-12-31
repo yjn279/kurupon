@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { ApiError, listMachines, roll, COIN_YEN, type Capsule, type Machine } from '@/lib'
+import { ApiError, listMachines, roll, setWant, COIN_YEN, type Capsule, type Machine } from '@/lib'
 import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
@@ -40,6 +40,8 @@ export default function MachineScreen() {
   const [capsule, setCapsule] = useState<Capsule>()
   const [taken, setTaken] = useState(false)
   const here = useRef(true)
+  /** 「ほしい」は、押した順に届ける */
+  const wanting = useRef(Promise.resolve())
   const opening = useOpening(capsule?.id, setNotice)
   const scene = useScene(setError)
   const coin = me.freeRolls > 0 ? 'free' : me.coins > 0 ? 'coin' : null
@@ -105,6 +107,24 @@ export default function MachineScreen() {
     setNotice(undefined)
     await settle(startTurn(id, coin))
   }
+  /** 押した所をすぐ変え、届かなければ戻して知らせる */
+  function want(itemId: string, wanted: boolean) {
+    const mark = (value: boolean) =>
+      setMachine(
+        (current) =>
+          current && {
+            ...current,
+            items: current.items.map((item) => (item.id === itemId ? { ...item, wanted: value } : item)),
+          },
+      )
+    mark(wanted)
+    wanting.current = wanting.current
+      .then(() => setWant(itemId, wanted))
+      .catch((e: ApiError) => {
+        mark(!wanted)
+        setNotice(e)
+      })
+  }
   function again() {
     setPhase('waiting')
     setPaid(undefined)
@@ -146,7 +166,9 @@ export default function MachineScreen() {
                     silhouette: item.secret,
                     label: item.secret ? '？？？' : item.name!,
                     sub: percent(item.rate),
+                    wanted: item.wanted,
                   }))}
+                  onWant={async (itemId, wanted) => want(itemId, wanted)}
                   coin={paid ?? coin}
                   phase={phase}
                   unsure={unsure}
