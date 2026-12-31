@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [play, make]
+        part: [play, make, many]
     steps:
       - uses: actions/checkout@v7
         with:

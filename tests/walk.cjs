@@ -1,5 +1,6 @@
 // Web 版をスマホの大きさで操作して、画面の画像を残す。
-// まわす側（play）と作る側（make）に分かれ、それぞれ新しい利用者が始める。ブラウザーのエラーが1件でもあれば失敗する。
+// まわす側（play）、作る側（make）、機械が多い時（many）に分かれ、それぞれ新しい利用者が始める。
+// ブラウザーのエラーが1件でもあれば失敗する。
 // npm run server、npm run store、npm run demo、npx expo start --web の後に実行する
 const { createClient } = require('@supabase/supabase-js')
 const assert = require('node:assert/strict')
@@ -8,7 +9,7 @@ const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { chromium } = require('playwright')
 
-// npm run walk -- <play | make | all> <画像の置き場所> <Web 版の URL>。何も付けなければ all
+// npm run walk -- <play | make | many | all> <画像の置き場所> <Web 版の URL>。何も付けなければ all
 const [, , part = 'all', shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
 /** この環境では立体を CPU で描くので、長く待つ */
 const DRAWING = 600_000
@@ -193,14 +194,14 @@ async function making(browser, page, shoot, errors) {
   console.log('about')
 }
 
-/** まわす側の終わり。3000台を足したままにするので、ほかの段がすべて済んでから流す */
+/** 機械が多い時。3000台を足したままにするので、ほかの段がすべて済んでから流す */
 async function many(browser, page, shoot, errors) {
   await thousands(browser, shoot, errors)
 }
 
 async function main() {
-  const walks = { play: [turning, many], make: [making], all: [turning, making, many] }[part]
-  assert.ok(walks, `play、make、all のどれかを指定する: ${part}`)
+  const walks = { play: [turning], make: [making], many: [many], all: [turning, making, many] }[part]
+  assert.ok(walks, `play、make、many、all のどれかを指定する: ${part}`)
   mkdirSync(shots, { recursive: true })
   const browser = await chromium.launch()
   try {
@@ -1147,7 +1148,10 @@ const settled = (page) =>
     { timeout: DRAWING },
   )
 
-/** 並んでいる機械を3000台足す。運営の機械より古くし、運営の品の設計図を順に使う。偶数はごはんと麺（4で割れる物はおやつも）、奇数はおもちゃ */
+/**
+ * 並んでいる機械を3000台足す。運営の機械より古くする。偶数はごはんと麺（4で割れる物はおやつも）、奇数はおもちゃ。
+ * 立体を CPU で描くと絵は1枚に何十秒もかかるので、どれも同じ色と設計図にして、描く絵を1枚にする
+ */
 function addThousands() {
   const query = `
     with made as (
@@ -1158,11 +1162,9 @@ function addThousands() {
     )
     insert into public.items (set_id, position, name, recipe)
     select made.id, 1, 'しな', official.recipe
-    from made
-    join (
-      select recipe, row_number() over (order by id) - 1 as k from public.items
-      where set_id::text like '00000000-0000-4000-8000-%'
-    ) official on official.k = substr(made.name, 5)::int % 35`
+    from made, (
+      select recipe from public.items where set_id::text like '00000000-0000-4000-8000-%' order by id limit 1
+    ) official`
   const run = (sql) => execFileSync('node_modules/.bin/supabase', ['db', 'query', sql, '--agent', 'no'], { stdio: 'pipe' })
   run(query)
   run(`
