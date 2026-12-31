@@ -8,7 +8,7 @@ import {
   type SupabaseClient,
 } from '@supabase/supabase-js'
 import { ApiError, serverError } from './errors.ts'
-import { COIN_YEN, type Capsule, type Item, type Look, type Machine, type Me, type Profile, type SetDraft, type Slot, type Trade } from './model.ts'
+import { COIN_YEN, type Capsule, type Friend, type FriendShelf, type Item, type Look, type Machine, type Me, type Profile, type SetDraft, type Slot, type Trade } from './model.ts'
 
 /** App Store の取引。finish するまで、次の起動でも届く */
 export type Transaction = { jws: string; finish: () => Promise<void> }
@@ -234,6 +234,11 @@ export function createApi(platform: Platform) {
     blockCreator: guard((id: string) => rpc('block_creator', { machine_id: id })),
     myProfile: guard(() => rpc<Profile>('my_profile')),
     setNickname: guard((first: number, second: number) => rpc<Profile>('set_nickname', { first, second })),
+    addFriend: guard((code: string) => rpc<{ friend: boolean }>('add_friend', { code })),
+    listFriends: guard(() => rpc<Friend[]>('list_friends')),
+    friendShelf: guard((id: string) => rpc<FriendShelf>('friend_shelf', { id })),
+    removeFriend: guard((id: string) => rpc('remove_friend', { id })),
+    blockFriend: guard((id: string) => rpc('block_friend', { id })),
     setWant: guard((itemId: string, wanted: boolean) => rpc('set_want', { item_id: itemId, wanted })),
     listTrades: guard(() => rpc<Trade[]>('list_trades')),
     offerTrade: guard((id: string, giveItemId: string, wantItemId: string) =>

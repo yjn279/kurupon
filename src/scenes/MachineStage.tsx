@@ -11,7 +11,7 @@ import { messages } from '@/ui/messages'
 import { color, size, space, stageCss, motion } from '@/ui/theme'
 import ItemStage, { type Origin } from './ItemStage'
 import { clamp, drag, ease, mount, useLive, type Common } from './live'
-import { Heart, ItemPicture, itemPhoto, Pictures } from './Picture'
+import { Heart, ItemPicture, itemPhoto, Pictures, wishing } from './Picture'
 
 type Props = Common & {
   /** 端末の傾き。中の品の部品が受け取る */
@@ -662,12 +662,7 @@ export default function MachineStage(props: Props) {
             lineup={lineup}
             scale={fontScale}
             onPick={(item, place) => {
-              // 付ける時は、絵が弾んで音が鳴る
-              feel(item.wanted ? 'soft' : 'pop')
-              if (!item.wanted && !reduceMotion)
-                place
-                  .querySelector('.photo')!
-                  .animate([{}, { transform: 'translateY(-12%) scale(1.12)' }, {}], motion.touch / 2)
+              wishing(!item.wanted, place, feel, reduceMotion)
               void props.onWant(item.id, !item.wanted).catch(fail)
             }}
           />

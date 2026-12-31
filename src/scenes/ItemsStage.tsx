@@ -5,7 +5,7 @@ import { capsulePhoto } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
 import { useLive, type Common } from './live'
-import { ItemPicture, Picture, PICTURE, Pictures } from './Picture'
+import { Heart, ItemPicture, Picture, PICTURE, Pictures, wishing } from './Picture'
 import { listCss, Swap, type SwapView } from './Swap'
 
 type Entry = SceneItem & { count: number }
@@ -20,6 +20,8 @@ type Props = Common & {
   capsules?: { id: string; color: string; label: string; sub: string }[]
   /** セットごとの品。count は、持っている数の印 */
   groups: { id: string; label: string; sub: string; items: Entry[] }[]
+  /** 品を押すと「ほしい」を付け外しする。どの品にもハートを出す */
+  wants?: boolean
   /** 手に入れたばかりの品。見える所まで動かし、1回跳ねる */
   arrived?: string
   /** 選んだ物を確かめる画面を重ねる */
@@ -65,7 +67,7 @@ const css =
 `
 
 export default function ItemsStage(props: Props) {
-  const { fontScale, title, lead, from, rule, capsules = [], groups, arrived, swap } = props
+  const { fontScale, title, lead, from, rule, capsules = [], groups, wants, arrived, swap } = props
   const { feel, touched, fail } = useLive(props)
   const photos = capsules.map(({ color }) => capsulePhoto(color, Math.round(PICTURE * devicePixelRatio)))
   const roomy = groups.length === 1 && groups[0].items.length < 10
@@ -146,10 +148,19 @@ export default function ItemsStage(props: Props) {
                               ]
                                 .filter(Boolean)
                                 .join(' ')}
-                              aria-label={[item.label, item.sub, item.wanted && 'ほしい'].filter(Boolean).join(' ')}
-                              onClick={() => pick(item.id, props.onPick)}
+                              aria-label={
+                                wants
+                                  ? `${item.label}、ほしい`
+                                  : [item.label, item.sub, item.wanted && 'ほしい'].filter(Boolean).join(' ')
+                              }
+                              aria-pressed={wants ? !!item.wanted : undefined}
+                              onClick={(e) => {
+                                if (!wants) return pick(item.id, props.onPick)
+                                wishing(!item.wanted, e.currentTarget, feel, props.reduceMotion)
+                                void props.onPick(item.id).catch(fail)
+                              }}
                             >
-                              <ItemPicture item={item} />
+                              <ItemPicture item={item}>{wants ? <Heart on={!!item.wanted} /> : undefined}</ItemPicture>
                               {item.count > 0 && <b>×{item.count}</b>}
                             </button>
                           ))}

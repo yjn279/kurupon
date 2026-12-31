@@ -1,0 +1,113 @@
+import { router, useLocalSearchParams } from 'expo-router'
+import { useState } from 'react'
+import { Text, View } from 'react-native'
+import { ApiError, blockFriend, friendShelf, nicknameText, removeFriend } from '@/lib'
+import ItemsStage from '@/scenes/ItemsStage'
+import { Button, Screen, Sheet, words } from '@/ui/Controls'
+import { wished } from '@/ui/items'
+import { useLoaded } from '@/ui/loaded'
+import { messages } from '@/ui/messages'
+import { Notice, Trouble } from '@/ui/Trouble'
+import { useWant } from '@/ui/want'
+
+/** 友だちの棚。品を押すと「ほしい」が付く */
+export default function FriendShelfScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const { data, setData, load, scene, trouble, notice, setNotice } = useLoaded(() => friendShelf(id))
+  const [height, setHeight] = useState(0)
+  const [menu, setMenu] = useState<'menu' | 'block'>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<ApiError>()
+  const want = useWant(
+    (itemId, wanted) =>
+      setData(
+        (current) =>
+          current && {
+            ...current,
+            machines: current.machines.map((machine) => ({
+              ...machine,
+              items: machine.items.map((item) => (item.id === itemId ? { ...item, wanted } : item)),
+            })),
+          },
+      ),
+    setNotice,
+  )
+
+  async function leave(work: (id: string) => Promise<unknown>) {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await work(id)
+      setMenu(undefined)
+      router.back()
+    } catch (e) {
+      setError(e as ApiError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const items = data?.machines.flatMap(({ items }) => items) ?? []
+  return (
+    <Screen
+      title={data ? nicknameText(data.nickname) : ''}
+      tools={
+        data && (
+          <Button
+            label="その他"
+            onPress={() => {
+              setError(undefined)
+              setMenu('menu')
+            }}
+          />
+        )
+      }
+    >
+      <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+        {trouble ? (
+          <Trouble error={trouble} onRetry={load} />
+        ) : (
+          data &&
+          height > 0 && (
+            <ItemsStage
+              {...scene}
+              height={height}
+              lead={items.length ? '' : 'まだ、からっぽです'}
+              wants
+              groups={data.machines.map(({ id, name, items }) => ({
+                id,
+                label: name,
+                sub: '',
+                items: items.map((item) => ({ ...wished(item), count: 0 })),
+              }))}
+              onPick={async (itemId) => want(itemId, !items.find((item) => item.id === itemId)!.wanted)}
+            />
+          )
+        )}
+      </View>
+      {menu && (
+        <Sheet title={menu === 'block' ? 'ブロックしますか？' : 'この友だち'} busy={busy} close={() => setMenu(undefined)}>
+          {menu === 'block' ? (
+            <>
+              <Text style={words.body}>
+                友だちではなくなり、交換の募集は互いに出ません。この人の機械も隠します。取り消せません。
+              </Text>
+              <Button primary label="ブロックする" disabled={busy} onPress={() => leave(blockFriend)} />
+            </>
+          ) : (
+            <>
+              <Button label="友だちをやめる" disabled={busy} onPress={() => leave(removeFriend)} />
+              <Button label="ブロック" disabled={busy} onPress={() => setMenu('block')} />
+            </>
+          )}
+          {error && (
+            <Text style={words.body} accessibilityRole="alert">
+              {messages[error.code]}
+            </Text>
+          )}
+        </Sheet>
+      )}
+      {notice && !trouble && <Notice error={notice} onClose={() => setNotice(undefined)} />}
+    </Screen>
+  )
+}

@@ -2,6 +2,8 @@ import { Component, Suspense, use, useEffect, useRef, type ReactNode } from 'rea
 import type { Look, Recipe } from '@/lib'
 import { capsulePhoto, machinePhoto, openAlbum, toyPhoto, want } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
+import { motion } from '@/ui/theme'
+import type { useLive } from './live'
 
 /** 並べる絵の1辺。どの画面も同じ大きさで描き、同じ絵を使い回す */
 export const PICTURE = 160
@@ -48,6 +50,20 @@ export function Heart({ on }: { on: boolean }) {
       <path d="M12 20.5C5.5 16 2.8 12.4 2.8 8.8a4.8 4.8 0 0 1 9.2-2 4.8 4.8 0 0 1 9.2 2c0 3.6-2.7 7.2-9.2 11.7Z" />
     </svg>
   )
+}
+
+/** 品を押して「ほしい」を付け外しする時の手応え。付ける時は、絵が弾んで音が鳴る */
+export function wishing(
+  wanted: boolean,
+  place: HTMLElement,
+  feel: ReturnType<typeof useLive>['feel'],
+  reduceMotion: boolean,
+) {
+  feel(wanted ? 'pop' : 'soft')
+  if (wanted && !reduceMotion)
+    place
+      .querySelector('.photo')!
+      .animate([{}, { transform: 'translateY(-12%) scale(1.12)' }, {}], motion.touch / 2)
 }
 
 /** 品の絵。children が無ければ、ほしい品にハートを重ねる */

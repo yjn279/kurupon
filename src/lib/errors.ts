@@ -19,6 +19,8 @@ const CODES = [
   'make_running',
   'trade_unavailable',
   'nickname_full',
+  'code_unavailable',
+  'friend_unavailable',
   'payout_too_small',
   'network',
   'unexpected',

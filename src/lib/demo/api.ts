@@ -12,6 +12,8 @@ import {
   freeState,
   jstDate,
   type Capsule,
+  type Friend,
+  type FriendShelf,
   type Item,
   type Look,
   type Machine,
@@ -71,6 +73,8 @@ type State = {
   wants: string[]
   /** 呼び名。必要になった時に決める */
   nickname?: Nickname
+  /** 売り手と友だち */
+  friend: boolean
   /** サインインした利用者に、交換を試すシークレットのカプセルを渡した */
   gifted?: boolean
   /** 言葉から作った品の通し番号 */
@@ -83,6 +87,10 @@ const fixedSets = seed.sets as unknown as StoredSet[]
 const secretTrade = (seed.trades as StoredTrade[])[1]
 /** 売り手の呼び名 */
 const SELLER: Nickname = { first: 0, second: 0, number: 27 }
+/** 売り手の公開用の番号と合言葉。売り手は、こちらの合言葉を入れ済み */
+const SELLER_ID = '00000000-0000-4000-9000-000000000400'
+const SELLER_CODE = 'KAERU234'
+const MY_CODE = 'TANUK234'
 const pick = (length: number) => Math.floor(Math.random() * length)
 
 const initial = (): State => ({
@@ -95,6 +103,7 @@ const initial = (): State => ({
   payouts: {},
   blocked: false,
   wants: [],
+  friend: true,
   made: 0,
 })
 
@@ -170,6 +179,14 @@ export function createApi(platform: Platform) {
       state.trades.push(structuredClone(secretTrade))
     }
     if (!state.anonymous) gift()
+    save()
+  }
+
+  // 友だちの項目が無ければ、売り手を友だちにして、募集に出していない品を持たせる
+  if (state.friend === undefined) {
+    state.friend = true
+    const held = (seed.capsules as StoredCapsule[]).filter((c) => !state.capsules.some(({ id }) => id === c.id))
+    state.capsules.push(...structuredClone(held.filter((c) => !state.trades.some((t) => t.capsuleId === c.id))))
     save()
   }
 
@@ -464,6 +481,7 @@ export function createApi(platform: Platform) {
   function blockCreator(id: string) {
     otherMachine(id)
     state.blocked = true
+    state.friend = false
     state.trades = state.trades.filter((t) => t.by !== 'me' || t.acceptedBy || !involvesSeller(tradeItems(t)))
   }
 
@@ -471,7 +489,7 @@ export function createApi(platform: Platform) {
     signedIn()
     for (;;) {
       state.nickname ??= { first: pick(NICKNAME_FIRST.length), second: pick(NICKNAME_SECOND.length), number: 10 + pick(90) }
-      if (JSON.stringify(state.nickname) !== JSON.stringify(SELLER)) return { nickname: state.nickname }
+      if (JSON.stringify(state.nickname) !== JSON.stringify(SELLER)) return { nickname: state.nickname, code: MY_CODE }
       delete state.nickname
     }
   }
@@ -485,6 +503,47 @@ export function createApi(platform: Platform) {
       state.nickname = { first, second, number }
     }
     return myProfile()
+  }
+
+  function addFriend(code: string) {
+    signedIn()
+    if (code.toUpperCase() !== SELLER_CODE || state.blocked) fail('code_unavailable')
+    state.friend = true
+    return { friend: true }
+  }
+
+  const listFriends = (): Friend[] =>
+    !state.anonymous && state.friend ? [{ id: SELLER_ID, nickname: SELLER, friend: true }] : []
+
+  function friendShelf(id: string): FriendShelf {
+    signedIn()
+    if (id !== SELLER_ID || !state.friend) fail('friend_unavailable')
+    const held = new Set(state.capsules.filter((c) => c.owner === 'seller' && c.opened).map((c) => c.itemId))
+    const machines = allSets()
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id))
+      .map((set) => ({
+        id: set.id,
+        name: set.name,
+        items: [...set.items]
+          .sort((a, b) => Number(a.secret) - Number(b.secret))
+          .filter((item) => held.has(item.id) && tradable(item.id))
+          .map((item) => itemJson(item.id)),
+      }))
+      .filter(({ items }) => items.length)
+    return { id: SELLER_ID, nickname: SELLER, machines }
+  }
+
+  function removeFriend(id: string) {
+    signedIn()
+    if (id === SELLER_ID) state.friend = false
+  }
+
+  function blockFriend(id: string) {
+    signedIn()
+    if (id !== SELLER_ID) fail('friend_unavailable')
+    state.blocked = true
+    state.friend = false
+    state.trades = state.trades.filter((t) => t.by !== 'me' || t.acceptedBy || !involvesSeller(tradeItems(t)))
   }
 
   function setWant(itemId: string, wanted: boolean) {
@@ -505,7 +564,7 @@ export function createApi(platform: Platform) {
       .filter((t) => {
         if (t.by === 'me') return !t.acceptedBy || !t.seen
         const items = tradeItems(t)
-        return !t.acceptedBy && items.every(tradable) && !(state.blocked && involvesSeller(items))
+        return !t.acceptedBy && items.every(tradable) && !state.blocked
       })
       .sort((a, b) => rank(b) - rank(a) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
       .map((t) => {
@@ -542,7 +601,7 @@ export function createApi(platform: Platform) {
     signedIn()
     if (state.trades.some((t) => t.id === id && t.acceptedBy === 'me')) return
     const trade = state.trades.find((t) => t.id === id && !t.acceptedBy && t.by !== 'me') ?? fail('trade_unavailable')
-    if (!tradeItems(trade).every(tradable)) fail('trade_unavailable')
+    if (state.blocked || !tradeItems(trade).every(tradable)) fail('trade_unavailable')
     const capsule = spare(trade.wantItemId) ?? fail('not_owned')
     state.capsules.find((c) => c.id === trade.capsuleId)!.owner = 'me'
     capsule.owner = trade.by
@@ -634,6 +693,11 @@ export function createApi(platform: Platform) {
     blockCreator: reply(blockCreator),
     myProfile: reply(myProfile),
     setNickname: reply(setNickname),
+    addFriend: reply(addFriend),
+    listFriends: reply(listFriends),
+    friendShelf: reply(friendShelf),
+    removeFriend: reply(removeFriend),
+    blockFriend: reply(blockFriend),
     setWant: reply(setWant),
     listTrades: reply(listTrades),
     offerTrade: reply(offerTrade),

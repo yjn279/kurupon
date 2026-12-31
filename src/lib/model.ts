@@ -72,7 +72,17 @@ export const NICKNAME_SECOND = [
 /** first と second は、言葉の番号 */
 export type Nickname = { first: number; second: number; number: number }
 export const nicknameText = ({ first, second, number }: Nickname) => `${NICKNAME_FIRST[first]}${NICKNAME_SECOND[second]} ${number}`
-export type Profile = { nickname: Nickname }
+/** code は、友だちになるための合言葉。8文字で、見間違える字（0 1 I L O）を使わない */
+export type Profile = { nickname: Nickname; code: string }
+/** 貼り付けた文からも、合言葉を取り出す。見つからなければ、そのまま送る */
+export const readCode = (text: string) => {
+  const plain = text.normalize('NFKC').toUpperCase().replace(/\s/g, '')
+  return plain.match(/[2-9A-HJKMNP-Z]{8}/)?.[0] ?? plain
+}
+/** 自分が合言葉を入れた相手。friend でない相手は、こちらを入れるのを待っている。id は公開用の番号 */
+export type Friend = { id: string; nickname: Nickname; friend: boolean }
+/** 友だちが持っている品。見え方は、見る人の持ち物で決まる */
+export type FriendShelf = { id: string; nickname: Nickname; machines: { id: string; name: string; items: Item[] }[] }
 
 /** done は、自分が出して成立し、まだ見ていない物。nickname は、ほかの人の募集を出した人の呼び名 */
 export type Trade = { id: string; mine: boolean; give: Item; want: Item; canAccept: boolean; done: boolean; nickname: Nickname | null }

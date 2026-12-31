@@ -1,12 +1,18 @@
+import { router } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Keyboard, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native'
 import {
-  type ApiError,
+  addFriend,
+  ApiError,
+  listFriends,
   myProfile,
   NICKNAME_FIRST,
   NICKNAME_SECOND,
   nicknameText,
+  readCode,
+  removeFriend,
   setNickname,
+  type Friend,
   type Nickname,
 } from '@/lib'
 import { Button, Screen, words } from '@/ui/Controls'
@@ -14,23 +20,52 @@ import { useLoaded } from '@/ui/loaded'
 import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
-/** 友だち。自分の呼び名を見て、選び直す */
+const read = async () => {
+  const [profile, friends] = await Promise.all([myProfile(), listFriends()])
+  return { ...profile, friends }
+}
+
+/** 友だち。自分の呼び名と合言葉を見て、もらった合言葉を入れ、友だちの棚へ進む */
 export default function Friends() {
-  const { data, setData, load, trouble, notice, setNotice } = useLoaded(myProfile)
+  const { data, setData, load, trouble, notice, setNotice } = useLoaded(read)
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [entered, setEntered] = useState('')
 
-  async function choose({ first, second }: Words) {
+  /** 1つずつ行い、失敗は下で伝える */
+  async function run(work: () => Promise<void>) {
     setBusy(true)
+    setNotice(undefined)
     try {
-      setData(await setNickname(first, second))
-      setChoosing(false)
+      await work()
     } catch (e) {
-      setNotice(e as ApiError)
+      setNotice(e instanceof ApiError ? e : new ApiError('unexpected', { cause: e }))
     } finally {
       setBusy(false)
     }
   }
+  const choose = ({ first, second }: Words) =>
+    run(async () => {
+      const profile = await setNickname(first, second)
+      setData({ ...data!, ...profile })
+      setChoosing(false)
+    })
+  const give = () =>
+    run(async () => {
+      await Share.share({ message: `くるポンの合言葉は ${data!.code} です。「こうかん」の「友だち」に入れてね。` })
+    })
+  const add = () =>
+    run(async () => {
+      Keyboard.dismiss()
+      await addFriend(readCode(entered))
+      setEntered('')
+      await load()
+    })
+  const cancel = ({ id }: Friend) =>
+    run(async () => {
+      await removeFriend(id)
+      await load()
+    })
 
   return (
     <Screen title={choosing ? '呼び名' : '友だち'} onBack={choosing ? () => setChoosing(false) : undefined}>
@@ -39,7 +74,7 @@ export default function Friends() {
       ) : !data ? null : choosing ? (
         <Chooser from={data.nickname} busy={busy} onChoose={choose} />
       ) : (
-        <ScrollView contentContainerStyle={styles.page}>
+        <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`あなたの呼び名、${nicknameText(data.nickname)}。選び直す`}
@@ -49,6 +84,52 @@ export default function Friends() {
             <Text style={styles.nickname}>{nicknameText(data.nickname)}</Text>
             <Text style={styles.change}>選び直す</Text>
           </Pressable>
+          <View style={styles.give}>
+            <Text style={words.note}>あなたの合言葉</Text>
+            <Text style={styles.code} selectable>
+              {data.code}
+            </Text>
+            <Button primary label="合言葉をわたす" onPress={give} />
+          </View>
+          <View style={styles.enter}>
+            <TextInput
+              accessibilityLabel="もらった合言葉"
+              placeholder="もらった合言葉"
+              placeholderTextColor={color.quiet}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="done"
+              value={entered}
+              onChangeText={setEntered}
+              onSubmitEditing={() => entered && add()}
+              style={styles.input}
+            />
+            <Button label="友だちになる" disabled={!entered || busy} onPress={add} />
+          </View>
+          <View>
+            {data.friends.map((one) =>
+              one.friend ? (
+                <Pressable
+                  key={one.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${nicknameText(one.nickname)}の棚を見る`}
+                  onPress={() => router.push({ pathname: '/friend/[id]', params: { id: one.id } })}
+                  style={styles.row}
+                >
+                  <Text style={styles.friend}>{nicknameText(one.nickname)}</Text>
+                  <Text style={styles.change}>棚を見る</Text>
+                </Pressable>
+              ) : (
+                <View key={one.id} style={styles.row}>
+                  <View style={styles.waiting}>
+                    <Text style={[styles.friend, { color: color.quiet }]}>{nicknameText(one.nickname)}</Text>
+                    <Text style={styles.next}>待っています。相手も、あなたの合言葉を入れると友だちに。</Text>
+                  </View>
+                  <Button label="やめる" disabled={busy} onPress={() => cancel(one)} />
+                </View>
+              ),
+            )}
+          </View>
         </ScrollView>
       )}
       {notice && !trouble && <Notice error={notice} onClose={() => setNotice(undefined)} />}
@@ -101,6 +182,34 @@ const styles = StyleSheet.create({
   name: { alignItems: 'center', minHeight: 44 },
   nickname: { ...words.body, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
   change: { ...words.note, color: color.press },
+  give: { gap: space.small },
+  code: { ...words.body, fontSize: size.reveal, fontWeight: '900', letterSpacing: 3 },
+  enter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.small },
+  input: {
+    flexGrow: 1,
+    flexBasis: 180,
+    minHeight: size.button,
+    borderWidth: 1,
+    borderColor: color.line,
+    borderRadius: size.button / 2,
+    paddingHorizontal: space.large,
+    color: color.ink,
+    fontSize: size.body,
+    fontWeight: '700',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.small,
+    minHeight: size.button,
+    paddingVertical: space.medium,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: color.line,
+  },
+  friend: { color: color.ink, fontSize: size.body, fontWeight: '800', flexShrink: 1 },
+  waiting: { flex: 1, gap: 2 },
+  next: { color: color.quiet, fontSize: size.note, fontWeight: '600' },
   columns: { flex: 1, flexDirection: 'row', gap: space.small, paddingHorizontal: space.side },
   word: { minHeight: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', padding: space.small },
   picked: { backgroundColor: color.press },

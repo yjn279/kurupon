@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { createApi } from '../src/lib/demo/api.ts'
 import seed from '../src/lib/demo/demo-seed.json' with { type: 'json' }
 import { ApiError } from '../src/lib/errors.ts'
+import { readCode } from '../src/lib/model.ts'
 
 const stored = new Map<string, string>()
 globalThis.localStorage = {
@@ -152,4 +153,30 @@ test('呼び名は、言葉を選び直せて、開き直しても残り、ほ�
   assert.deepEqual([chosen.first, chosen.second], [1, 2])
   assert.deepEqual((await app.setNickname(1, 2)).nickname, chosen)
   assert.ok((await app.listTrades()).every((t) => t.nickname?.number === 27))
+})
+
+test('初めから友だちが1人いて棚を見られ、やめた後は合言葉で戻り、ブロックすると募集も出ない', async () => {
+  const app = open()
+  assert.deepEqual(await app.listFriends(), [])
+  await app.signInWithApple()
+  const [friend] = await app.listFriends()
+  assert.equal(friend.friend, true)
+  const items = (await app.friendShelf(friend.id)).machines.flatMap((m) => m.items)
+  assert.ok(items.length >= 4 && items.some((i) => i.secret && i.name === null))
+
+  await app.removeFriend(friend.id)
+  assert.deepEqual(await app.listFriends(), [])
+  await fails(app.friendShelf(friend.id), 'friend_unavailable')
+  await fails(app.addFriend((await app.myProfile()).code), 'code_unavailable')
+  assert.deepEqual(await app.addFriend('kaeru234'), { friend: true })
+
+  await app.blockFriend(friend.id)
+  assert.deepEqual([await app.listFriends(), await app.listTrades()], [[], []])
+  await fails(app.addFriend('KAERU234'), 'code_unavailable')
+})
+
+test('合言葉は、貼り付けた文や全角からも読み取る', () => {
+  assert.equal(readCode('くるポンの合言葉は KAERU234 です。「こうかん」の「友だち」に入れてね。'), 'KAERU234')
+  assert.equal(readCode(' ｋａｅｒｕ２３４ '), 'KAERU234')
+  assert.equal(readCode('みじかい'), 'みじかい')
 })
