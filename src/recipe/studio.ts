@@ -19,7 +19,7 @@ export const LEAN = LIMITS.pitch
 function vertices(object: T.Object3D) {
   const lists: Float32Array[] = []
   object.updateMatrixWorld(true)
-  object.traverse((mesh) => {
+  object.traverseVisible((mesh) => {
     if (!(mesh instanceof T.Mesh) || mesh instanceof T.InstancedMesh) return
     lists.push(mesh.geometry.attributes.position.clone().applyMatrix4(mesh.matrixWorld).array)
   })
@@ -35,9 +35,7 @@ function vertices(object: T.Object3D) {
 /** 止まっている時と、反応でいちばん大きく動いた時の、いろいろな向きで外側に来る点 */
 function outlineOf(toy: Toy) {
   const outline: number[] = []
-  // 揺れは左右に大きく傾く2点。跳ねる品と押せる品は、2つ目がほぼ動ききった所になる
-  for (const progress of [0, 0.27, 0.54]) {
-    toy.react(progress)
+  toy.reach(() => {
     const all = vertices(toy.object)
     for (const { x, y, z } of DIRECTIONS) {
       let best = 0
@@ -48,8 +46,7 @@ function outlineOf(toy: Toy) {
       }
       outline.push(all[best], all[best + 1], all[best + 2])
     }
-  }
-  toy.react(0)
+  })
   return new Float32Array(outline)
 }
 
