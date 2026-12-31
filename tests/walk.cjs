@@ -692,7 +692,8 @@ async function review(page, shoot, machine) {
     }),
   )
   await tab(page, 'たな')
-  await page.getByRole('button', { name: 'なると増し' }).tap()
+  // 読み直す前の棚には、同じ名前の影があり得る。影は機械へ行くので、持っている絵になってから押す
+  await page.getByRole('button', { name: /^なると増し 手元に/ }).tap()
   await wait(page, 'もうひとつ、さわる')
   // 出た時の知らせの動きが終わるまで待つ
   await page.waitForTimeout(1500)
