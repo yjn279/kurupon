@@ -580,10 +580,10 @@ export default function MachineStage(props: Props) {
       : inside && !free
         ? 'コインを1枚使いました'
         : free
-          ? 'きょうの無料　手持ちは減りません'
+          ? ''
           : coin
             ? `手持ちから1枚（${props.price}円分）`
-            : `きょうの無料は使いました。つぎは1枚${props.price}円`
+            : `つぎは1枚${props.price}円`
   /** 矢印の形と、誘う向き */
   const arrow = dropped
     ? [fromOutlet, 'translate(-9px,-3px)']
