@@ -10,6 +10,7 @@ import { toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
 import { drawWords } from '@/ui/samples'
+import { buzz } from '@/ui/scene'
 import { canEdit, countOf, NAME_MAX, STANDARD, standing } from '@/ui/sets'
 import { color, size, space } from '@/ui/theme'
 import { Trouble } from '@/ui/Trouble'
@@ -172,8 +173,10 @@ export default function SetScreen() {
       ({ code }: ApiError) => void (failure ??= code),
     )
     setBusy(false)
-    if (now && !canEdit(now)) setSheet(undefined)
-    else setRefusal({ code: failure ?? (now ? undefined : 'machine_unavailable'), unsure: !now })
+    if (now && !canEdit(now)) {
+      buzz('pop')
+      setSheet(undefined)
+    } else setRefusal({ code: failure ?? (now ? undefined : 'machine_unavailable'), unsure: !now })
   }
 
   const cancel = job && (

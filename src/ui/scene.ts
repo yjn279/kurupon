@@ -3,6 +3,8 @@ import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
 import { AccessibilityInfo, useWindowDimensions } from 'react-native'
 import { ApiError, type Recipe } from '@/lib'
+import { messages } from './messages'
+import { post } from './Trouble'
 
 export type SceneItem = { id: string; recipe: Recipe; silhouette: boolean; label: string; sub: string }
 export type Feedback = 'tick' | 'thud' | 'pop' | 'soft'
@@ -13,6 +15,11 @@ const strength = {
   pop: Haptics.ImpactFeedbackStyle.Medium,
   soft: Haptics.ImpactFeedbackStyle.Soft,
 }
+const impact = (kind: Feedback) => Haptics.impactAsync(strength[kind])
+
+/** 3D の画面の外で起きた出来事の振動 */
+export const buzz = (kind: Feedback) => void impact(kind).catch(() => post(messages.unexpected))
+
 export function useReduceMotion() {
   const [reduceMotion, setReduceMotion] = useState(false)
   useEffect(() => {
@@ -30,7 +37,7 @@ export function useScene(setError: (error: ApiError) => void) {
     drawing: Constants.expoConfig!.extra!.drawing as string,
     fontScale,
     reduceMotion,
-    onHaptic: async (kind: Feedback) => Haptics.impactAsync(strength[kind]),
+    onHaptic: impact,
     onError: async (message: string) => setError(new ApiError('unexpected', { cause: message })),
     dom: {
       style: { flex: 1 },
