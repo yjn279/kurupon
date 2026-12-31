@@ -50,14 +50,20 @@ async function keep<Result>(use: (store: IDBObjectStore) => IDBRequest<Result>):
   }
 }
 
-async function draw(build: () => Model, view: View, size: number, passes: number) {
+async function draw(build: () => Model, view: View, size: number, passes: number): Promise<ArrayBuffer> {
   // 1枚ごとに画面の描き直しを待つ。名前と、触ったときの反応を先に見せる
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
+  const studio = getStudio()
+  await studio.ready()
   const model = build()
-  const shot = getStudio().frame(model, size, view)
-  const blob = await new Promise<Blob | null>((resolve) => shot.draw(passes).toBlob(resolve))
+  const shot = studio.frame(model, size, view)
+  const image = shot.draw(passes)
+  // 描画が止まった1枚は白いので、絵にせず、戻ってから描き直す
+  const blank = studio.lost()
+  const blob = blank ? null : await new Promise<Blob | null>((resolve) => image.toBlob(resolve))
   shot.dispose()
   model.dispose()
+  if (blank) return draw(build, view, size, passes)
   if (!blob) throw new Error('絵にできませんでした')
   return blob.arrayBuffer()
 }

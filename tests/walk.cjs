@@ -13,8 +13,58 @@ const [, , shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
 /** この環境では立体を CPU で描くので、長く待つ */
 const DRAWING = 600_000
 
+/** ページが描画に使う文脈を、止めたり戻したりできるように控える */
+function holdDrawing() {
+  const get = HTMLCanvasElement.prototype.getContext
+  HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+    const context = get.call(this, type, ...args)
+    if (type === 'webgl2') {
+      window.drawing ??= { canvas: this, switch: context.getExtension('WEBGL_lose_context') }
+    }
+    return context
+  }
+}
+
+/**
+ * iOS が描画を止めて戻す時と同じことをする。止まっている間は、手元の1枚も消える。
+ * 見えている1枚のそれぞれが、触らなくても止まる前と同じ絵に戻る
+ */
+async function interrupt(page) {
+  await page.waitForFunction(() => document.getAnimations().every(({ playState }) => playState === 'finished'))
+  const same = await page.evaluate(async () => {
+    const shown = [...document.querySelectorAll('canvas')].filter(
+      (canvas) => canvas.width && canvas.checkVisibility({ visibilityProperty: true }),
+    )
+    const before = shown.map((canvas) => canvas.toDataURL())
+    const next = (name) => new Promise((resolve) => window.drawing.canvas.addEventListener(name, resolve, { once: true }))
+    const lost = next('webglcontextlost')
+    window.drawing.switch.loseContext()
+    await lost
+    // 戻せるのは、止まった知らせの処理がすべて済んでから
+    await new Promise((resolve) => setTimeout(resolve))
+    // 幅を入れ直すと、中身が消える
+    for (const canvas of shown) canvas.width = canvas.width
+    const restored = next('webglcontextrestored')
+    window.drawing.switch.restoreContext()
+    await restored
+    return shown.map((canvas, i) => canvas.toDataURL() === before[i])
+  })
+  assert.ok(same.length > 0 && same.every(Boolean), `描画が戻った後の絵が違います: ${same}`)
+}
+
+/** 一覧の絵を描いている途中で描画が止まっても、白い絵は残らない */
+async function interruptList(page) {
+  await page.waitForFunction(() => window.drawing, undefined, { timeout: DRAWING })
+  await page.evaluate(async () => {
+    window.drawing.switch.loseContext()
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    window.drawing.switch.restoreContext()
+  })
+}
+
 async function machines(page, shoot) {
   await page.goto(URL)
+  await interruptList(page)
   const names = ['いろいろなカエル', 'ちいさな食品サンプル', '押したくなるボタン', 'なつかしの遊び', 'コップのお客さん']
   for (const name of ['まちかど雑貨', ...names]) await page.getByRole('button', { name }).waitFor()
   const drawn = () => {
@@ -22,6 +72,20 @@ async function machines(page, shoot) {
     return buttons.every((button) => button.querySelector('img')?.complete) && document.getAnimations().length === 0
   }
   await page.waitForFunction(drawn, undefined, { timeout: DRAWING })
+  const blank = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 32
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    let count = 0
+    for (const image of document.querySelectorAll('.machines img')) {
+      await image.decode()
+      context.clearRect(0, 0, 32, 32)
+      context.drawImage(image, 0, 0, 32, 32)
+      if (!context.getImageData(0, 0, 32, 32).data.some(Boolean)) count++
+    }
+    return count
+  })
+  assert.equal(blank, 0)
   await shoot('machines')
 }
 
@@ -34,6 +98,7 @@ async function visitor(browser, errors) {
     isMobile: true,
   })
   page.setDefaultTimeout(DRAWING)
+  await page.addInitScript(holdDrawing)
   // iPhone の画面の上下の余白
   const cdp = await page.context().newCDPSession(page)
   const insets = { top: 47, topMax: 47, bottom: 34, bottomMax: 34 }
@@ -157,6 +222,7 @@ async function byHand(page, shoot) {
   await reading(page, 'シークレット　3%')
   assert.doesNotMatch(await page.locator('body').innerText(), /おうさまの休日/)
   await shoot('machine')
+  await interrupt(page)
   const touch = finger('.cabinet .view')
   await touch('Start', 324, 216)
   await touch('Move', 250, 230)
@@ -188,6 +254,8 @@ async function byHand(page, shoot) {
   await arc(0, Math.PI)
   await wait(page, '取っ手をまわす')
   await shoot('half')
+  // 回している途中で止まっても、取っ手の角度と操作の段階はそのまま
+  await interrupt(page)
   assert.ok((await ticks()) >= 5)
   // 玉が落ちて取っ手が動かなくなるまで、持ったままでいる
   await arc(Math.PI, 4 * Math.PI, () => page.locator('.outlet').waitFor({ timeout: DRAWING }))
@@ -207,6 +275,7 @@ async function byHand(page, shoot) {
   await wait(page, 'さわる')
   await page.waitForFunction(() => document.getAnimations().length === 0, undefined, { timeout: DRAWING })
   await shoot('prize')
+  await interrupt(page)
   await twist('Start', 204, 190)
   await twist('Move', 278, 175)
   await twist('End')

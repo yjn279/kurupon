@@ -113,12 +113,102 @@ void main(){vec4 s=vec4(0.);float a=0.;vec2 c=p*.5+.5;
   gl_FragColor=s/a;
   gl_FragColor.a=mix(gl_FragColor.a,(gl_FragColor.a*1.25+texture2D(feet,c).a)*.5,wide);}`
 
+/** 描画が止まってから、戻るのを待つ秒数。画面を見ていない間は数えない */
+const RETURN = 10
+
+type Watcher = (failure?: Error) => void
+const watchers = new Set<Watcher>()
+/** 描画が戻らないと分かった訳 */
+let broken: Error | undefined
+
+/**
+ * iOS は描画を止めることがある。戻って焼き直しが済むたびに watcher を呼ぶ。戻せないときは、訳を渡す。
+ * 返す関数でやめる
+ */
+export function watchDrawing(watcher: Watcher) {
+  watchers.add(watcher)
+  return () => void watchers.delete(watcher)
+}
+
+function tell(failure?: Error) {
+  broken = failure
+  for (const watcher of [...watchers]) watcher(failure)
+}
+
+/** 立体の全部の部分のいまの置き方を覚える。返す関数は、覚えた置き方にして run し、元に戻す */
+function keepPose(object: T.Object3D) {
+  function read() {
+    const pose = new Map<T.Object3D, { place: T.Vector3; turn: T.Quaternion; scale: T.Vector3; visible: boolean }>()
+    object.traverse((part) => {
+      const { position, quaternion, scale, visible } = part
+      pose.set(part, { place: position.clone(), turn: quaternion.clone(), scale: scale.clone(), visible })
+    })
+    return pose
+  }
+  /** 覚えた後で加わった部分は隠す */
+  function write(pose: ReturnType<typeof read>) {
+    object.traverse((part) => {
+      const kept = pose.get(part)
+      part.visible = kept?.visible ?? false
+      if (!kept) return
+      part.position.copy(kept.place)
+      part.quaternion.copy(kept.turn)
+      part.scale.copy(kept.scale)
+    })
+  }
+  const first = read()
+  return (run: () => void) => {
+    const now = read()
+    write(first)
+    run()
+    write(now)
+  }
+}
+
 /** 1つの描画先を使い回す撮影台 */
 export function createStudio() {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true })
   renderer.autoClear = false
   renderer.outputColorSpace = T.LinearSRGBColorSpace
   renderer.setClearColor(0, 0)
+  /** 描画が止まっている間は真。この間に描いた1枚は、何も写らない */
+  const lost = () => renderer.getContext().isContextLost()
+  /** 使っている立体ごとの、影の焼き直し */
+  const bakes = new Set<() => void>()
+  let overdue: ReturnType<typeof setTimeout>
+  function count(seconds: number) {
+    overdue = setTimeout(() => {
+      const waited = seconds + (document.hidden ? 0 : 1)
+      if (waited < RETURN) count(waited)
+      else tell(new Error('描画が止まったまま戻りません'))
+    }, 1000)
+  }
+  renderer.domElement.addEventListener('webglcontextlost', () => count(0))
+  // three.js が先に描画の用意を戻す。中身が消えた影を焼き直してから知らせる
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    clearTimeout(overdue)
+    try {
+      // 戻った直後は消す色が不透明の黒なので、指定し直す
+      renderer.setClearColor(0, 0)
+      bakes.forEach((bake) => bake())
+    } catch (error) {
+      tell(new Error('描画を戻せませんでした', { cause: error }))
+      return
+    }
+    tell()
+  })
+  /** 描ける状態になるまで待つ */
+  function ready() {
+    if (broken) return Promise.reject(broken)
+    if (!lost()) return Promise.resolve()
+    return new Promise<void>((resolve, reject) => {
+      const stop = watchDrawing((failure) => {
+        stop()
+        if (failure) reject(failure)
+        else resolve()
+      })
+    })
+  }
   const screen = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const scan = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   scan.layers.set(CASTERS)
@@ -211,11 +301,9 @@ void main(){
     scene.overrideMaterial = null
   }
 
-  /** 立体1つの下ごしらえ。全方向からの像と、床の影を撮る */
-  function prepare(scene: T.Scene, model: Model) {
+  /** 立体1つの下ごしらえ。全方向からの像を atlas に、床の影を ground に撮る */
+  function prepare(scene: T.Scene, model: Model, atlas: T.WebGLRenderTarget, ground: T.WebGLRenderTarget) {
     const { stage } = model
-    const atlas = new T.WebGLRenderTarget(2048, 2048, float)
-    const ground = new T.WebGLRenderTarget(512, 512)
     const feet = new T.WebGLRenderTarget(512, 512, float)
     const soft = new T.WebGLRenderTarget(512, 512, float)
     const rough = new T.WebGLRenderTarget(256, 256, float)
@@ -246,7 +334,6 @@ void main(){
     settle.material.dispose()
     settle.geometry.dispose()
     for (const target of [rough, feet, soft]) target.dispose()
-    return [atlas, ground]
   }
 
   /**
@@ -265,7 +352,25 @@ void main(){
     const { lens = 17, zoom = 0.81, floor = true } = view
     const scene = new T.Scene().add(object)
     const camera = new T.PerspectiveCamera()
-    const owned: { dispose: () => void }[] = silhouette ? [] : prepare(scene, model)
+    const owned: { dispose: () => void }[] = []
+    let board: T.Mesh | undefined
+    let bake: (() => void) | undefined
+    if (!silhouette) {
+      const atlas = new T.WebGLRenderTarget(2048, 2048, float)
+      const ground = new T.WebGLRenderTarget(512, 512)
+      owned.push(atlas, ground)
+      // 影は置いた時の姿で焼く。焼き直しも、途中の姿ではなく同じ姿で撮る
+      const posed = keepPose(object)
+      prepare(scene, model, atlas, ground)
+      bake = () =>
+        posed(() => {
+          const shown = board?.visible
+          if (board) board.visible = false
+          prepare(scene, model, atlas, ground)
+          if (board) board.visible = shown!
+        })
+      bakes.add(bake)
+    }
     const distance = stage.reach.value / Math.tan((lens / 2) * RADIAN)
     const ground = object.position.y
     function stand(yaw: number, pitch: number) {
@@ -369,7 +474,6 @@ void main(){
       look(0, 0, 0, 0)
     }
     aim(yaw, pitch)
-    let board: T.Mesh | undefined
     if (floor && !silhouette) {
       const material = floorMaterial(stage)
       board = new T.Mesh(new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), material)
@@ -445,12 +549,13 @@ void main(){
         return renderer.domElement
       },
       dispose() {
+        if (bake) bakes.delete(bake)
         scene.remove(object)
         owned.forEach((item) => item.dispose())
       },
     }
   }
 
-  return { frame }
+  return { frame, lost, ready }
 }
 export type Studio = ReturnType<typeof createStudio>
