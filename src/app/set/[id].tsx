@@ -116,6 +116,10 @@ export default function SetScreen() {
   const batching = jobs.some((one) => (one.plan || one.batch) && isOpen(one))
   /** まだテーマも品も無い */
   const bare = machine.theme === null && !machine.items.length && !jobs.some(isOpen)
+  /** 品がまだ無い席。できると、品が増える */
+  const coming = jobs.filter((one) => !one.itemId && !one.made)
+  /** 定番の席が残っている */
+  const roomy = standard + coming.filter((one) => !one.secret).length < STANDARD.max
   const missed = jobs.filter((one) => one.state === 'failed' && !one.itemId).length
   /** 品はできたが、まだカプセルの中 */
   const hatching = job?.state === 'made' && born !== job.id
@@ -264,8 +268,8 @@ export default function SetScreen() {
                 odds={odds(machine)}
                 seats={seatsOf(machine, jobs)}
                 vacant={
-                  editable && left > 0 && !batching
-                    ? Math.max(1, STANDARD.min - standard - jobs.filter((one) => !one.itemId && !one.made).length)
+                  editable && left > 0 && !batching && roomy
+                    ? Math.max(1, STANDARD.min - standard - coming.length)
                     : 0
                 }
                 editable={editable}
@@ -528,7 +532,7 @@ function odds({ items }: Machine) {
     const some = items.filter((item) => item.secret === secret)
     return some.length ? [`${name}${some.length}種　${some.length > 1 ? '各 ' : ''}${percent(some[0].rate)}`] : []
   }
-  return [...line(false, '定番'), ...line(true, 'シークレット')].join('　　') || 'まだ、からっぽです'
+  return [...line(false, '定番'), ...line(true, 'シークレット')].join('　　')
 }
 
 /** 機械の中の席。作り直している品の席には、カプセルが着く */
