@@ -1,7 +1,7 @@
 import type { DOMProps } from 'expo/dom'
 import { useEffect, useRef, type PointerEvent } from 'react'
 import type { Model, Toy } from '@/recipe/model'
-import { getStudio } from '@/recipe/photos'
+import { getStudio, stumbled } from '@/recipe/photos'
 import { watchDrawing, type View } from '@/recipe/studio'
 import type { Feedback } from '@/ui/scene'
 import { motion } from '@/ui/theme'
@@ -177,6 +177,8 @@ export function useLive(props: Common) {
     [],
   )
   function fail(error: unknown) {
+    // 描画が止まっている間の失敗は、画面に出さない。戻れば読み込み直して続けられる
+    if (stumbled()) return console.error(error)
     void latest.current.onError(String(error))
   }
   /** 時計で進め、遅れた分のコマは飛ばす。done は終わるはずだった時刻を受け取り、続きの動きの from に渡せる */

@@ -113,7 +113,7 @@ void main(){vec4 s=vec4(0.);float a=0.;vec2 c=p*.5+.5;
   gl_FragColor=s/a;
   gl_FragColor.a=mix(gl_FragColor.a,(gl_FragColor.a*1.25+texture2D(feet,c).a)*.5,wide);}`
 
-/** 描画が止まってから、戻るのを待つ秒数。画面を見ていない間は数えない */
+/** 描画が止まってから、戻るのを待つ秒数。画面を見ていない間は数えない。戻らなければ、画面の中身を読み込み直す */
 const RETURN = 10
 
 type Watcher = (failure?: Error) => void
@@ -182,21 +182,32 @@ export function createStudio() {
     overdue = setTimeout(() => {
       const waited = seconds + (document.hidden ? 0 : 1)
       if (waited < RETURN) count(waited)
-      else tell(new Error('描画が止まったまま戻りません'))
+      else location.reload()
     }, 1000)
   }
   renderer.domElement.addEventListener('webglcontextlost', () => {
     stops++
     count(0)
   })
+  /** 止まっている間の失敗は、描きかけを残す。あったら、戻った時に読み込み直して作り直す */
+  let torn = false
+  /** 描画が止まっていれば真。いま起きた失敗は、止まったせいとみなす */
+  function stumbled() {
+    torn ||= lost()
+    return lost()
+  }
   // three.js が先に描画の用意を戻す。中身が消えた影を焼き直してから知らせる
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     clearTimeout(overdue)
+    if (torn) return location.reload()
+    // 戻ってすぐにまた止まったら、次に戻るのを待つ
+    if (lost()) return
     try {
       // 戻った直後は消す色が不透明の黒なので、指定し直す
       renderer.setClearColor(0, 0)
       bakes.forEach((bake) => bake())
     } catch (error) {
+      if (stumbled()) return
       tell(new Error('描画を戻せませんでした', { cause: error }))
       return
     }
@@ -567,6 +578,6 @@ void main(){
     }
   }
 
-  return { frame, lost, ready, stops: () => stops }
+  return { frame, lost, ready, stumbled, stops: () => stops }
 }
 export type Studio = ReturnType<typeof createStudio>

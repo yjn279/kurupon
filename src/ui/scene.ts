@@ -38,7 +38,11 @@ export function useScene(setError: (error: ApiError) => void) {
     fontScale,
     reduceMotion,
     onHaptic: impact,
-    onError: async (message: string) => setError(new ApiError('unexpected', { cause: message })),
+    onError: async (message: string) => {
+      // 画面に出る言葉は訳を含まないので、端末の記録に残す
+      console.error(message)
+      setError(new ApiError('unexpected', { cause: message }))
+    },
     dom: {
       style: { flex: 1 },
       scrollEnabled: false,

@@ -85,7 +85,10 @@ export default function ItemStage(props: Props) {
   /** カプセルの手前の側。開くまで、品はこの後ろに隠れる */
   const front = useRef<HTMLCanvasElement>(null)
   const capsule = useRef<ReturnType<typeof mount> | null>(null)
-  const toy = useRef<ReturnType<typeof mount<Toy>> | null>(null)
+  /** 手元の品。recipe は組み立てた時の設計図で、次の品に替わる描き直しの後も、動きの途中はこれを読む */
+  const toy = useRef<(ReturnType<typeof mount<Toy>> & { recipe: SceneItem['recipe'] }) | null>(null)
+  /** シークレットの影。描画が止まって戻った時に描き直せるように、品と一緒に持つ */
+  const dark = useRef<ReturnType<typeof mount> | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -234,8 +237,8 @@ export default function ItemStage(props: Props) {
   /** 仕掛けを value の姿にする。揺れる仕掛けは、傾きの分だけずれる */
   function put(i: number, value: number) {
     values.current[i] = value
-    const kind = latest.current.item!.recipe.acts![i].do
-    const { model } = toy.current!
+    const { model, recipe } = toy.current!
+    const kind = recipe.acts![i].do
     if (kind === 'squish') {
       if (dented.current) model.dent(dented.current.at, dented.current.normal, value)
       model.move(i, value * SQUEEZE)
@@ -251,7 +254,7 @@ export default function ItemStage(props: Props) {
     lean.current = leanOf({ x, y })
     if (!toy.current) return
     toy.current.turn(...facing())
-    latest.current.item?.recipe.acts?.forEach((_, i) => put(i, values.current[i]))
+    toy.current.recipe.acts?.forEach((_, i) => put(i, values.current[i]))
     toy.current.draw(true)
     // 傾きが止まったら、きれいな1枚にする。指で回している間は描かない
     clearTimeout(resting.current)
@@ -275,9 +278,13 @@ export default function ItemStage(props: Props) {
       placed.draw()
       return placed
     }
-    toy.current = place(prize.current!, item.silhouette)
-    if (!latest.current.secret || !capsuleColor) return
-    place(shade.current!, true).dispose()
+    toy.current = Object.assign(place(prize.current!, item.silhouette), { recipe: item.recipe })
+    if (latest.current.secret && capsuleColor) dark.current = place(shade.current!, true)
+  }
+  function discard() {
+    toy.current?.dispose()
+    dark.current?.dispose()
+    toy.current = dark.current = null
   }
   /** ふくらんで現れる。すき間の奥に見えてから、手前へ飛び出す */
   function swell(target: HTMLCanvasElement) {
@@ -348,8 +355,7 @@ export default function ItemStage(props: Props) {
       stop()
       moving.stop()
       hinting.current = false
-      toy.current?.dispose()
-      toy.current = null
+      discard()
       setScene('hush')
     }
   }, [item?.id, capsuleColor])
@@ -361,8 +367,7 @@ export default function ItemStage(props: Props) {
     moving.stop()
     hinting.current = false
     shown.current = false
-    toy.current.dispose()
-    toy.current = null
+    discard()
     capsule.current.model.object.position.y = 0
     const { lid, base } = capsule.current.model.live
     for (const part of [lid[0], base[0]]) {
@@ -404,7 +409,7 @@ export default function ItemStage(props: Props) {
 
   /** 仕掛けを小さく動かす。開いた、替わったは変えない。動きを減らす設定では、その姿を短く見せて戻す */
   function hint() {
-    const { acts, touch } = latest.current.item!.recipe
+    const { acts, touch } = toy.current!.recipe
     hinting.current = !!acts || touch === 'press'
     if (!hinting.current) return
     acts?.forEach(({ do: kind }, i) => {
@@ -437,7 +442,7 @@ export default function ItemStage(props: Props) {
     if (!toy.current) {
       pose(0)
       capsule.current!.draw()
-    } else if (latest.current.item!.recipe.touch === 'press') sink(0)
+    } else if (toy.current.recipe.touch === 'press') sink(0)
     else {
       settle()
       toy.current.draw()
@@ -527,7 +532,7 @@ export default function ItemStage(props: Props) {
   }
   /** 仕掛けを、動き終わった姿にそろえる */
   function settle() {
-    item!.recipe.acts?.forEach((_, i) => put(i, settled.current[i]))
+    toy.current!.recipe.acts?.forEach((_, i) => put(i, settled.current[i]))
   }
   /** 仕掛け i を1回動かす。開いた物と替わった物は、もう一度で休みへ戻る */
   function work(i: number) {

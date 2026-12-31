@@ -239,6 +239,14 @@ async function byHand(page, shoot) {
   }
   await tap(page, 'いろいろなカエル')
   await wait(page, '無料コインを入れる')
+  // 描画が戻らないときは、失敗の画面にせず、画面の中身を読み込み直す
+  const reloaded = page.waitForEvent('load', { timeout: 60_000 })
+  await page.evaluate(() => window.drawing.switch.loseContext())
+  await reloaded
+  await wait(page, '無料コインを入れる')
+  await page.goto(URL)
+  await tap(page, 'いろいろなカエル')
+  await wait(page, '無料コインを入れる')
   assert.equal(await page.locator('.prizes img').count(), 7)
   await reading(page, '約16.17%')
   await reading(page, 'シークレット　3%')
