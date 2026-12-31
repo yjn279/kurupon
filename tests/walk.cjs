@@ -11,7 +11,7 @@ const { chromium } = require('playwright')
 // npm run walk -- <画像の置き場所> <Web 版の URL> で変えられる
 const [, , shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
 /** この環境では立体を CPU で描くので、長く待つ */
-const DRAWING = 300_000
+const DRAWING = 900_000
 
 async function machines(page, shoot) {
   await page.goto(URL)
@@ -82,6 +82,10 @@ async function main() {
       console.log(step.name)
     }
     assert.deepEqual(errors, [])
+  } catch (error) {
+    const pages = browser.contexts().flatMap((context) => context.pages())
+    for (const [i, page] of pages.entries()) await page.screenshot({ path: join(shots, `failure-${i}.png`) })
+    throw error
   } finally {
     await browser.close()
   }
