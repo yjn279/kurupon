@@ -167,26 +167,19 @@ export function createApi(platform: Platform) {
     })
   }
 
-  // 端末に残った状態に印が無ければ、一度だけ直す。シークレットと定番の募集は消し、シークレット同士の募集を入れる
+  // 端末に残った状態に項目が足りなければ、一度だけ直す。シークレットと定番の募集は消し、
+  // 売り手を友だちにして、足りない品とシークレット同士の募集を入れる
   if (!state.wants) {
     state.wants = []
+    state.friend = true
     state.trades = state.trades.filter((t) => {
       const [give, want] = tradeItems(t).map((id) => findItem(id)!.item.secret)
       return t.acceptedBy || give === want
     })
-    if (!state.trades.some((t) => t.id === secretTrade.id)) {
-      state.capsules.push(structuredClone(seed.capsules.find((c) => c.id === secretTrade.capsuleId) as StoredCapsule))
-      state.trades.push(structuredClone(secretTrade))
-    }
+    const missing = (seed.capsules as StoredCapsule[]).filter((c) => !state.capsules.some(({ id }) => id === c.id))
+    state.capsules.push(...structuredClone(missing))
+    if (!state.trades.some((t) => t.id === secretTrade.id)) state.trades.push(structuredClone(secretTrade))
     if (!state.anonymous) gift()
-    save()
-  }
-
-  // 友だちの項目が無ければ、売り手を友だちにして、募集に出していない品を持たせる
-  if (state.friend === undefined) {
-    state.friend = true
-    const held = (seed.capsules as StoredCapsule[]).filter((c) => !state.capsules.some(({ id }) => id === c.id))
-    state.capsules.push(...structuredClone(held.filter((c) => !state.trades.some((t) => t.capsuleId === c.id))))
     save()
   }
 
@@ -478,11 +471,16 @@ export function createApi(platform: Platform) {
     otherMachine(id)
   }
 
-  function blockCreator(id: string) {
-    otherMachine(id)
+  /** 売り手をブロックする。友だちではなくなり、自分が出した、売り手の機械の品を含む募集は消える */
+  function blockSeller() {
     state.blocked = true
     state.friend = false
     state.trades = state.trades.filter((t) => t.by !== 'me' || t.acceptedBy || !involvesSeller(tradeItems(t)))
+  }
+
+  function blockCreator(id: string) {
+    otherMachine(id)
+    blockSeller()
   }
 
   function myProfile(): Profile {
@@ -541,9 +539,7 @@ export function createApi(platform: Platform) {
   function blockFriend(id: string) {
     signedIn()
     if (id !== SELLER_ID) fail('friend_unavailable')
-    state.blocked = true
-    state.friend = false
-    state.trades = state.trades.filter((t) => t.by !== 'me' || t.acceptedBy || !involvesSeller(tradeItems(t)))
+    blockSeller()
   }
 
   function setWant(itemId: string, wanted: boolean) {

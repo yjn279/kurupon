@@ -615,7 +615,7 @@ async function friends(page, other, shoot) {
     await of.getByLabel('もらった合言葉').fill(words)
     await tap(of, '友だちになる')
   }
-  const shelf = (of) => of.getByRole('button', { name: /の棚を見る$/ })
+  const shelf = (of) => of.getByRole('button', { name: /のたなを見る$/ })
 
   await other.goto(URL)
   await tab(other, 'こうかん')

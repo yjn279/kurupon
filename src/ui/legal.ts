@@ -12,7 +12,7 @@ const [year, month, day] = termsStart?.split('-').map(Number) ?? []
 const startsOn = termsStart ? `${year}年${month}月${day}日` : unset
 
 export const lost =
-  'あなたの機械は店じまいします。まだ並んでいないセット（作りかけ、審査待ち、戻された物）と、交換の募集は消えます。'
+  'あなたの機械は店じまいします。まだ並んでいないセット（作りかけ、審査待ち、戻された物）と、交換の募集は消えます。呼び名、合言葉、友だち、「ほしい」の印も消えます。'
 export const published = 'ほかの人が持つ品はそのままです。並んだことのある品と、作るときに書いた言葉も残ります。'
 const payoutRetention =
   '申請のときのメールアドレスと口座の情報は、法令で定められた保存期間が過ぎたら消します。申請した額と日付は残ります。'
@@ -95,7 +95,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
       {
         title: '退会',
         text:
-          '「このアプリについて」から退会できます。コイン、棚の品、未開封のカプセル、未申請の収益、「ほしい」の印、呼び名、合言葉、友だちを失います。' +
+          '「このアプリについて」から退会できます。コイン、棚の品、未開封のカプセル、未申請の収益を失います。' +
           lost +
           published,
       },

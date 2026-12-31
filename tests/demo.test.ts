@@ -55,6 +55,7 @@ const state = (capsules: object[], trades: object[]) => ({
   payouts: {},
   blocked: false,
   wants: [] as string[],
+  friend: true,
   gifted: true,
   made: 0,
 })
@@ -131,7 +132,7 @@ test('サインインすると、シークレット同士の交換を試せる�
 
 test('前の状態は、開いた時に一度だけ直し、シークレットと定番の募集が消えて、出していた品はまた出せる', async () => {
   const [plain, other, secret] = [official(1, 1), official(1, 2), official(1, 7)]
-  const { wants: _wants, gifted: _gifted, ...old } = state(
+  const { wants: _wants, friend: _friend, gifted: _gifted, ...old } = state(
     [held(plain, 'mine'), held(seller(0), 'theirs', 'seller')],
     [posted('mixed', 'mine', secret, '2027-01-01T00:00:00Z', 'me'), posted('kept', 'theirs', seller(1), '2027-01-01T00:00:00Z')],
   )
@@ -140,6 +141,8 @@ test('前の状態は、開いた時に一度だけ直し、シークレット�
   const trades = await app.listTrades()
   assert.deepEqual(trades.map((t) => t.id).sort(), [seed.trades[1].id, 'kept'].sort())
   assert.equal((await app.listCapsules()).length, 1)
+  const [friend] = await app.listFriends()
+  assert.ok((await app.friendShelf(friend.id)).machines.length)
   await app.offerTrade('again', plain, other)
 })
 

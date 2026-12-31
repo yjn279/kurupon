@@ -112,12 +112,12 @@ export default function Friends() {
                 <Pressable
                   key={one.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`${nicknameText(one.nickname)}の棚を見る`}
+                  accessibilityLabel={`${nicknameText(one.nickname)}のたなを見る`}
                   onPress={() => router.push({ pathname: '/friend/[id]', params: { id: one.id } })}
                   style={styles.row}
                 >
                   <Text style={styles.friend}>{nicknameText(one.nickname)}</Text>
-                  <Text style={styles.change}>棚を見る</Text>
+                  <Text style={styles.change}>たなを見る</Text>
                 </Pressable>
               ) : (
                 <View key={one.id} style={styles.row}>

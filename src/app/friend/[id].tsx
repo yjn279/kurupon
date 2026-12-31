@@ -13,7 +13,13 @@ import { useWant } from '@/ui/want'
 /** 友だちの棚。品を押すと「ほしい」が付く */
 export default function FriendShelfScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const { data, setData, load, scene, trouble, notice, setNotice } = useLoaded(() => friendShelf(id))
+  const { data, setData, load, scene, trouble, notice, setNotice } = useLoaded(() =>
+    friendShelf(id).catch((e: ApiError) => {
+      // 友だちでなくなった相手の品は、画面に残さない
+      if (e.code === 'friend_unavailable') setData(undefined)
+      throw e
+    }),
+  )
   const [height, setHeight] = useState(0)
   const [menu, setMenu] = useState<'menu' | 'block'>()
   const [busy, setBusy] = useState(false)
