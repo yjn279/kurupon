@@ -198,8 +198,8 @@ async function byHand(page, shoot) {
   await wait(page, 'カプセルを取り出す')
   assert.ok((await ticks()) >= 11)
   await shoot('dropped')
-  await touch('Start', 161, 309)
-  await touch('End')
+  // 取っ手から指を離した直後は視点が動くので、受け口が止まって押せるようになってから押す
+  await page.locator('.outlet').tap()
   await wait(page, 'ひねってあける')
   await shoot('capsule')
   const twist = finger('.inHand')
