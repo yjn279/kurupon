@@ -580,7 +580,7 @@ export default function MachineStage(props: Props) {
       : inside && !free
         ? 'コインを1枚使いました'
         : free
-          ? ''
+          ? '\u3000' // 1行分の高さを保ち、回している途中で機械の大きさを変えない
           : coin
             ? `手持ちから1枚（${props.price}円分）`
             : `つぎは1枚${props.price}円`
