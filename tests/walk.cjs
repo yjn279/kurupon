@@ -1,5 +1,5 @@
-// Web 版をスマホの大きさで、初めて開いてから退会するまで一続きに操作して、画面の画像を残す。
-// ブラウザーのエラーが1件でもあれば失敗する。
+// Web 版をスマホの大きさで操作して、画面の画像を残す。
+// まわす側（play）と作る側（make）に分かれ、それぞれ新しい利用者が始める。ブラウザーのエラーが1件でもあれば失敗する。
 // npm run server、npm run store、npm run demo、npx expo start --web の後に実行する
 const { createClient } = require('@supabase/supabase-js')
 const assert = require('node:assert/strict')
@@ -8,8 +8,8 @@ const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { chromium } = require('playwright')
 
-// npm run walk -- <画像の置き場所> <Web 版の URL> で変えられる
-const [, , shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
+// npm run walk -- <play | make | all> <画像の置き場所> <Web 版の URL>。何も付けなければ all
+const [, , part = 'all', shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
 /** この環境では立体を CPU で描くので、長く待つ */
 const DRAWING = 600_000
 
@@ -136,39 +136,78 @@ async function visitor(browser, errors) {
   return page
 }
 
+/** まわす側。引いて、買って、眺めて、交換し、通報する */
+async function turning(browser, page, shoot, errors) {
+  for (const step of [machines, emptyShelf, byHand, shop, resume, look]) {
+    await step(page, shoot)
+    console.log(step.name)
+  }
+  await trade(page, await visitor(browser, errors), shoot, errors)
+  console.log('trade')
+  for (const step of [moderation, reduced]) {
+    await step(page, shoot)
+    console.log(step.name)
+  }
+}
+
+/** 作る側の始まり。無料の1回で棚に品を1個持ち、本登録して、コインを9枚持つ。買えると、買う所は閉じる */
+async function register(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(URL)
+  await tap(page, 'ちいさな食品サンプル')
+  await tap(page, '無料コインを入れる')
+  await tap(page, '取っ手をまわす')
+  await tap(page, 'カプセルを取り出す')
+  await say(page, 'ひねってあける')
+  await wait(page, 'さわる')
+  await tap(page, 'たなへ')
+  await tab(page, 'まわす')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  for (let coins = 0; coins < 9; coins++) {
+    await tap(page, `コイン ${coins}枚`)
+    if (!coins) await tap(page, 'Appleでサインイン')
+    await tap(page, '1枚　100円')
+    await wait(page, `コイン ${coins + 1}枚`)
+  }
+}
+
+/** 作る側。機械を作って審査に出し、並んだ後まで進めて、退会する */
+async function making(browser, page, shoot, errors) {
+  await register(page)
+  console.log('register')
+  const machine = await create(page, shoot, errors)
+  console.log('create')
+  await review(page, shoot, machine)
+  console.log('review')
+  await second(page, shoot)
+  console.log('second')
+  await together(page, shoot, errors)
+  console.log('together')
+  await about(page, shoot)
+  console.log('about')
+}
+
 async function main() {
+  const walks = { play: [turning], make: [making], all: [turning, making] }[part]
+  assert.ok(walks, `play、make、all のどれかを指定する: ${part}`)
   mkdirSync(shots, { recursive: true })
   const browser = await chromium.launch()
   try {
     const errors = []
-    const page = await visitor(browser, errors)
-    let before = true
-    page.on('response', async (response) => {
-      if (before && response.url().endsWith('/list_machines') && (await response.text()).includes('おうさまの休日'))
-        errors.push('シークレットの名前')
-      if (response.url().endsWith('/open_capsule')) before = false
-    })
-    const shoot = async (name, of = page) => {
-      await of.screenshot({ path: join(shots, `${name}.png`) })
-      console.log('撮影', name)
-    }
-    for (const step of [machines, emptyShelf, byHand, shop, resume, look]) {
-      await step(page, shoot)
-      console.log(step.name)
-    }
-    await trade(page, await visitor(browser, errors), shoot, errors)
-    console.log('trade')
-    const machine = await create(page, shoot, errors)
-    console.log('create')
-    await review(page, shoot, machine)
-    console.log('review')
-    await second(page, shoot)
-    console.log('second')
-    await together(page, shoot, errors)
-    console.log('together')
-    for (const step of [moderation, reduced, about]) {
-      await step(page, shoot)
-      console.log(step.name)
+    for (const walk of walks) {
+      const page = await visitor(browser, errors)
+      let before = true
+      page.on('response', async (response) => {
+        if (before && response.url().endsWith('/list_machines') && (await response.text()).includes('おうさまの休日'))
+          errors.push('シークレットの名前')
+        if (response.url().endsWith('/open_capsule')) before = false
+      })
+      const shoot = async (name, of = page) => {
+        await of.screenshot({ path: join(shots, `${name}.png`) })
+        console.log('撮影', name)
+      }
+      await walk(browser, page, shoot, errors)
+      await page.close()
     }
     assert.deepEqual(errors, [])
   } finally {
