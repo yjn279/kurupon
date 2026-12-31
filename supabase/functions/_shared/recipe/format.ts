@@ -108,7 +108,7 @@ export const LIMITS = {
 const string = { type: 'string' } as const
 const number = { type: 'number' } as const
 
-const list = <const I>(items: I) => ({ type: 'array', items }) as const
+export const list = <const I>(items: I) => ({ type: 'array', items }) as const
 
 const oneOf = <const V extends readonly (string | number)[]>(type: 'string' | 'integer', values: V) =>
   ({ type, enum: values }) as const

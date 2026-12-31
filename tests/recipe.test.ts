@@ -2,12 +2,20 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Box3, Vector3 } from 'three'
+import { DESIGNS } from '../scripts/store.ts'
 import { buildToy, CURVES, type Toy } from '../src/recipe/model.ts'
+import { read } from '../supabase/functions/_shared/make.ts'
 import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
 import { FINISHES, MOTIONS, type Act, type Group, type Part, type Recipe } from '../supabase/functions/_shared/recipe/format.ts'
 import { ANSWER_SCHEMA, instructions } from '../supabase/functions/_shared/recipe/request.ts'
 
 const guide = readFileSync('supabase/functions/_shared/recipe/recipe.md', 'utf8')
+
+/** 作れた時の AI の答え */
+const answer = (recipe: unknown) => ({
+  stop_reason: 'end_turn',
+  content: [{ type: 'text', text: JSON.stringify({ refused: false, name: 'しな', recipe }) }],
+})
 
 const BASE: Recipe = {
   v: 3,
@@ -114,7 +122,40 @@ test('撮影角度は省略でき、上下は回せる範囲まで', () => {
 test('説明の見本は、そのまま通る', () => {
   const samples = [...guide.matchAll(/```json\n([\s\S]*?)```/g)]
   assert.equal(samples.length, 2)
-  for (const [, json] of samples) checkRecipe(JSON.parse(json))
+  for (const [, json] of samples) assert.ok(read(answer(JSON.parse(json))))
+})
+
+test('代役の4つの品は、AI の答えとして受け取れる', () => {
+  assert.equal(DESIGNS.length, 4)
+  for (const { recipe } of DESIGNS) assert.ok(read(answer(recipe)))
+})
+
+test('仕掛けの無い答えと、touch などで動きを書いた答えは、受け取らない', () => {
+  const made: Recipe = {
+    v: 3,
+    paint: BASE.paint,
+    groups: [{ id: 'lid' }],
+    parts: [ball(), ball({ g: 'lid' })],
+    acts: [{ do: 'swing', g: ['lid'], p: [0, 4, 0] }],
+  }
+  assert.ok(read(answer(made)))
+  const { acts, ...still } = made
+  for (const data of [still, { ...still, touch: 'hop' }, { ...made, touch: 'hop' }, { ...made, stroke: 2 }]) {
+    assert.throws(() => read(answer(data)), /答えの形式/, JSON.stringify(data))
+  }
+})
+
+test('API に頼む形の省ける項目は、24まで', () => {
+  const optional = (schema: any): number =>
+    schema.type === 'array'
+      ? optional(schema.items)
+      : schema.type === 'object'
+        ? Object.entries(schema.properties).reduce(
+            (sum, [key, item]) => sum + optional(item) + (schema.required.includes(key) ? 0 : 1),
+            0,
+          )
+        : 0
+  assert.ok(optional(ANSWER_SCHEMA) <= 24, `${optional(ANSWER_SCHEMA)}`)
 })
 
 test('押し込み量は press だけに使える', () => {

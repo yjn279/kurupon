@@ -82,6 +82,7 @@ const results: [mark: string, error: 'words_refused' | 'make_unusable' | 'make_f
   ['[schema]', 'make_unusable'],
   ['[pause]', 'make_unusable'],
   ['[形式]', 'make_unusable'],
+  ['[仕掛けなし]', 'make_unusable'],
   ['[長い名前]', 'make_unusable'],
   ['[混雑]', 'make_failed'],
   ['[切断]', 'make_failed'],

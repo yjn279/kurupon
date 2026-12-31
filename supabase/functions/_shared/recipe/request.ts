@@ -1,11 +1,30 @@
 // Claude API に頼むときの答えの形と、書き方の指示
-import { INKS, LIMITS, object, RECIPE_SCHEMA } from './format.ts'
+import { INKS, LIMITS, list, object, RECIPE_SCHEMA } from './format.ts'
 
 /** 品名の長さの上限（items.name の決まりと同じ） */
 export const NAME_MAX = 20
 
+const { v, yaw, pitch, paint, groups, parts, acts } = RECIPE_SCHEMA.properties
+const { go: _groupGo, ...group } = groups.items.properties
+const { go: _partGo, ...part } = parts.items.properties
+
+/** 作る品の設計図。動きは必ず acts で書くので、touch、stroke、go は載せない。
+    必須の項目はこの順に書かれるので、組を指す acts は組より後に置く */
+const MADE_SCHEMA = object(
+  {
+    v,
+    yaw,
+    pitch,
+    paint,
+    groups: list(object(group, groups.items.required)),
+    parts: list(object(part, parts.items.required)),
+    acts,
+  },
+  ['v', 'paint', 'groups', 'parts', 'acts'],
+)
+
 export const ANSWER_SCHEMA = object(
-  { refused: { type: 'boolean' }, name: { type: 'string' }, recipe: RECIPE_SCHEMA },
+  { refused: { type: 'boolean' }, name: { type: 'string' }, recipe: MADE_SCHEMA },
   ['refused'],
 )
 
@@ -16,6 +35,7 @@ const limits = `## 数の決まり
 - paint は${range(LIMITS.paint)}色、parts は${range(LIMITS.parts)}個、groups は${range(LIMITS.groups)}組。繰り返しを展開した後の部品は${LIMITS.expanded}個まで。
 - 位置と点の各成分は±${LIMITS.coordinate}、回転は±${LIMITS.angle}度。部品の長さは${range(LIMITS.length)}。
 - rep の個数は元を含めて${range(LIMITS.copies)}。
+- acts は${range(LIMITS.acts)}か所。
 - id は${LIMITS.idLength}字以内。text は${LIMITS.textLength}字以内。
 - 点の数は tube が${range(LIMITS.tubePoints)}、turn が${range(LIMITS.turnPoints)}、cut が${range(LIMITS.cutPoints)}。
 - ball の丸みは${range(LIMITS.ballRoundness)}、hoop の角度は${range(LIMITS.hoopArc)}度。
