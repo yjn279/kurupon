@@ -92,7 +92,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const spend = useCallback(
     (pay: 'free' | 'coin') =>
-      setMe((me) => me && (pay === 'free' ? { ...me, freeRoll: false } : { ...me, coins: me.coins - 1 })),
+      setMe((me) => me && (pay === 'free' ? { ...me, freeRolls: me.freeRolls - 1 } : { ...me, coins: me.coins - 1 })),
     [],
   )
 

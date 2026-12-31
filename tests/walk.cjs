@@ -360,6 +360,15 @@ async function byHand(page, shoot) {
 }
 
 async function shop(page, shoot) {
+  // 初めての日の無料は3回。残りの2回を回してから、コインへ進む
+  for (let n = 0; n < 2; n++) {
+    await tap(page, 'もう一度まわす')
+    await tap(page, '無料コインを入れる')
+    await tap(page, '取っ手をまわす')
+    await tap(page, 'カプセルを取り出す')
+    await say(page, 'ひねってあける')
+    await wait(page, 'さわる')
+  }
   await tap(page, 'もう一度まわす')
   await wait(page, 'コインを買う')
   await shoot('empty')
@@ -427,7 +436,7 @@ async function resume(page, shoot) {
   await tap(page, 'もう一度あける')
   await wait(page, 'さわる')
   await tap(page, 'たなへ')
-  await reading(page, 'ぜんぶで2個')
+  await reading(page, 'ぜんぶで4個')
   await page.getByText('あけていないカプセル').waitFor({ state: 'hidden' })
   await drawn(page, '.toy')
   await shoot('shelf')
@@ -1003,7 +1012,7 @@ async function about(page, shoot) {
   )
   await tap(page, '退会する')
   const me = await (await fresh).json()
-  assert.ok(me.anonymous && me.freeRoll && me.coins === 0)
+  assert.ok(me.anonymous && me.freeRolls === 3 && me.coins === 0)
   await reading(page, '退会しました。')
   // 前の人の頼み事と同意は、端末に残らない
   const kept = await page.evaluate(() => ['makes', 'once', 'words-and-items-to-ai'].map((key) => localStorage.getItem(key)))

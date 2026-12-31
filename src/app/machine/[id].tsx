@@ -40,7 +40,7 @@ export default function MachineScreen() {
   const here = useRef(true)
   const opening = useOpening(capsule?.id, setNotice)
   const scene = useScene(setError)
-  const coin = me.freeRoll ? 'free' : me.coins > 0 ? 'coin' : null
+  const coin = me.freeRolls > 0 ? 'free' : me.coins > 0 ? 'coin' : null
   const load = useCallback(async () => {
     setError(undefined)
     try {

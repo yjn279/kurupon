@@ -9,6 +9,8 @@ import {
   SET_COINS,
   SET_MAKES,
   SHAPES,
+  freeState,
+  jstDate,
   type Capsule,
   type Item,
   type Look,
@@ -88,8 +90,6 @@ function repaint(recipe: Recipe, inks: string[], n = 0): Recipe {
 }
 
 const now = () => new Date().toISOString()
-/** 日本時間の日付 */
-const jstDate = (at: string | number = Date.now()) => new Date(new Date(at).getTime() + 9 * 3600_000).toISOString().slice(0, 10)
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const fail = (code: ApiError['code']): never => {
   throw new ApiError(code)
@@ -168,7 +168,7 @@ export function createApi(platform: Platform) {
       0,
     )
 
-  const freeUsed = () => state.capsules.some((c) => c.pulled && c.freeOn === jstDate())
+  const free = () => freeState(state.capsules.filter((c) => c.pulled))
 
   const earnedYen = () =>
     sum(state.capsules.filter((c) => findItem(c.itemId)?.set.creator === 'me').map((c) => c.yen))
@@ -179,7 +179,7 @@ export function createApi(platform: Platform) {
   const getMe = (): Me => ({
     anonymous: state.anonymous,
     coins: coins(),
-    freeRoll: !freeUsed(),
+    ...free(),
     coinYenLeft: coinYenLeft(),
     nextSetCoins: nextSetCoins(),
     earnedYen: earnedYen(),
@@ -222,7 +222,7 @@ export function createApi(platform: Platform) {
     if (done) return capsuleJson(done)
     const set = allSets().find((s) => s.id === machineId && s.status === 'live') ?? fail('machine_unavailable')
     if (pay === 'free') {
-      if (freeUsed()) fail('free_roll_used')
+      if (!free().freeRolls) fail('free_roll_used')
     } else if (coins() < 1) fail('not_enough_coins')
     let dice = Math.random()
     const drawn = rates(set).find((one) => (dice -= one.rate) < 0) ?? rates(set).at(-1)!

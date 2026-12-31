@@ -42,6 +42,7 @@ test('roll は、同じ番号なら何も引かず同じカプセルを返す', 
     assert.deepEqual(await call(user, 'roll', { ...args, machine_id: other.id }), capsule)
   }
   assert.equal(await coins(user), 1)
+  assert.equal((await call(user, 'my_state')).freeRolls, 2)
   assert.equal((await rows('capsules', 'pulled_by', user)).length, 2)
 })
 

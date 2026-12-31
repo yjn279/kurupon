@@ -14,6 +14,7 @@ test('日ごとの数字が、手計算と一致する', async () => {
     owner_id: user.id,
     pulled_by: user.id,
     free_on: pay === 'free' ? at(day).slice(0, 10) : null,
+    free_no: pay === 'free' ? 1 : null,
     created_at: at(day, time),
   })
   const capsules = await admin

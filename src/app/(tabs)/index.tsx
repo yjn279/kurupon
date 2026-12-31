@@ -49,9 +49,9 @@ export default function Machines() {
             どれ、まわす？
           </Text>
           <View style={styles.free}>
-            {me.freeRoll && <View style={styles.dot} />}
+            {me.freeRolls > 0 && <View style={styles.dot} />}
             <Text style={styles.freeWords}>
-              {me.freeRoll ? 'きょうの無料　好きな機械で1回' : 'きょうの無料は、またあした'}
+              {me.freeRolls > 0 ? 'きょうの無料' : 'きょうの無料は、またあした'}
             </Text>
           </View>
         </View>

@@ -277,6 +277,12 @@ final class KuruponUITests: AppTestCase {
     func test6Shop() throws {
         try launchFresh()
         rollFree()
+        // 初めての日の無料は3回
+        for _ in 2...3 {
+            tap(button("もう一度まわす"))
+            tap(button("もどる"))
+            rollFree()
+        }
         tap(button("もう一度まわす"))
         let buy = button("コインを買う")
         tap(buy)
