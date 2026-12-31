@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react'
 import * as T from 'three'
 import { buildCoin, buildMachine, COIN_VIEW, MACHINE_VIEW } from '@/recipe/machine'
+import type { Look } from '@/lib'
 import { createPile, RADIUS, START, sunk } from '@/recipe/pile'
 import type { TiltHandle } from '@/recipe/tilt'
 import type { SceneItem } from '@/ui/scene'
@@ -15,7 +16,7 @@ import { ItemPicture, itemPhoto, Pictures } from './Picture'
 type Props = Common & {
   /** 端末の傾き。中の品の部品が受け取る */
   ref?: Ref<TiltHandle>
-  color: string
+  look: Look
   price: number
   lineup: SceneItem[]
   coin: 'free' | 'coin' | null
@@ -137,7 +138,7 @@ function Odds({ lineup, scale }: { lineup: SceneItem[]; scale: number }) {
 }
 
 export default function MachineStage(props: Props) {
-  const { color: paint, coin, lineup, phase, fontScale, reduceMotion } = props
+  const { look, coin, lineup, phase, fontScale, reduceMotion } = props
   const { stop, animate, wait, feel, play, fail, touched } = useLive(props)
   const canvas = useRef<HTMLCanvasElement>(null)
   const token = useRef<HTMLCanvasElement>(null)
@@ -173,7 +174,7 @@ export default function MachineStage(props: Props) {
   useEffect(() => {
     let active = true
     async function setup() {
-      const model = buildMachine(paint, sample.recipe, true)
+      const model = buildMachine(look, sample.recipe, true)
       // 動く玉は、撮影台で影を焼き込む前に隠す。影は主照明が描く
       const { ball, pile: capsules } = model.live
       for (const group of [...ball, ...capsules]) group.visible = false
@@ -200,7 +201,7 @@ export default function MachineStage(props: Props) {
       machine.current?.dispose()
       money.current?.dispose()
     }
-  }, [paint, sample.id])
+  }, [look.color, look.capsuleColor, look.shape, sample.id])
 
   function still() {
     cancelAnimationFrame(tumbling.current)
@@ -662,7 +663,7 @@ export default function MachineStage(props: Props) {
           height={props.height}
           onError={props.onError}
           onHaptic={props.onHaptic}
-          capsuleColor={paint}
+          capsuleColor={look.capsuleColor}
           making={false}
           item={props.item}
           secret={props.secret}

@@ -1,14 +1,15 @@
-// カプセルトイの機械。5台とも同じ形で、色だけが違う
+// カプセルトイの機械。色と屋根の形を選べる。窓から下はどの形も同じ
 import * as T from 'three'
 import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import type { Look, Shape } from '../lib/model.ts'
 import { MACHINE_COLORS } from './machineColors.ts'
 import { assemble, Piece, shownBox, toPieces, type Model } from './model.ts'
 import { RADIUS, START } from './pile.ts'
-import { drum, plate, spin, tube, type Point2, type Point3 } from './shapes.ts'
+import { drum, extrude, plate, spin, tube, type Point2, type Point3 } from './shapes.ts'
 import type { View } from './studio.ts'
 
 const RADIAN = Math.PI / 180
-const { snow, steel, ink, red } = MACHINE_COLORS
+const { snow, steel, ink, red, blue, purple } = MACHINE_COLORS
 /** 取り出し口の奥 */
 const pit = '#0b0e18'
 
@@ -51,7 +52,7 @@ function face(parent: T.Object3D, back: Paint, line: Paint, at: Point3, radius: 
 
 export const COIN_VIEW: View = { yaw: -19, pitch: 11, lens: 9, zoom: 0.92, floor: false }
 export const CAPSULE_VIEW: View = { yaw: 0, pitch: 12, lens: 12, zoom: 0.8 }
-export const marker = (color: string) => ([MACHINE_COLORS.blue, red].some((c) => c === color.toLowerCase()) ? snow : ink)
+export const marker = (color: string) => ([blue, red, purple].some((c) => c === color.toLowerCase()) ? snow : ink)
 
 export function buildCoin() {
   const root = new T.Group()
@@ -147,10 +148,40 @@ function sample(parent: T.Object3D, recipe: Recipe) {
   )
 }
 
+/** 屋根の形。box の屋根の上端は160で、どの形も170を超えない */
+function roof(parent: T.Object3D, shape: Shape, color: string) {
+  const paint = lamp(color)
+  if (shape === 'dome') {
+    const arc = Array.from({ length: 33 }, (_, i): Point2 => {
+      const angle = (i / 32) * Math.PI
+      return [57 * Math.cos(angle), 154 + 13 * Math.sin(angle)]
+    })
+    add(parent, new Piece(extrude(arc, 88, 3), paint), [0, 0, 3])
+  }
+  if (shape === 'gable') {
+    const slopes: Point2[] = [
+      [63, 150],
+      [63, 153],
+      [0, 166.5],
+      [-63, 153],
+      [-63, 150],
+    ]
+    add(parent, new Piece(extrude(slopes, 88, 3), paint), [0, 0, 3])
+  }
+  if (shape === 'ears') {
+    for (const side of [-1, 1]) {
+      // 下の端は、窓の中に見えないよう、窓の上の帯に隠れる高さにする
+      disk(parent, paint, [side * 47, 157.5, 33], 12.5, 22, 5)
+      disk(parent, gloss(snow), [side * 47.5, 161, 44], 5.8, 2, 0.8)
+    }
+  }
+}
+
 /** recipe は、窓の台に載せる見本。playable なら、回す取っ手は live.handle にあって Z軸の周りに回り、
     窓の中のカプセルは live.pile に START の順で並ぶ */
-export function buildMachine(color: string, recipe: Recipe, playable = false): Model {
+export function buildMachine({ color, capsuleColor, shape }: Look, recipe: Recipe, playable = false): Model {
   const body = gloss(color)
+  const shell = gloss(capsuleColor)
   const root = new T.Group()
   for (const x of [-36, 36]) panel(root, matte(ink), [x, 2, 0], [20, 4, 61], [2, 1])
 
@@ -159,7 +190,15 @@ export function buildMachine(color: string, recipe: Recipe, playable = false): M
   panel(root, lamp(color), [0, 116, -34], [112, 76, 9], [3, 1.5])
   for (const side of [-1, 1]) panel(root, lamp(color), [side * 52, 116, -2], [8, 76, 74], [3, 1.5])
   panel(root, lamp(color), [0, 149, -2], [112, 7, 75], [3.4, 2.4])
-  panel(root, lamp(color), [0, 156, 0], [114, 8, 82], [3.4, 2.4])
+  const top = panel(root, lamp(color), [0, 156, 0], [114, 8, 82], [3.4, 2.4])
+  // 丸い屋根と山形の屋根は天板の代わり。天板は面を持たせず、外形の目安にだけ残す
+  if (shape === 'dome' || shape === 'gable') top.geometry.index!.array.fill(0)
+  // 天板の上の飾りは外形に数えず、どの形も置き方と撮る範囲を同じにする。
+  // assemble は見えない物を外形に数えず、live の組は別の立体にする。撮影台は crown を範囲から外す
+  const crown = add(root, new T.Group(), [0, 0, 0])
+  crown.visible = false
+  crown.userData.live = 'crown'
+  roof(crown, shape, color)
   panel(root, matte(snow), [0, 116, -28], [97, 70, 3], [3, 0.5])
   for (const side of [-1, 1]) {
     panel(root, { color: snow, lamp: true }, [side * 47.6, 116, 6], [1, 66, 68], [0.5, 0.2])
@@ -170,7 +209,7 @@ export function buildMachine(color: string, recipe: Recipe, playable = false): M
   panel(root, matte(ink), [0, 86, 26], [58, 4, 40], [1.8, 0.8])
   panel(root, gloss(snow), [0, 89, 26], [61, 3.4, 44], [1.6, 0.9])
   START.forEach(({ x, y, z }, i) => {
-    const one = add(root, capsule(body), [x, y, z], [0, 0, i * 137])
+    const one = add(root, capsule(shell), [x, y, z], [0, 0, i * 137])
     one.scale.setScalar(RADIUS / 50.4)
     if (playable) one.userData.live = 'pile'
   })
@@ -217,7 +256,7 @@ export function buildMachine(color: string, recipe: Recipe, playable = false): M
   face(root, gloss(red), matte(ink), [44, 66, 58.4], 5.2)
   if (playable) {
     // 受け口のふちの奥で止まる
-    const ball = add(root, capsule(body, 'outlet'), [13, 19.4, 57.5])
+    const ball = add(root, capsule(shell, 'outlet'), [13, 19.4, 57.5])
     ball.userData.live = 'ball'
     ball.scale.setScalar(0.18)
   }

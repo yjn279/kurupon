@@ -1,4 +1,4 @@
-import type { Recipe } from '@/lib'
+import type { Look, Recipe } from '@/lib'
 import { MACHINE_COLORS } from '@/recipe/machineColors'
 import { color, motion, size, space } from '@/ui/theme'
 import { MACHINE, MachinePicture } from './Picture'
@@ -24,18 +24,18 @@ export const paintCss = `
 `
 
 /** 機械の色を選ぶ */
-export function Paint({ paint, sample, onPaint }: { paint: string; sample: Recipe; onPaint: (color: string) => void }) {
+export function Paint({ look, sample, onPaint }: { look: Look; sample: Recipe; onPaint: (color: string) => void }) {
   return (
     <section style={{ fontSize: size.machine }}>
       <div className="painted">
-        <MachinePicture color={paint} sample={sample} />
+        <MachinePicture look={look} sample={sample} />
       </div>
       <div className="paints" role="radiogroup" aria-label="機械の色">
         {PAINTS.map(([value, name]) => (
           <button
             key={value}
             role="radio"
-            aria-checked={value === paint}
+            aria-checked={value === look.color}
             aria-label={name}
             onClick={() => onPaint(value)}
           >

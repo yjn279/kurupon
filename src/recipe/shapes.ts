@@ -83,7 +83,7 @@ export const spin = (profile: Point2[], segments = steps(Math.max(...profile.map
   )
 
 /** 輪郭に厚みと丸い縁をつける。面の向きは輪郭の向きから決める */
-function extrude(outline: Point2[], depth: number, bevel: number) {
+export function extrude(outline: Point2[], depth: number, bevel: number) {
   const line = outline
     .map((point) => new T.Vector2(...point))
     .filter((point, i, all) => point.distanceTo(all.at(i - 1)!) > 1e-4)

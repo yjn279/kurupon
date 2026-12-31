@@ -1,7 +1,7 @@
 'use dom'
 
 import type { Ref } from 'react'
-import type { Recipe } from '@/lib'
+import type { Look, Recipe } from '@/lib'
 import type { TiltHandle } from '@/recipe/tilt'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
@@ -18,7 +18,7 @@ type Seat = { id: string; label: string; sub: string } & (
 type Props = Common & {
   /** 端末の傾き。中の品の部品が受け取る */
   ref?: Ref<TiltHandle>
-  color: string
+  look: Look
   /** 機械の窓に載せる品 */
   sample: Recipe
   /** 手に取っている物。無ければ、機械と席を並べて見せる */
@@ -90,11 +90,11 @@ export default function MakeStage(props: Props) {
       ) : (
         <div className="play" style={{ height: props.height }} {...touched}>
           {painting ? (
-            <Paint paint={props.color} sample={sample} onPaint={(color) => tap(props.onPaint(color))} />
+            <Paint look={props.look} sample={sample} onPaint={(color) => tap(props.onPaint(color))} />
           ) : (
             <section className={fontScale > 1.1 ? 'wide' : undefined} style={{ fontSize: size.note * fontScale }}>
               <div className="shopfront">
-                <MachinePicture color={props.color} sample={sample} />
+                <MachinePicture look={props.look} sample={sample} />
                 <div>
                   {/* 機械の横に収まる大きさにとどめる */}
                   <h1 style={{ fontSize: size.title }}>{title}</h1>
@@ -129,7 +129,7 @@ export default function MakeStage(props: Props) {
                         </span>
                       ) : (
                         <span className={seat.capsule.lively ? 'place lively' : 'place'}>
-                          <CapsulePicture color={props.color} />
+                          <CapsulePicture color={props.look.capsuleColor} />
                         </span>
                       )}
                       <span className={'capsule' in seat && seat.capsule.ready ? 'ready' : undefined}>

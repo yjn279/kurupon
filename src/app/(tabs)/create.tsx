@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { COIN_YEN, startSet, type ApiError } from '@/lib'
+import { COIN_YEN, startSet, type ApiError, type Look } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MachinesStage from '@/scenes/MachinesStage'
 import PaintStage from '@/scenes/PaintStage'
@@ -67,6 +67,8 @@ export default function Create() {
             id: machine.id,
             name: machine.name,
             color: machine.color,
+            capsuleColor: machine.capsuleColor,
+            shape: machine.shape,
             sample: machine.items[0]?.recipe ?? BLANK,
             ...brief(
               machine,
@@ -84,6 +86,9 @@ export default function Create() {
     </View>
   )
 }
+
+/** 始める機械の見た目。カプセルは機械と同じ色で、形はしかく */
+const lookOf = (color: string): Look => ({ color, capsuleColor: color, shape: 'box' })
 
 /** 名前と色を決めて、作り始める */
 function Start({
@@ -109,7 +114,7 @@ function Start({
   const { me, refreshMe, tell } = useSession()
   const starting = useOnce(
     'start',
-    (id, { name, paint }: { name: string; paint: string }) => startSet(id, name, paint).then(() => id),
+    (id, { name, paint }: { name: string; paint: string }) => startSet(id, name, lookOf(paint)).then(() => id),
     known,
   )
   const [name, setName] = useState(starting.kept?.name ?? '名前はまだない')
@@ -172,7 +177,7 @@ function Start({
           <PaintStage
             {...scene}
             height={height}
-            paint={paint}
+            look={lookOf(paint)}
             sample={BLANK}
             // 送った後は、結果が分かるまで変えられない
             onPaint={async (next) => {

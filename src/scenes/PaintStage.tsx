@@ -1,13 +1,13 @@
 'use dom'
 
-import type { Recipe } from '@/lib'
+import type { Look, Recipe } from '@/lib'
 import { stageCss } from '@/ui/theme'
 import { useLive, type Common } from './live'
 import { Paint, paintCss } from './Paint'
 import { Pictures } from './Picture'
 
 type Props = Common & {
-  paint: string
+  look: Look
   sample: Recipe
   onPaint: (color: string) => Promise<void>
 }
@@ -20,7 +20,7 @@ export default function PaintStage(props: Props) {
       <style>{stageCss + paintCss}</style>
       <div className="play" style={{ height: props.height }} {...touched}>
         <Paint
-          paint={props.paint}
+          look={props.look}
           sample={props.sample}
           onPaint={(color) => {
             feel('tick')

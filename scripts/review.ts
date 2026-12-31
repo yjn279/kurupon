@@ -21,7 +21,7 @@ const OPEN = ['src/recipe', 'supabase/functions/_shared/recipe', 'node_modules/t
 async function pending() {
   const { data, error } = await admin
     .from('sets')
-    .select('id, name, color, items (id, name, words, secret, recipe)')
+    .select('id, name, color, capsule_color, shape, items (id, name, words, secret, recipe)')
     .eq('status', 'pending')
     .order('created_at')
     .order('secret', { referencedTable: 'items' })
@@ -66,14 +66,14 @@ const add = (parent, tag, text = '') => {
 document.querySelector('h1').textContent = sets.length ? '審査待ち ' + sets.length + '台' : '審査待ちは、ありません'
 
 const drawings = []
-for (const { id, name, color, items } of sets) {
+for (const { id, name, color, capsule_color: capsuleColor, shape, items } of sets) {
   const section = add(document.body, 'section')
   const header = add(section, 'header')
   const machine = add(header, 'img')
   const words = add(header, 'div')
   add(words, 'h2', name)
   add(words, 'code', id)
-  drawings.push([words, async () => (machine.src = await machinePhoto(color, items[0].recipe, 344))])
+  drawings.push([words, async () => (machine.src = await machinePhoto({ color, capsuleColor, shape }, items[0].recipe, 344))])
   const list = add(section, 'ul')
   for (const item of items) {
     const entry = add(list, 'li')

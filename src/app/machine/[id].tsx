@@ -134,7 +134,7 @@ export default function MachineScreen() {
                   {...scene}
                   {...opening}
                   height={height}
-                  color={machine.color}
+                  look={{ color: machine.color, capsuleColor: machine.capsuleColor, shape: machine.shape }}
                   lineup={machine.items.map((item) => ({
                     id: item.id,
                     recipe: item.recipe,

@@ -10,4 +10,5 @@ export const MACHINE_COLORS = {
   sky: '#31caff',
   blue: '#193fff',
   pink: '#ff80b8',
+  purple: '#8b3dff',
 } as const

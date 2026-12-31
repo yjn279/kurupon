@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Image, StyleSheet, Text, View } from 'react-native'
-import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Machine, type SetDraft } from '@/lib'
+import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Look, type Machine, type SetDraft } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
 import { Button, Screen, Sheet, Waiting, words } from '@/ui/Controls'
@@ -55,6 +55,9 @@ type Writing =
   | { kind: 'name'; itemId: string }
   | { kind: 'dress' }
 
+/** 見た目の項目だけ。画面の部品へは、機械の全部を渡さない */
+const lookOf = ({ color, capsuleColor, shape }: Look): Look => ({ color, capsuleColor, shape })
+
 /** 自分の機械。言葉から品を作り、並べて、審査に出す */
 export default function SetScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -74,7 +77,7 @@ export default function SetScreen() {
   /** 定番とシークレットの個数。無ければ、おまかせ */
   const [counts, setCounts] = useState<NonNullable<Job['plan']>>({})
   /** 直している途中の、機械の名前と色 */
-  const [dress, setDress] = useState<{ name: string; color: string }>()
+  const [dress, setDress] = useState<Look & { name: string }>()
   const [sheet, setSheet] = useState<'more' | 'remove' | 'submit'>()
   const [busy, setBusy] = useState(false)
   const { data, load, scene, trouble, notice, setNotice } = useLoaded(loadWorkshop)
@@ -166,11 +169,9 @@ export default function SetScreen() {
     setNotice(undefined)
     const saved = await loadWorkshop()
       .then((all) => {
-        const { name, color, items } = all.find((one) => one.id === id)!
-        return saveSet(
-          id,
-          change({ name, color, items: items.map(({ id, name, secret }) => ({ id, name: name!, secret })) }),
-        )
+        const { name, color, capsuleColor, shape, items } = all.find((one) => one.id === id)!
+        const kept = items.map(({ id, name, secret }) => ({ id, name: name!, secret }))
+        return saveSet(id, change({ name, color, capsuleColor, shape, items: kept }))
       })
       .then(() => true, setNotice)
     await loadWorkshop().catch(setNotice)
@@ -241,7 +242,7 @@ export default function SetScreen() {
                 ref={ref}
                 {...scene}
                 height={height}
-                color={dress?.color ?? machine.color}
+                look={lookOf(dress ?? machine)}
                 sample={sample}
                 painting={!!dress}
                 hand={
@@ -252,7 +253,7 @@ export default function SetScreen() {
                         item: item && !(hatching && writing) ? toScene(item, item.words ? `「${item.words}」` : '') : null,
                         secret: !!item?.secret,
                         capsule: job && {
-                          color: machine.color,
+                          color: machine.capsuleColor,
                           words: job.words,
                           fresh: held === fresh,
                           state: job.state,
@@ -274,8 +275,8 @@ export default function SetScreen() {
                 }
                 editable={editable}
                 onBorn={async () => setBorn(held)}
-                onPaint={async (color) => setDress((now) => now && { ...now, color })}
-                onDress={async () => setDress({ name: machine.name, color: machine.color })}
+                onPaint={async (color) => setDress((now) => now && { ...now, color, capsuleColor: color })}
+                onDress={async () => setDress({ name: machine.name, ...lookOf(machine) })}
                 onPick={async (seat) => {
                   // 題材を決めている間の席には、まだ見る物が無い
                   if (!jobs.some((one) => one.id === seat && one.plan && isOpen(one))) setHeld(seat)

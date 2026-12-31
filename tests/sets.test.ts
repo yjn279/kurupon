@@ -2,8 +2,20 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import {
-  admin, anonymousUser, call, giveCoins, giveItem, makeItem, placeSet, pulledCount, race, registeredUser, rejects,
+  admin,
+  anonymousUser,
+  call,
+  giveCoins,
+  giveItem,
+  makeItem,
+  placeSet,
+  pulledCount,
+  race,
+  registeredUser,
+  rejects,
   type User,
+  look,
+  lookArgs,
 } from './helpers.ts'
 
 const coins = async (user: User) => (await call(user, 'my_state')).coins
@@ -18,13 +30,13 @@ const setStatus = async (id: string, status: string) =>
   assert.ifError((await admin.from('sets').update({ status }).eq('id', id)).error)
 const start = async (user: User, name = `せっと${randomUUID().slice(0, 8)}`) => {
   const id = randomUUID()
-  await call(user, 'start_set', { id, name, color: '#22aa88' })
+  await call(user, 'start_set', { id, name, ...lookArgs() })
   return id
 }
 /** 保存する内容。品は渡した順に並ぶ */
 const draftOf = (items: { id: string; name: string; secret: boolean }[], name = 'せっと') => ({
   name,
-  color: '#22aa88',
+  ...look(),
   items: items.map(({ id, name, secret }) => ({ id, name, secret })),
 })
 
@@ -65,6 +77,15 @@ test('並べていない品はそのまま残り、要らない品は消せる',
   await rejects(user, 'remove_item', { item_id: b.id }, 'invalid_set')
 })
 
+test('候補に無い色の作りかけは、色を変えずに名前を直せる', async () => {
+  const user = await registeredUser()
+  const id = randomUUID()
+  await call(user, 'start_set', { id, name: 'みずいろ', ...lookArgs('#31caff'), shape: 'ears' })
+  await call(user, 'save_set', { machine_id: id, draft: { name: 'なおした', ...look('#31caff'), shape: 'ears', items: [] } })
+  const { name, color, capsuleColor, shape } = await machine(user, id)
+  assert.deepEqual([name, color, capsuleColor, shape], ['なおした', '#31caff', '#31caff', 'ears'])
+})
+
 test('作り直すと、同じ品の設計図と名前が変わる', async () => {
   const user = await registeredUser()
   const set = await placeSet({ creator: user, status: 'draft', secret: 1 })
@@ -90,6 +111,10 @@ test('決まりに合わない内容は invalid_set', async () => {
     '21字の品名': withItem({ name: 'あ'.repeat(21) }),
     空の品名: withItem({ name: '' }),
     色の形式: { ...good, color: 'red' },
+    カプセルの色の形式: { ...good, capsuleColor: 'red' },
+    知らない形: { ...good, shape: 'star' },
+    形が無い: { ...good, shape: undefined },
+    カプセルの色が無い: { ...good, capsuleColor: undefined },
     シークレットの指定なし: withItem({ secret: null }),
     品の並びなし: { ...good, items: null },
   }
@@ -97,7 +122,13 @@ test('決まりに合わない内容は invalid_set', async () => {
     const { error } = await user.client.rpc('save_set', { machine_id: set.id, draft })
     assert.equal(error?.message, 'invalid_set', label)
   }
-  for (const args of [{ name: '', color: '#22aa88' }, { name: 'あ'.repeat(21), color: '#22aa88' }, { name: 'よい', color: 'red' }]) {
+  for (const args of [
+    { name: '', ...lookArgs() },
+    { name: 'あ'.repeat(21), ...lookArgs() },
+    { name: 'よい', ...lookArgs('red') },
+    { name: 'よい', ...lookArgs(), capsule_color: 'red' },
+    { name: 'よい', ...lookArgs(), shape: 'star' },
+  ]) {
     await rejects(user, 'start_set', args, 'invalid_set')
   }
   assert.equal((await setsOf(user)).length, 1)
@@ -119,7 +150,7 @@ test('定番4〜8種、シークレット0〜2種でなければ送れない', a
 test('匿名の利用者はセットを作れない', async () => {
   const user = await anonymousUser()
   const id = randomUUID()
-  await rejects(user, 'start_set', { name: 'せっと', color: '#22aa88' }, 'sign_in_required')
+  await rejects(user, 'start_set', { name: 'せっと', ...lookArgs() }, 'sign_in_required')
   await rejects(user, 'save_set', { machine_id: id, draft: {} }, 'sign_in_required')
   await rejects(user, 'remove_item', { item_id: id }, 'sign_in_required')
   await rejects(user, 'submit_set', { machine_id: id }, 'sign_in_required')
@@ -128,7 +159,7 @@ test('匿名の利用者はセットを作れない', async () => {
 test('G4 1つ目は残高0で始められ、同時に5つ始めても1つだけ', async () => {
   const user = await registeredUser()
   assert.equal((await call(user, 'my_state')).nextSetCoins, 0)
-  const args = { name: 'せっと', color: '#22aa88' }
+  const args = { name: 'せっと', ...lookArgs() }
 
   const result = await race(user, Array.from({ length: 5 }, () => ['start_set', args]))
   assert.equal(result.succeeded, 1)
@@ -141,7 +172,7 @@ test('G4 1つ目は残高0で始められ、同時に5つ始めても1つだけ'
 test('G4 2つ目は残高2では始められず、残高3で同時に5つ始めると成功は1つ。保存と送信では減らない', async () => {
   const user = await registeredUser()
   await start(user)
-  const args = { name: 'せっと', color: '#22aa88' }
+  const args = { name: 'せっと', ...lookArgs() }
   await giveCoins(user, 2)
   await rejects(user, 'start_set', args, 'not_enough_coins')
   assert.equal(await coins(user), 2)
@@ -182,7 +213,7 @@ test('G4 作り始めると回すを同時に行っても、残高はマイナ�
     const result = await race(
       user,
       Array.from({ length: 6 }, () => [
-        ['start_set', { name: 'せっと', color: '#22aa88' }],
+        ['start_set', { name: 'せっと', ...lookArgs() }],
         ['roll', { machine_id: target.id, pay: 'coin' }],
       ]).flat() as [string, Record<string, unknown>][],
     )

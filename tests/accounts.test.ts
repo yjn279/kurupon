@@ -19,6 +19,7 @@ import {
   until,
   type PlacedSet,
   type User,
+  lookArgs,
 } from './helpers.ts'
 
 const me = (user: User) => call(user, 'my_state')
@@ -267,7 +268,7 @@ test('退会の後は、残っているログインで申請も作り始めも�
   assert.deepEqual(await deleteAccount(creator, { authorizationCode: `${creator.id}#${randomUUID()}` }), { status: 200, body: {} })
 
   await rejects(creator, 'request_payout', { email: 'creator@example.com' }, 'sign_in_required')
-  await rejects(creator, 'start_set', { id: randomUUID(), name: '屋台', color: '#ff6644' }, 'sign_in_required')
+  await rejects(creator, 'start_set', { id: randomUUID(), name: '屋台', ...lookArgs('#ff6644') }, 'sign_in_required')
   assert.equal(sql(`select id from public.payouts where user_id = '${creator.id}'`).length, 0)
   assert.equal(sql(`select id from public.sets where creator_id = '${creator.id}' and status <> 'closed'`).length, 0)
 })

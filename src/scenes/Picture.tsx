@@ -1,5 +1,5 @@
 import { Component, Suspense, use, useEffect, useRef, type ReactNode } from 'react'
-import type { Recipe } from '@/lib'
+import type { Look, Recipe } from '@/lib'
 import { capsulePhoto, machinePhoto, openAlbum, toyPhoto, want } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 
@@ -50,8 +50,8 @@ export function CapsulePicture({ color }: { color: string }) {
 }
 
 /** 見本を窓に載せた機械 */
-export function MachinePicture({ color, sample }: { color: string; sample: Recipe }) {
-  return <Picture url={machinePhoto(color, sample, Math.round(MACHINE * devicePixelRatio))} />
+export function MachinePicture({ look, sample }: { look: Look; sample: Recipe }) {
+  return <Picture url={machinePhoto(look, sample, Math.round(MACHINE * devicePixelRatio))} />
 }
 
 type Props = { drawing: string; onError: (message: string) => Promise<void>; children: ReactNode }

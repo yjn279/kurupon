@@ -98,7 +98,7 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   let app = createApi(platform)
   await app.signInWithApple()
   const set = 'set'
-  await app.startSet(set, '風呂', '#193fff')
+  await app.startSet(set, '風呂', { color: '#193fff', capsuleColor: '#193fff', shape: 'box' })
   const machine = async () => (await app.listMachines()).find((m) => m.id === set)!
   assert.equal((await machine()).theme, null)
 
@@ -130,15 +130,15 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
 
   // 指定した数。品のある機械では始められない
   await app.buyCoins(10)
-  await app.startSet('second', '指定', '#193fff')
+  await app.startSet('second', '指定', { color: '#193fff', capsuleColor: '#193fff', shape: 'box' })
   await app.makeItem('plus', 'second', 'いす')
   await fails(app.planSet(platform.newId(), 'second', 'お風呂'), 'invalid_set')
-  await app.startSet('third', '指定', '#193fff')
+  await app.startSet('third', '指定', { color: '#193fff', capsuleColor: '#193fff', shape: 'box' })
   const chosen = await app.planSet(platform.newId(), 'third', 'お風呂', 8, 2)
   assert.deepEqual(read(chosen, { standard: 8, secret: 2 }), chosen)
 
   // 残りが1台分の10回に足りない機械では始められない。20回のうち11回を使った状態を、端末の保存に作る
-  await app.startSet('used', '指定', '#193fff')
+  await app.startSet('used', '指定', { color: '#193fff', capsuleColor: '#193fff', shape: 'box' })
   const kept = JSON.parse(stored.get('kurupon-demo')!)
   for (let i = 0; i < 11; i++) kept.makes[`used-${i}`] = { setId: 'used', done: true }
   stored.set('kurupon-demo', JSON.stringify(kept))

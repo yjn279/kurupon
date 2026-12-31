@@ -1,6 +1,6 @@
 'use dom'
 
-import type { Recipe } from '@/lib'
+import type { Look, Recipe } from '@/lib'
 import { color, motion, photoCss, size, space } from '@/ui/theme'
 import { useLive, type Common } from './live'
 import { MACHINE, MachinePicture, Pictures } from './Picture'
@@ -18,7 +18,7 @@ ${photoCss}
 
 type Props = Omit<Common, 'height'> & {
   /** sample は、機械の窓に載せる品。note は、名前の下に添える言葉。call は、それが次にできること */
-  machines: { id: string; name: string; color: string; sample: Recipe; note?: string; call?: boolean }[]
+  machines: (Look & { id: string; name: string; sample: Recipe; note?: string; call?: boolean })[]
   onPick: (machineId: string) => Promise<void>
 }
 
@@ -39,7 +39,7 @@ export default function MachinesStage(props: Props) {
                 void onPick(machine.id).catch(fail)
               }}
             >
-              <MachinePicture color={machine.color} sample={machine.sample} />
+              <MachinePicture look={machine} sample={machine.sample} />
               {machine.name}
               {machine.note && <small className={machine.call ? 'call' : undefined}>{machine.note}</small>}
             </button>

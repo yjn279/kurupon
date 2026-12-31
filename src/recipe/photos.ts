@@ -1,5 +1,6 @@
 // 並べて見せる静止画。描画の場所を1つだけ持ち、見えている物から1枚ずつ描く。同じ絵は1度しか描かず、端末に残して次も使う
 import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import type { Look } from '../lib/model.ts'
 import { buildCapsule, buildMachine, CAPSULE_VIEW, MACHINE_VIEW } from './machine.ts'
 import { buildToy, type Model } from './model.ts'
 import { createStudio, TOY_VIEW, type Studio, type View } from './studio.ts'
@@ -122,8 +123,14 @@ export function want(url: Promise<string>, visible: boolean) {
 }
 
 /** 見本を載せた機械の絵の URL。size は1辺の画素の数 */
-export const machinePhoto = (color: string, sample: Recipe, size: number) =>
-  photo(JSON.stringify([color, sample, size]), () => buildMachine(color, sample), MACHINE_VIEW, size, 8)
+export const machinePhoto = ({ color, capsuleColor, shape }: Look, sample: Recipe, size: number) =>
+  photo(
+    JSON.stringify([color, capsuleColor, shape, sample, size]),
+    () => buildMachine({ color, capsuleColor, shape }, sample),
+    MACHINE_VIEW,
+    size,
+    8,
+  )
 
 /** 閉じたカプセルの絵の URL */
 export const capsulePhoto = (color: string, size: number) =>

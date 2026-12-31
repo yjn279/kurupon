@@ -2,7 +2,18 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { admin, call, execute, makeItem, newClient, placeSet, registeredUser, rejects, type User } from './helpers.ts'
+import {
+  admin,
+  call,
+  execute,
+  makeItem,
+  newClient,
+  placeSet,
+  registeredUser,
+  rejects,
+  type User,
+  look,
+} from './helpers.ts'
 
 async function draft() {
   const user = await registeredUser()
@@ -45,7 +56,7 @@ test('G21 save_set に設計図と言葉を混ぜても変わらない', async (
   const { user, set } = await draft()
   const before = (await machine(user, set.id)).items
   const items = set.items.map((i) => ({ ...i, recipe: { forged: true }, words: 'すりかえ' }))
-  await call(user, 'save_set', { machine_id: set.id, draft: { name: set.name, color: '#ff6644', recipe: {}, items } })
+  await call(user, 'save_set', { machine_id: set.id, draft: { name: set.name, ...look('#ff6644'), recipe: {}, items } })
   assert.deepEqual((await machine(user, set.id)).items, before)
 })
 

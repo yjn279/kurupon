@@ -72,6 +72,10 @@ export async function giveItem(user: User, itemId: string, { opened = true } = {
   return data!.id
 }
 
+/** start_set と下書きに渡す見た目 */
+export const look = (color = '#22aa88') => ({ color, capsuleColor: color, shape: 'box' as const })
+export const lookArgs = (color = '#22aa88') => ({ color, capsule_color: color, shape: 'box' })
+
 export type PlacedSet = { id: string; name: string; items: { id: string; name: string; secret: boolean }[] }
 
 /** セットを並べる。creator が無ければ運営の機械 */
@@ -85,7 +89,7 @@ export async function placeSet({
   const name = `機械${tag}`
   const set = await admin
     .from('sets')
-    .insert({ creator_id: creator?.id ?? null, name, color: '#ff6644', status })
+    .insert({ creator_id: creator?.id ?? null, name, color: '#ff6644', capsule_color: '#ff6644', shape: 'box', status })
     .select('id')
     .single()
   assert.ifError(set.error)
