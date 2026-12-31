@@ -19,7 +19,8 @@ const limits = `## 数の決まり
 - id は${LIMITS.idLength}字以内。text は${LIMITS.textLength}字以内。
 - 点の数は tube が${range(LIMITS.tubePoints)}、turn が${range(LIMITS.turnPoints)}、cut が${range(LIMITS.cutPoints)}。
 - ball の丸みは${range(LIMITS.ballRoundness)}、hoop の角度は${range(LIMITS.hoopArc)}度。
-- 全部品を囲む箱は、各座標が±${LIMITS.extent}以内、最長辺が${range(LIMITS.size)}。
+- alt の組を除く全部品を囲む箱は、各座標が±${LIMITS.extent}以内、最長辺が${range(LIMITS.size)}。
+- 仕掛けで動いた部品と alt の組は、その箱の中心から、各軸で最長辺の${LIMITS.reach}倍以内。
 - 設計図は空白を詰めて UTF-8 で${LIMITS.bytes}バイトまで。
 - 色名と見本: ${Object.entries(INKS)
   .map(([name, hex]) => `${name} ${hex}`)

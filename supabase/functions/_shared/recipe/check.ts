@@ -1,5 +1,5 @@
 // 設計図が描ける物かを確かめる。外の部品は使わない
-import { LIMITS, matches, RECIPE_SCHEMA, type Group, type Part, type Recipe } from './format.ts'
+import { LIMITS, matches, RECIPE_SCHEMA, type Act, type Group, type Part, type Recipe } from './format.ts'
 
 type Point = number[]
 
@@ -131,6 +131,49 @@ function bounds({ k, d, text }: Part): [center: Point, half: Point] {
 
 const nonzero = (values: number[] | undefined) => values?.some(Boolean) === true
 
+/** 軸にそろった箱を、下の角と上の角で表す */
+type Span = [low: Point, high: Point]
+
+/** span の中の点が、pivot を支点にした仕掛けで通りうる範囲を、広めに見積もる。
+    へこむ、入れ替わる、光る仕掛けは、ほとんど広がらないので数えない */
+function swept([low, high]: Span, pivot: Point, { do: motion, r = [0, 0, 0], p = [0, 0, 0] }: Act): Span {
+  if (motion !== 'swing' && motion !== 'open' && motion !== 'spin') return [low, high]
+  // 回る角度は3成分の和を超えない。spin は1周する
+  const turn = motion === 'spin' ? 180 : Math.min(180, r.reduce((sum, v) => sum + Math.abs(v), 0))
+  const shift = motion === 'spin' ? 0 : Math.hypot(...p)
+  const radius = Math.hypot(...pivot.map((o, axis) => Math.max(Math.abs(low[axis] - o), Math.abs(high[axis] - o))))
+  // 回った点は、元の場所から弦の長さより遠くへ行かず、支点から radius より遠くへも行かない
+  const chord = 2 * radius * Math.sin((turn * Math.PI) / 360)
+  return [
+    low.map((v, axis) => Math.max(v - chord, pivot[axis] - radius) - shift),
+    high.map((v, axis) => Math.min(v + chord, pivot[axis] + radius) + shift),
+  ]
+}
+
+/** 部品の角1つと、その部品が入る組の何番目の写しか */
+type Corner = { point: Point; g?: string; copy: number }
+
+/** 動いた姿が、休みの姿に対して大きすぎないか。描く範囲と画素の数は、この比で決まる */
+function checkReach(acts: Act[], groups: Map<string, Group>, corners: Corner[], [low, high]: Span) {
+  const center = low.map((v, axis) => (v + high[axis]) / 2)
+  // 回転の計算の誤差を見込む
+  const limit = LIMITS.reach * Math.max(...high.map((v, axis) => v - low[axis])) + 0.001
+  // 組を指定しない仕掛けの支点は足元
+  const foot = [center[0], low[1], center[2]]
+  for (const { point, g, copy } of corners) {
+    let span: Span = [point, point]
+    const own = acts.find((act) => g !== undefined && act.g?.includes(g))
+    if (own) {
+      // 支点は先頭の組の原点。繰り返した組は、同じ番目の写しの原点
+      const first = groups.get(own.g![0])!
+      span = swept(span, place(first, [0, 0, 0], copy % copies(first)), own)
+    }
+    // 組を指定しない仕掛けは、組の動きの外側で、順に重なる
+    for (const act of acts) if (!act.g) span = swept(span, foot, act)
+    if (span.some((side) => side.some((v, axis) => Math.abs(v - center[axis]) > limit))) fail('動いた姿の大きさ')
+  }
+}
+
 /** 仕掛けを確かめて、休みの姿で隠れている組を返す */
 function checkActs({ touch, stroke, acts, parts }: Recipe, groups: Map<string, Group>): Set<string> {
   const hidden = new Set<string>()
@@ -190,25 +233,31 @@ export function checkRecipe(data: unknown): asserts data is Recipe {
   const reactions = new Set<string>()
   const min = [Infinity, Infinity, Infinity]
   const max = [-Infinity, -Infinity, -Infinity]
+  const corners: Corner[] = []
   let expanded = 0
   let solid = false
   for (const part of parts) {
     const group = part.g === undefined ? undefined : byId.get(part.g)
     if (!colors.has(part.c) || (part.g !== undefined && !group)) fail('色・組の参照')
     if (group) used.add(group)
+    // alt の組は、休みの姿では隠れている
+    const still = !hidden.has(part.g!)
     const own = copies(part)
     const shared = group ? copies(group) : 1
     expanded += own * shared
     if (expanded > LIMITS.expanded) fail('展開後の部品の数')
     for (const go of [part.go, group?.go]) if (go) reactions.add(go)
-    if (part.k !== 'text' && part.role !== 'print' && !hidden.has(part.g!)) solid = true
+    if (part.k !== 'text' && part.role !== 'print' && still) solid = true
 
     const [center, half] = bounds(part)
     for (let i = 0; i < own; i++) {
       for (let j = 0; j < shared; j++) {
         for (let corner = 0; corner < 8; corner++) {
           const point = center.map((v, axis) => v + ((corner >> axis) & 1 ? 1 : -1) * half[axis])
-          place(group ?? {}, place(part, point, i), j).forEach((v, axis) => {
+          const placed = place(group ?? {}, place(part, point, i), j)
+          corners.push({ point: placed, g: part.g, copy: j })
+          if (!still) continue
+          placed.forEach((v, axis) => {
             min[axis] = Math.min(min[axis], v)
             max[axis] = Math.max(max[axis], v)
           })
@@ -239,4 +288,5 @@ export function checkRecipe(data: unknown): asserts data is Recipe {
   ) {
     fail('外接寸法')
   }
+  checkReach(recipe.acts ?? [], byId, corners, [min, max])
 }

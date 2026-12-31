@@ -302,3 +302,57 @@ test('描く範囲を調べた後と、触った動きの終わりは、休み�
   }
   for (const motion of ['open', 'spin', 'swap'] as const) assert.equal(CURVES[motion](1), 1)
 })
+
+test('休みの姿の大きさは、alt を除いて見る', () => {
+  const small: Recipe = {
+    v: 3,
+    paint: BASE.paint,
+    acts: [{ do: 'swap', alt: ['more'] }],
+    groups: [{ id: 'more' }],
+    parts: [ball({ d: [9, 9, 9] }), ball({ g: 'more', d: [12, 12, 12] })],
+  }
+  assert.throws(() => checkRecipe(small), /外接寸法/)
+  checkRecipe({ ...small, parts: [ball(), small.parts[1]] })
+})
+
+test('動いた姿と alt は、休みの中心から最長辺の1.5倍まで', () => {
+  // 一辺10の玉と、その中の小さな組。中心から15まで
+  const toy = (acts: Act[], extra: Partial<Group> = {}, part: Partial<Part> = {}): Recipe => ({
+    v: 3,
+    acts,
+    paint: BASE.paint,
+    groups: [{ id: 'arm', ...extra }],
+    parts: [ball(), ball({ g: 'arm', d: [2, 2, 2], ...part })],
+  })
+  const turned = (motion: Act['do'], r: number[], away: number, rep?: number[]) =>
+    toy([{ do: motion, g: ['arm'], r }], { p: [away, 0, 0], ...(rep && { rep }) }, { p: [-away, 0, 0] })
+  const fits: [ok: Recipe, over: Recipe][] = [
+    // 移動
+    [toy([{ do: 'open', g: ['arm'], p: [0, 14, 0] }]), toy([{ do: 'open', g: ['arm'], p: [0, 14.1, 0] }])],
+    // 支点から離れた部品の回転。部品は休みでは中心にある
+    [turned('swing', [0, 0, 180], 6), turned('swing', [0, 0, 180], 8)],
+    [turned('spin', [0, 0, 1], 6), turned('spin', [0, 0, 1], 8)],
+    // 左右一対は、写しごとの支点で回る
+    [turned('spin', [0, 0, 1], 6, [0]), turned('spin', [0, 0, 1], 8, [0])],
+    // 品全体と、重ねた2件
+    [toy([{ do: 'swing', p: [9, 0, 0] }]), toy([{ do: 'swing', p: [11, 0, 0] }])],
+    [
+      toy([{ do: 'open', g: ['arm'], p: [8, 0, 0] }, { do: 'swing', p: [2, 0, 0] }]),
+      toy([{ do: 'open', g: ['arm'], p: [8, 0, 0] }, { do: 'swing', p: [8, 0, 0] }]),
+    ],
+    // alt
+    [toy([{ do: 'swap', alt: ['arm'] }], {}, { p: [14, 0, 0] }), toy([{ do: 'swap', alt: ['arm'] }], {}, { p: [14.1, 0, 0] })],
+  ]
+  for (const [ok, over] of fits) {
+    checkRecipe(ok)
+    assert.throws(() => checkRecipe(over), /動いた姿の大きさ/, JSON.stringify(over.acts))
+  }
+})
+
+test('見本版の設計図は、すべて通る', () => {
+  const seed = JSON.parse(readFileSync('src/lib/demo-seed.json', 'utf8'))
+  const found: unknown[] = []
+  JSON.stringify(seed, (key, value) => (key === 'recipe' && found.push(value), value))
+  assert.ok(found.length > 35)
+  found.forEach(checkRecipe)
+})

@@ -97,10 +97,12 @@ export const LIMITS = {
   cutPoints: [3, 24],
   ballRoundness: [0.5, 1.4],
   hoopArc: [1, 360],
-  /** 全体の外接箱の最長辺 */
+  /** 休みの姿（alt の組を除く）の外接箱の最長辺 */
   size: [10, 160],
-  /** 外接箱の各座標の絶対値 */
+  /** 休みの姿の外接箱の各座標の絶対値 */
   extent: 160,
+  /** 仕掛けで動いた姿と alt の組が、休みの外接箱の中心から各軸で広がれる距離。休みの最長辺の何倍か */
+  reach: 1.5,
 } as const
 
 const string = { type: 'string' } as const
