@@ -81,7 +81,9 @@ export default function SetScreen() {
   const [counts, setCounts] = useState<NonNullable<Job['plan']>>({})
   /** 直している途中の、機械の名前と色と形 */
   const [dress, setDress] = useState<Look & { name: string }>()
-  const [sheet, setSheet] = useState<'more' | 'remove' | 'submit'>()
+  const [sheet, setSheet] = useState<'more' | 'submit'>()
+  /** 消すかを確かめている品の番号 */
+  const [removing, setRemoving] = useState<string>()
   const [busy, setBusy] = useState(false)
   const { data, load, scene, trouble, notice, setNotice } = useLoaded(loadWorkshop)
 
@@ -116,6 +118,7 @@ export default function SetScreen() {
   const { title, lead, ready, end } = standing(machine, jobs)
   const job = jobs.find((one) => one.id === held)
   const item = machine.items.find((one) => one.id === (job ? job.made : held))
+  const doomed = machine.items.find((one) => one.id === removing)
   /** 手に取っている番号。席の品ができて、頼み事が無くなれば、並びに戻る */
   const holding = job || item ? held : undefined
   /** テーマから作っている途中は、ほかの品を足せない */
@@ -193,8 +196,7 @@ export default function SetScreen() {
     await removeItem(target.id).catch(setNotice)
     await loadWorkshop().catch(setNotice)
     setBusy(false)
-    setSheet(undefined)
-    putBack()
+    setRemoving(undefined)
   }
 
   /** 返事が届かなくても、取り直した機械が審査中なら、出せている */
@@ -289,6 +291,7 @@ export default function SetScreen() {
                   // 題材を決めている間の席には、まだ見る物が無い
                   if (!jobs.some((one) => one.id === seat && one.plan && isOpen(one))) setHeld(seat)
                 }}
+                onRemove={async (itemId) => setRemoving(itemId)}
                 onAdd={left > 0 ? async () => write({ kind: 'words' }) : undefined}
               />
             )}
@@ -319,16 +322,11 @@ export default function SetScreen() {
             />
           </>
         ) : job && (isOpen(job) || hatching) ? (
-          <>
-            {left > 0 && !batching && (
-              <Button primary label="つぎの品をつくる" onPress={() => write({ kind: 'words' })} />
-            )}
-            {ripe ? (
-              <Button label="できた品を見る" onPress={() => setHeld(ripe.id)} />
-            ) : (
-              <Button label="ならびを見る" onPress={() => setHeld(undefined)} />
-            )}
-          </>
+          ripe ? (
+            <Button label="できた品を見る" onPress={() => setHeld(ripe.id)} />
+          ) : (
+            <Button label="ならびを見る" onPress={() => setHeld(undefined)} />
+          )
         ) : job?.state === 'failed' ? (
           <>
             {reword
@@ -357,13 +355,6 @@ export default function SetScreen() {
         ) : editable ? (
           <>
             {left < 1 && !end && <Text style={words.note}>{messages.make_limit}</Text>}
-            {left > 0 && !ready && !batching && (
-              <Button
-                primary={standard < STANDARD.min}
-                label="つぎの品をつくる"
-                onPress={() => write({ kind: 'words' })}
-              />
-            )}
             {end === 'over' && <Button primary label="つくるにもどる" onPress={() => router.dismissTo('/create')} />}
             {end === 'secret' && (
               <Button
@@ -469,38 +460,34 @@ export default function SetScreen() {
         />
       )}
 
-      {(sheet === 'more' || sheet === 'remove') && item && (
-        <Sheet title={sheet === 'more' ? item.name! : 'はずしますか？'} busy={busy} close={() => setSheet(undefined)}>
-          {sheet === 'more' ? (
-            <>
-              <Button
-                label={item.secret ? '定番にもどす' : 'シークレットにする（3%）'}
-                disabled={busy}
-                onPress={() => revise(item, { secret: !item.secret }).then(() => setSheet(undefined))}
-              />
-              {!item.secret && item !== machine.items[0] && (
-                <Button
-                  label="いちばん前にして、窓にかざる"
-                  disabled={busy}
-                  onPress={() =>
-                    save((now) => ({
-                      ...now,
-                      items: [...now.items].sort((a, b) => Number(b.id === item.id) - Number(a.id === item.id)),
-                    })).then(() => setSheet(undefined))
-                  }
-                />
-              )}
-              <Button label="機械からはずす" disabled={busy} onPress={() => setSheet('remove')} />
-            </>
-          ) : (
-            <>
-              <Text style={words.body}>
-                この品は、もどせません。{'\n'}つくった1回も、もどりません。
-                {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
-              </Text>
-              <Button primary erase label="はずす" busy={busy} onPress={() => remove(item)} />
-            </>
+      {sheet === 'more' && item && (
+        <Sheet title={item.name!} busy={busy} close={() => setSheet(undefined)}>
+          <Button
+            label={item.secret ? '定番にもどす' : 'シークレットにする（3%）'}
+            disabled={busy}
+            onPress={() => revise(item, { secret: !item.secret }).then(() => setSheet(undefined))}
+          />
+          {!item.secret && item !== machine.items[0] && (
+            <Button
+              label="いちばん前にして、窓にかざる"
+              disabled={busy}
+              onPress={() =>
+                save((now) => ({
+                  ...now,
+                  items: [...now.items].sort((a, b) => Number(b.id === item.id) - Number(a.id === item.id)),
+                })).then(() => setSheet(undefined))
+              }
+            />
           )}
+        </Sheet>
+      )}
+      {doomed && (
+        <Sheet title="はずしますか？" busy={busy} close={() => setRemoving(undefined)}>
+          <Text style={words.body}>
+            「{doomed.name}」は、もどせません。{'\n'}つくった1回も、もどりません。
+            {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
+          </Text>
+          <Button primary erase label="はずす" busy={busy} onPress={() => remove(doomed)} />
         </Sheet>
       )}
       {sheet === 'submit' && (

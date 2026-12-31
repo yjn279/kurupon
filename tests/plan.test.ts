@@ -127,6 +127,9 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   assert.equal(makesLeft, 15)
   // 定番4種があれば、残りの席が無くても審査に出せる
   await app.submitSet(set)
+  // 審査に出した機械の品は、直すのも消すのもできない
+  await fails(app.removeItem(items[0].id), 'invalid_set')
+  await fails(app.makeItem('again', set, 'いす', items[0].id), 'invalid_set')
 
   // 指定した数。品のある機械では始められない
   await app.buyCoins(10)
