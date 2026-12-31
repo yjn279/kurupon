@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 
 /// 画面の操作の土台。要素は画面の言葉（読み上げの名前）で探す。
@@ -30,6 +31,25 @@ class AppTestCase: XCTestCase {
         app.terminate()
         try wipe()
         launch("起動 → 機械の一覧（初めて）")
+    }
+
+    /// 回して出る品は毎回変わるので、決まった品は、手元にある形で端末の控えに書いてから起動する。
+    func launchOwning(_ items: [String]) throws {
+        app.terminate()
+        try wipe()
+        let capsules = items.map {
+            #"{"id":"\#($0)","itemId":"\#($0)","owner":"me","pulled":false,"freeOn":null,"yen":0,"createdAt":"2027-01-01T00:00:00Z","opened":true}"#
+        }.joined(separator: ",")
+        let state = #"{"anonymous":true,"sets":[],"capsules":[\#(capsules)],"purchases":[],"trades":[],"makes":{},"payouts":{},"blocked":false,"made":0}"#
+        let folder = ProcessInfo.processInfo.environment["APP_DATA"]! + "/Documents/SQLite"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(folder + "/ExpoSQLiteStorage", &database), SQLITE_OK)
+        let sql = "CREATE TABLE storage (key TEXT PRIMARY KEY NOT NULL, value TEXT);"
+            + "INSERT INTO storage VALUES ('kurupon-demo', '\(state)'); PRAGMA user_version = 1;"
+        XCTAssertEqual(sqlite3_exec(database, sql, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(database)
+        launch("起動 → 機械の一覧（品を持って）")
     }
 
     func launch(_ step: String) {

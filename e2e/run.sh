@@ -1,5 +1,5 @@
 #!/bin/bash
-# いまの作業ツリーの見本版を専用のシミュレータに入れ、主な流れを操作して、画像と時間を残す。
+# いまの作業ツリーの見本版を専用のシミュレータに入れ、主な流れを操作して、画像と動画と時間を残す。
 # 使い方: e2e/run.sh [test1Roll test3Coins …]（指定しなければ全部）
 set -euo pipefail
 export LANG=en_US.UTF-8 CI=1
@@ -73,6 +73,11 @@ data=$(xcrun simctl get_app_container "$udid" com.yjn279.kurupon data)
 # xcodebuild は project の中に控えを書くので、写しで流す。中身が変わったファイルだけを今の時刻で写し、テストのビルドに変更を気づかせる。
 rsync -rc --delete e2e/ "$cache/e2e/"
 
+# 流れ全体の動画を撮る。止める合図で書き出すので、途中で終わる時も合図を送る。
+xcrun simctl io "$udid" recordVideo --codec h264 --force "$results/flow.mov" > "$results/record.log" 2>&1 &
+recorder=$!
+trap 'kill -INT "$recorder" 2> /dev/null || true' EXIT
+
 SECONDS=0
 status=0
 TEST_RUNNER_APP_DATA=$data TEST_RUNNER_SHOTS=$results/shots \
@@ -80,6 +85,9 @@ TEST_RUNNER_APP_DATA=$data TEST_RUNNER_SHOTS=$results/shots \
   -derivedDataPath "$cache/DerivedData-e2e" -resultBundlePath "$results/result.xcresult" \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 180 "${selection[@]}" \
   > "$results/test.log" 2>&1 || status=$?
+kill -INT "$recorder"
+wait "$recorder"
+trap - EXIT
 
 sed -nE "s/^Test Case '-\[.* (test.*)\]' passed \((.*) seconds\)\.$/通過 \1（\2 秒）/p; s/^Test Case '-\[.* (test.*)\]' failed \((.*) seconds\)\.$/失敗 \1（\2 秒）/p" \
   "$results/test.log" | tee "$results/summary.txt"
@@ -89,6 +97,7 @@ if [[ -f $results/timings.tsv ]]; then
 fi
 echo "テストの時間: ${SECONDS} 秒"
 echo "画像: $results/shots"
+echo "動画: $results/flow.mov"
 echo "ログ: $results/test.log"
 if [[ $status != 0 || ! -s $results/summary.txt ]]; then
   grep -F 'error: ' "$results/test.log" | cut -c 1-300 | head -20 >&2 || true

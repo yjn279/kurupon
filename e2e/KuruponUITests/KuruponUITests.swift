@@ -227,4 +227,61 @@ final class KuruponUITests: AppTestCase {
             wait(button(title))
         }
     }
+
+    /// たなの品を開き、出た時の仕掛けの一度の動きが終わるまで待つ。
+    func openItem(_ name: String) {
+        tap(button(containing: name), then: element("さわる"), "たなの品を押す → \(name)")
+        Thread.sleep(forTimeInterval: 1.5)
+    }
+
+    /// 品の仕掛けに触れて、前、途中、後を撮る。
+    func touch(_ x: CGFloat, _ y: CGFloat, _ name: String) {
+        shot(name + "-1-before")
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        shot(name + "-2-during")
+        Thread.sleep(forTimeInterval: 1.5)
+        shot(name + "-3-after")
+    }
+
+    /// 替わった姿のままか。読み上げには、押した状態で伝わる。
+    func isPressed(_ label: String) -> Bool { element(label).value as? String == "1" }
+
+    /// 2か所の仕掛けを持つ品の両方に触れ、仕掛けの上からなぞった時は、回るだけで仕掛けは動かないことを確かめる。
+    func test7Spots() throws {
+        try launchOwning(["00000000-0000-4000-8000-000000002001", "00000000-0000-4000-8000-000000002005"])
+        tap(tab("たな"))
+        openItem("追いケチャップ")
+        touch(0.52, 0.45, "7-01-flag")
+        XCTAssertFalse(isPressed("さわる"))
+        touch(0.5, 0.62, "7-02-ketchup")
+        XCTAssertTrue(isPressed("さわる"))
+        stroke(from: CGVector(dx: 0.45, dy: 0.62), to: CGVector(dx: 0.75, dy: 0.62))
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("7-03-turned")
+        XCTAssertTrue(isPressed("さわる"))
+        tap(button("もどる"))
+        openItem("なると増し")
+        touch(0.36, 0.59, "7-04-naruto")
+        XCTAssertFalse(isPressed("もうひとつ、さわる"))
+        touch(0.7, 0.56, "7-05-more")
+        XCTAssertTrue(isPressed("もうひとつ、さわる"))
+    }
+
+    /// やわらかい品を押し続ける。指を置いている間の画像は、別の列から撮る。
+    func test8Squish() throws {
+        try launchOwning(["00000000-0000-4000-8000-000000002004"])
+        tap(tab("たな"))
+        openItem("喫茶店の固めプリン")
+        shot("8-01-before")
+        let held = expectation(description: "押している間の画像")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) {
+            self.shot("8-02-held")
+            held.fulfill()
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.61)).press(forDuration: 3)
+        shot("8-03-released")
+        wait(for: [held], timeout: 10)
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("8-04-after")
+    }
 }
