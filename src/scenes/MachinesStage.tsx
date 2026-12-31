@@ -15,8 +15,8 @@ ${photoCss}
 .machines .photo { width: min(${MACHINE}px, 100%); margin-bottom: ${-space.small}px; transition: transform ${motion.appear}ms }
 .machines small { display: block; color: ${color.quiet}; font-size: .88em }
 .machines .call { color: ${color.press} }
-/* 上の行を残して、並びだけを送る */
-.list { overflow-y: auto; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100% }
+/* 上の行を残して、並びだけを送る。いちばん外に幅が無いと、iPhone では中の文字の幅まで縮む */
+.list { width: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100% }
 .list .machines { padding-bottom: ${space.large}px }
 `
 

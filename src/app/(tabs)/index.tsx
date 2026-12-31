@@ -13,9 +13,6 @@ import { useSession } from '@/ui/session'
 import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
-/** 1ページの台数。見える機械がこれより多いと、ラベルの列を出す */
-const PAGE = 24
-
 /** ラベルの札の列。横に送る */
 function Chips({ chips, chosen }: { chips: { name: string; on: boolean; press: () => void }[]; chosen: string }) {
   return (
@@ -45,17 +42,19 @@ export default function Machines() {
   const [label, setLabel] = useState<number>()
   const wanted = useRef(label)
   const { data, load, scene, trouble, notice, setNotice } = useLoaded(async () => {
-    const me = refreshMe()
-    // 読む間に選び直したら、読み直す。遅れて届いた前のラベルの返事は出さない
+    const [page] = await Promise.all([readFirst(), refreshMe()])
+    return page
+  })
+  /** 最初のページ。読む間に選び直したら読み直して、遅れて届いた前のラベルの返事は出さない */
+  async function readFirst() {
     let of, epoch, page
     do {
       of = wanted.current
       epoch = `${listEpoch()}:${of}`
       page = await listMachines(of)
     } while (of !== wanted.current)
-    await me
     return { ...page, label: of, epoch }
-  })
+  }
   const choose = (next: number | undefined) => {
     wanted.current = next
     setLabel(next)
@@ -107,8 +106,8 @@ export default function Machines() {
         <View style={styles.free}>
           <FreeTicket />
         </View>
-        {/* 絞っている間は、台数が減っても、戻れるように出しておく */}
-        {data && (data.total! > PAGE || label !== undefined) && (
+        {/* 1ページに収まらない時に出す。絞った並びでは、戻れるようにいつも出す */}
+        {data && (data.label !== undefined || data.next) && (
           <View style={styles.labels}>
             <Chips
               chosen="big"
