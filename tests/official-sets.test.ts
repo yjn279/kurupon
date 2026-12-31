@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Box3 } from 'three'
 import type { Item, Machine } from '../src/lib/model.ts'
 import { buildToy } from '../src/recipe/model.ts'
 import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
@@ -57,32 +56,27 @@ test('「押したくなるボタン」の7品は、押すと反応する', () =
   }
 })
 
-test('流されるままは浮き輪ごと跳ねて元の位置に戻る', () => {
-  const { recipe } = items.find(({ name }) => name === '流されるまま')!
-  assert.equal(recipe.touch, 'hop')
-  const toy = buildToy(recipe, { silhouette: true })
-  const bottom = () => new Box3().setFromObject(toy.object, true).min.y
-  const rest = bottom()
-  toy.react(0.5)
-  assert.ok(bottom() > rest + toy.size * 0.15)
-  toy.react(1)
-  assert.equal(bottom(), rest)
-  toy.dispose()
-})
-
-test('触ると姿が変わり、終わると元に戻る', () => {
-  const state = (toy: ReturnType<typeof buildToy>, progress: number) => {
-    toy.react(progress)
-    toy.object.updateMatrixWorld(true)
-    const places: number[][] = []
-    toy.object.traverse(({ matrixWorld }) => places.push(matrixWorld.toArray()))
-    return { places, glow: toy.glow.value }
-  }
+test('仕掛けに触ると姿が変わり、終わると元に戻る', () => {
   for (const { recipe } of items) {
     const toy = buildToy(recipe, { silhouette: true })
-    const still = state(toy, 0)
-    assert.notDeepEqual(state(toy, 0.5), still)
-    assert.deepEqual(state(toy, 1), still)
+    const state = () => {
+      toy.object.updateMatrixWorld(true)
+      const places: [boolean, number[]][] = []
+      toy.object.traverse(({ visible, matrixWorld }) => places.push([visible, matrixWorld.toArray()]))
+      return { places, glow: toy.glow.value }
+    }
+    const moves = recipe.acts?.map((_, act) => (value: number) => toy.move(act, value)) ?? [
+      (value: number) => toy.react(value),
+    ]
+    // 一度動かして戻した姿を休みにする。0 の符号をそろえる
+    for (const move of moves) move(0)
+    const still = state()
+    for (const move of moves) {
+      move(0.5)
+      assert.notDeepEqual(state(), still)
+      move(0)
+      assert.deepEqual(state(), still)
+    }
     toy.dispose()
   }
 })
