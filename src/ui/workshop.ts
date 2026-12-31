@@ -134,12 +134,12 @@ export const dismiss = (id: string) => set({ jobs: state.jobs.filter((job) => jo
 /** 終わっていない頼み事。品を作る物は、作れる回数を1つずつ押さえている */
 export const isOpen = ({ state }: Job) => state !== 'made' && state !== 'failed'
 
-/** 言葉から作れる残りの回数。頼んである分を引く */
+/** 言葉から作れる残りの回数。頼んである品の分を引く。題材決めは、引かない */
 export function makesLeft(machine: Machine, jobs: Job[]) {
-  const open = jobs.filter((job) => job.machineId === machine.id && !job.plan && isOpen(job))
+  const open = jobs.filter((job) => job.machineId === machine.id && isOpen(job))
   // サーバーの数には、作っている途中の回が、入っていることも、まだのこともあるので、渡す前の数から引く
   const running = open.find((job) => job.sent)
-  return (running?.sent!.left ?? machine.makesLeft!) - open.length
+  return (running?.sent!.left ?? machine.makesLeft!) - open.filter((job) => !job.plan).length
 }
 
 /** このページで、返事を待っている頼み事 */
