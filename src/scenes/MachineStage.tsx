@@ -1,7 +1,9 @@
 'use dom'
 
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import * as T from 'three'
 import { buildCoin, buildMachine, COIN_VIEW, MACHINE_VIEW } from '@/recipe/machine'
+import { createPile, RADIUS, START, sunk } from '@/recipe/pile'
 import type { SceneItem } from '@/ui/scene'
 import { messages } from '@/ui/messages'
 import { color, size, space, stageCss, motion } from '@/ui/theme'
@@ -33,17 +35,18 @@ const css =
   stageCss +
   `
 .play .cabinet { position:relative; flex:0 1 calc(min(100vw, 440px) * 368 / 390); min-height:220px; aspect-ratio:390/368 }
+.cabinet .view { position:absolute; inset:0; transform-origin:0 0; transition:transform ${motion.view}ms ease-in-out }
 .cabinet .machine { left:-10.77%; width:94.36% }
 .cabinet .coin, .cabinet .trace { width:24.62%; height:26.09%; top:45.65%; left:70.77% }
 .cabinet .coin { pointer-events:auto; will-change:transform }
 .cabinet .trace { position:absolute; padding:1% }
 .trace:after { content:''; display:block; height:100%; border:2px solid ${color.line}; border-radius:50% }
-.cabinet .hint { position:absolute; left:84.5%; top:72%; translate:-50%; white-space:nowrap; color:${color.quiet}; line-height:1.42 }
-.cabinet .price { top:auto; bottom:56%; color:${color.ink} }
+.cabinet .price { position:absolute; left:84.5%; bottom:56%; translate:-50%; white-space:nowrap; line-height:1.42 }
 .cabinet .handle { left:11%; top:46%; width:34%; height:36%; border-radius:50% }
 .cabinet .outlet { left:15%; top:74%; width:39%; height:18% }
-.cabinet .hint.next { top:49%; color:${color.ink} }
-.cabinet .hint.below { top:auto; bottom:19% }
+.cabinet .arrow { animation:nudge ${motion.nudge}ms ease-in-out ${motion.nudges} }
+@keyframes nudge { 50% { transform:var(--nudge) } }
+@media(prefers-reduced-motion:reduce){.cabinet .arrow { animation:none }}
 .play .odds { display:flex; flex-wrap:wrap; justify-content:center; gap:0 1.4em; width:100%; border-top:1px solid ${color.line}; padding:${space.medium}px ${space.medium}px ${space.small}px }
 .play .prizes { display:flex; width:100%; justify-content:center; flex-wrap:wrap; gap:6px 0; padding:0 ${space.medium}px ${space.small}px; line-height:1.24; letter-spacing:-.05em }
 .prizes > div { width:25%; padding:0 2px }
@@ -55,11 +58,8 @@ const css =
   background:linear-gradient(${color.ground} 0 0) bottom/100% 1px no-repeat local,
              linear-gradient(${color.line} 0 0) bottom/100% 1px no-repeat scroll
 }
-.play .steps { display:flex; flex-wrap:wrap; gap:0 26px; justify-content:center; color:${color.quiet} }
-.steps span { position:relative }
-.steps span+span:before { content:''; position:absolute; width:10px; height:2px; background:${color.line}; top:50%; left:-18px }
-.steps [aria-current] { color:${color.ink}; font-weight:850; box-shadow:0 3px ${color.press} }
 .play .detail { margin-top:${space.small}px; padding:0 ${space.side}px; word-break:keep-all; overflow-wrap:anywhere }
+.play .detail.heard { opacity:0 }
 .play .gone { opacity:0; visibility:hidden; transition:opacity ${motion.quick}ms, visibility 0s ${motion.quick}ms }
 `
 const circle = 2 * Math.PI
@@ -70,6 +70,29 @@ const KNOB = { x: 109, y: 235, radius: 51 }
 const OUTLET = { x: 161, y: 309, size: 32 }
 const toSlot = 'M270 234Q240 258 204 242M218 240L203 241L206 256'
 const fromOutlet = 'M290 304Q240 334 188 316M203 311L187 315L193 330'
+/** 操作する所への寄り方。[倍率、幅390の絵の上で左上がずれる長さ] */
+const CLOSE = { coin: [1.08, -16, -18], handle: [1.15, 32, -30], outlet: [1.1, 39, -29] }
+
+/** 窓の中のカプセルを、山のいまの位置へ動かす。回った分は、動いた長さから決める */
+function pour(groups: T.Group[], { balls }: ReturnType<typeof createPile>) {
+  const axis = new T.Vector3()
+  balls.forEach((ball, i) => {
+    const group = groups[i]
+    const { home, turn } = group.userData
+    const { position, quaternion } = group
+    const x = home.x + ball.x - START[i].x
+    const z = home.z + ball.z - START[i].z
+    axis.set(z - position.z, 0, position.x - x)
+    const length = axis.length()
+    if (length > 0) quaternion.premultiply(turn.setFromAxisAngle(axis.divideScalar(length), length / RADIUS))
+    position.set(x, home.y + ball.y - START[i].y, z)
+    group.visible = !sunk(ball)
+    group.updateMatrixWorld()
+    // 空の光も、動いた先でさえぎる物を調べる
+    const surface = (group.children[0] as T.Mesh).material as T.ShaderMaterial
+    surface.uniforms.rest.value.copy(group.matrixWorld)
+  })
+}
 
 /** 残りの分だけ、取っ手の周りを右へ回る矢印 */
 function toTurn(left: number) {
@@ -120,13 +143,16 @@ export default function MachineStage(props: Props) {
   const machine = useRef<ReturnType<typeof mount> | null>(null)
   const angle = useRef(0)
   const asked = useRef(false)
+  const [pile] = useState(createPile)
+  /** 山を動かしている間の、次の描画の予約。rolling は受け口の玉が動いている間 */
+  const tumbling = useRef(0)
+  const rolling = useRef(false)
+  const knocked = useRef(0)
   /** 品の絵まで、全部見える */
   const [loaded, setLoaded] = useState(false)
   const [drawn, setDrawn] = useState(false)
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
-  /** コインが投入口に吸い寄せられている */
-  const [caught, setCaught] = useState(false)
   /** コインが機械の中にある。settled は、中に落ちて止まった後 */
   const [inside, setInside] = useState(phase !== 'waiting')
   const [settled, setSettled] = useState(inside)
@@ -145,9 +171,16 @@ export default function MachineStage(props: Props) {
     let active = true
     async function setup() {
       const model = buildMachine(paint, sample.recipe, true)
-      // 撮影台で影を焼き込む前に隠す。落ちてきた後の影は主照明が描く
-      model.live.ball[0].visible = false
+      // 動く玉は、撮影台で影を焼き込む前に隠す。影は主照明が描く
+      const { ball, pile: capsules } = model.live
+      for (const group of [...ball, ...capsules]) group.visible = false
       machine.current = mount(canvas.current!, model, MACHINE_VIEW)
+      for (const group of capsules) {
+        group.visible = true
+        group.userData.start = group.quaternion.clone()
+        group.userData.turn = new T.Quaternion()
+      }
+      pile.reset()
       machine.current.draw()
       money.current = mount(token.current!, buildCoin(), COIN_VIEW)
       money.current.draw()
@@ -160,10 +193,41 @@ export default function MachineStage(props: Props) {
     })
     return () => {
       active = false
+      still()
       machine.current?.dispose()
       money.current?.dispose()
     }
   }, [paint, sample.id])
+
+  function still() {
+    cancelAnimationFrame(tumbling.current)
+    tumbling.current = 0
+  }
+  /** 山が落ち着くまで動かして描く。止まったら、きれいな1枚を描いて終わる */
+  function tumble() {
+    if (tumbling.current) return
+    let last = performance.now()
+    const tick = (now: number) => {
+      try {
+        const { moving, hit } = pile.advance(Math.max(0, now - last) / 1000)
+        last = now
+        const body = machine.current!
+        pour(body.model.live.pile, pile)
+        // 強い当たりだけを、間をあけて鳴らす
+        if (hit > 130 && now - knocked.current > motion.knock) {
+          knocked.current = now
+          play('bounce', 0, { speed: 1.7, level: 0.35 })
+          feel('soft', null)
+        }
+        tumbling.current = moving ? requestAnimationFrame(tick) : 0
+        if (moving) body.draw(true)
+        else if (!rolling.current) body.draw()
+      } catch (error) {
+        fail(error)
+      }
+    }
+    tumbling.current = requestAnimationFrame(tick)
+  }
 
   /** depth は投入口に向いて縦になる度合い、sunk は沈んだ度合い */
   function place(x: number, y: number, depth: number, sunk = 0) {
@@ -221,7 +285,7 @@ export default function MachineStage(props: Props) {
     if (!available || inside || !e.isPrimary) return
     setDragging(true)
     feel('soft')
-    const scale = 390 / e.currentTarget.parentElement!.clientWidth
+    const scale = 390 / e.currentTarget.parentElement!.getBoundingClientRect().width
     let x = 0,
       y = 0,
       depth = 0,
@@ -236,7 +300,6 @@ export default function MachineStage(props: Props) {
         const pull = 1 - ease(clamp((far - 18) / 52))
         if (near !== far < (near ? 60 : 46)) {
           near = !near
-          setCaught(near)
           if (near) feel('soft')
         }
         x += (RIM.x - x) * pull
@@ -246,7 +309,6 @@ export default function MachineStage(props: Props) {
       },
       (cancelled) => {
         setDragging(false)
-        setCaught(false)
         if (near && !cancelled) insert(x, y, depth)
         else goBack(x, y, depth)
       },
@@ -274,8 +336,16 @@ export default function MachineStage(props: Props) {
     setDropped(false)
     setPassed(0)
     angle.current = 0
+    still()
+    pile.reset()
     const { live } = machine.current!.model
     live.ball[0].visible = false
+    // はじめの向きのまま、はじめの場所へ戻す。動いた長さで回らないように、先に場所を戻しておく
+    for (const { position, quaternion, userData } of live.pile) {
+      position.copy(userData.home)
+      quaternion.copy(userData.start)
+    }
+    pour(live.pile, pile)
     live.handle[0].rotation.z = 0
     machine.current!.draw()
     place(0, 0, 0)
@@ -312,10 +382,17 @@ export default function MachineStage(props: Props) {
       feel('tick', null)
     }
     if (now === teeth - 1 && units - now > 0.3 && angle.current - now <= 0.3) play('strain')
+    if (units > angle.current) {
+      // 動きを減らす設定では、ボタンで回すと1回で全部の段が進むので、1段分だけ軽く揺する
+      const moving = reduceMotion
+        ? pile.stir(Math.min(1, units - angle.current), 0.3)
+        : pile.stir(units - angle.current)
+      if (moving) tumble()
+    }
     angle.current = units
     const lag = (1 - Math.cos(units * circle)) * (now === teeth - 1 ? 0.15 : 0.1)
     machine.current!.model.live.handle[0].rotation.z = (-(units - lag) * circle) / teeth
-    machine.current!.draw(units % 1 > 0 || units === teeth)
+    machine.current!.draw(!!tumbling.current || units % 1 > 0 || units === teeth)
   }
   function crankByHand(e: PointerEvent) {
     if (!e.isPrimary || !idle || !turnable) return
@@ -380,6 +457,10 @@ export default function MachineStage(props: Props) {
     setBusy(true)
     setPassed(teeth)
     feel('thud', 'last')
+    // 山の1個が床の下へ抜けて、その音が中を転がる
+    rolling.current = true
+    pile.drop()
+    tumble()
     // 見えない所を転がる。中の2つの当たりで、機械もわずかに揺れる
     play('inside', 60)
     for (const at of [210, 390]) feel('soft', null, at)
@@ -402,38 +483,38 @@ export default function MachineStage(props: Props) {
       feel('soft', 'bounce', land + motion.bounce)
       play('bounce', land + motion.bounce + motion.hop, { speed: 0.92, level: 0.55 })
     } else feel('thud', 'thud', motion.inside + motion.quick)
-    // きれいな1枚は描くのに時間がかかる。音と振動を予約した後、何も動かない間に描く
     const body = machine.current!
-    body.draw()
     const [ball] = body.model.live.ball
     const { home } = ball.userData
     /** はねている高さ。at は、はね始めてからの割合 */
     const hop = (at: number, height: number) => 4 * height * at * (1 - at)
-    wait(
-      motion.inside,
-      (start) => {
-        ball.visible = true
-        animate(
-          motion.drop,
-          (t) => {
-            const at = t * motion.drop - motion.fall
-            const fall = clamp(at / motion.fall + 1)
-            const left = (1 - clamp(at / (motion.drop - motion.fall))) ** 2
-            const second = at - motion.bounce
-            const height =
-              at < 0 ? 7 * (1 - fall ** 2) : second < 0 ? hop(at / motion.bounce, 4) : hop(clamp(second / motion.hop), 1.4)
-            ball.position.set(home.x - 24 * left, home.y + height, home.z - 18 * (1 - fall))
-            ball.rotation.z = 3.2 * left
-            body.draw(t < 1)
-          },
-          () => {
-            setBusy(false)
-            setDropped(true)
-          },
-          start,
-        )
-      },
-    )
+    wait(motion.inside, (start) => {
+      ball.visible = true
+      animate(
+        motion.drop,
+        (t) => {
+          const at = t * motion.drop - motion.fall
+          const fall = clamp(at / motion.fall + 1)
+          const left = (1 - clamp(at / (motion.drop - motion.fall))) ** 2
+          const second = at - motion.bounce
+          const height =
+            at < 0
+              ? 7 * (1 - fall ** 2)
+              : second < 0
+                ? hop(at / motion.bounce, 4)
+                : hop(clamp(second / motion.hop), 1.4)
+          ball.position.set(home.x - 24 * left, home.y + height, home.z - 18 * (1 - fall))
+          ball.rotation.z = 3.2 * left
+          body.draw(t < 1)
+        },
+        () => {
+          rolling.current = false
+          setBusy(false)
+          setDropped(true)
+        },
+        start,
+      )
+    })
   }
 
   /** 受け口の玉が、そのまま手元へ来る */
@@ -443,6 +524,8 @@ export default function MachineStage(props: Props) {
     const scale = rect.width / 390
     feel('soft')
     setOrigin({ x: rect.left + OUTLET.x * scale, y: rect.top + OUTLET.y * scale, size: OUTLET.size * scale })
+    // 機械は隠れるので、山が動いていても描くのをやめ、手元へ来る動きを止めない
+    still()
     machine.current!.model.live.ball[0].visible = false
     machine.current!.draw(true)
     void props.onTake().catch(fail)
@@ -473,6 +556,8 @@ export default function MachineStage(props: Props) {
           : free
             ? '無料コインを入れる'
             : 'コインを1枚入れる'
+  // 見れば分かる一言は、読み上げだけに残す
+  const heard = dropped || (inside && !turnable && !props.unsure && !retry)
   const detail = dropped
     ? 'ころん。出てきました。'
     : inside && !turnable
@@ -488,100 +573,67 @@ export default function MachineStage(props: Props) {
           : coin
             ? `手持ちから1枚（${props.price}円分）`
             : `きょうの無料は使いました。つぎは1枚${props.price}円`
-  const arrow = dropped ? fromOutlet : turnable ? toTurn(left) : holding ? toSlot : null
+  /** 矢印の形と、誘う向き */
+  const arrow = dropped
+    ? [fromOutlet, 'translate(-9px,-3px)']
+    : turnable
+      ? [toTurn(left), 'rotate(9deg)']
+      : holding
+        ? [toSlot, 'translate(-9px,-3px)']
+        : null
+  // 指で触れている間と、動きを減らす設定では、視点を動かさない
+  const [zoom, moveX, moveY] = reduceMotion
+    ? [1, 0, 0]
+    : CLOSE[dropped && !dragging ? 'outlet' : inside ? 'handle' : 'coin']
   return (
-    <div
-      className="play stage column"
-      style={{ height: props.height }}
-      {...touched}
-    >
+    <div className="play stage column" style={{ height: props.height }} {...touched}>
       <style>{css}</style>
       <section ref={page} className={origin ? 'scroll gone' : 'scroll'}>
         <div className="cabinet" aria-hidden="true">
-          <canvas ref={canvas} className="machine" />
-          {idle && arrow && (
-            <svg viewBox="0 0 390 368" fill="none" strokeLinecap="round" strokeLinejoin="round">
-              {[color.ground, color.free].map((c, i) => (
-                <path key={c} d={arrow} stroke={c} strokeWidth={i ? 4 : 9} />
-              ))}
-            </svg>
-          )}
-          {!coin && <div className="trace" />}
-          <canvas
-            ref={token}
-            className="grasp coin"
-            style={{ visibility: holding ? 'visible' : 'hidden' }}
-            onPointerDown={grab}
-          />
-          {holding && !busy && !dragging && (
-            <div className="hint price" style={beside(size.odds)}>
-              {free ? (
-                <>
-                  <i className="dot" />
-                  無料
-                </>
-              ) : (
-                `1枚 ${props.price}円`
-              )}
-            </div>
-          )}
-          {holding && loaded && !busy && (
-            <div className="hint" style={beside(size.note)}>
-              {caught ? (
-                <>
-                  はなすと
-                  <br />
-                  入ります
-                </>
-              ) : (
-                <>
-                  つまんで
-                  <br />
-                  投入口へ
-                </>
-              )}
-            </div>
-          )}
-          {turnable && <div className="grasp handle" onPointerDown={crankByHand} />}
-          {turnable && idle && (
-            <div className="hint next" style={beside(size.note)}>
-              {left === 1 ? (
-                <>
-                  右に
-                  <br />
-                  ひとまわし
-                </>
-              ) : left > 0.6 ? (
-                'つづけて右へ'
-              ) : left > 0.35 ? (
-                'あと半分'
-              ) : (
-                'あと少し'
-              )}
-            </div>
-          )}
-          {dropped && (
-            <div className="hint next below" style={beside(size.note)}>
-              ここから
-              <br />
-              取り出す
-            </div>
-          )}
-          {dropped && <div className="grasp outlet" onClick={take} />}
+          <div className="view" style={{ transform: `translate(${moveX / 3.9}%,${moveY / 3.68}%) scale(${zoom})` }}>
+            <canvas ref={canvas} className="machine" />
+            {idle && !origin && arrow && (
+              <svg viewBox="0 0 390 368" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                <g
+                  key={arrow[1] + dropped}
+                  className="arrow"
+                  style={{ '--nudge': arrow[1], transformOrigin: `${KNOB.x}px ${KNOB.y}px` } as CSSProperties}
+                >
+                  {[color.ground, color.free].map((c, i) => (
+                    <path key={c} d={arrow[0]} stroke={c} strokeWidth={i ? 4 : 9} />
+                  ))}
+                </g>
+              </svg>
+            )}
+            {!coin && <div className="trace" />}
+            <canvas
+              ref={token}
+              className="grasp coin"
+              style={{ visibility: holding ? 'visible' : 'hidden' }}
+              onPointerDown={grab}
+            />
+            {holding && !busy && !dragging && (
+              <div className="price" style={beside(size.odds)}>
+                {free ? (
+                  <>
+                    <i className="dot" />
+                    無料
+                  </>
+                ) : (
+                  `1枚 ${props.price}円`
+                )}
+              </div>
+            )}
+            {turnable && <div className="grasp handle" onPointerDown={crankByHand} />}
+            {dropped && <div className="grasp outlet" onClick={take} />}
+          </div>
         </div>
         <Pictures drawing={props.drawing} onError={props.onError}>
           <Odds lineup={lineup} scale={fontScale} />
         </Pictures>
       </section>
       <div className={origin ? 'foot gone' : 'foot'}>
-        <div className="steps" style={text(size.machine)}>
-          {['入れる', 'まわす', 'あける'].map((word, i) => (
-            <span key={i} aria-current={(dropped ? 2 : inside ? 1 : 0) === i ? 'step' : undefined}>
-              {word}
-            </span>
-          ))}
-        </div>
-        <div aria-live="polite" className="detail" style={text(size.note)}>
+        <div aria-live="polite" className={heard ? 'detail heard' : 'detail'} style={text(size.note)}>
           {retry ? messages.unexpected : detail}
         </div>
         <button

@@ -52,6 +52,11 @@ export const motion = {
   bounce: 152,
   hop: 100,
   drop: 780,
+  /** 視点が操作する所へ寄る。矢印が誘う1回と、その回数。窓の中の当たりの音をあける間 */
+  view: 400,
+  nudge: 1200,
+  nudges: 3,
+  knock: 180,
   /** 取り出す */
   take: 420,
   /** ひねる */
