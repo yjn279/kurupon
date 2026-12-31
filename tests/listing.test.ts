@@ -46,9 +46,13 @@ test('一覧の1台は、名前、色、形、窓の見本の品だけを持つ'
   const set = await placeSet({ secret: 1 })
   const page = await call(user, 'list_machines')
   assert.ok(page.machines.length <= 24)
-  const listed = page.machines.find((machine: any) => machine.id === set.id)
-  // ほかの試験が後から24台より多く並べると、1ページ目から出る
-  if (listed) assert.deepEqual(listed, { id: set.id, name: set.name, color: '#ff6644', capsuleColor: '#ff6644', shape: 'box', sample: { test: 0 } })
+  // ほかの試験が後から24台より多く並べると、後ろのページに回る
+  let listed: any
+  for (let next = page; !listed; next = await call(user, 'list_machines', { after: next.next })) {
+    listed = next.machines.find((machine: any) => machine.id === set.id)
+    if (!listed) assert.ok(next.next)
+  }
+  assert.deepEqual(listed, { id: set.id, name: set.name, color: '#ff6644', capsuleColor: '#ff6644', shape: 'box', sample: { test: 0 } })
   assert.equal(typeof page.total, 'number')
   if (page.next) assert.ok(!('total' in (await call(user, 'list_machines', { after: page.next }))))
 })

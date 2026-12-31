@@ -1148,6 +1148,15 @@ const settled = (page) =>
     { timeout: DRAWING },
   )
 
+/** 機械の画面から戻る。戻ると一覧の最初のページを取り直すので、その返事が画面に届くまで待つ */
+async function goBack(page) {
+  const answered = page.waitForResponse((response) => response.url().endsWith('/list_machines'))
+  await page.getByRole('button', { name: 'もどる' }).last().tap()
+  await (await answered).finished()
+  await page.waitForTimeout(1000)
+  await settled(page)
+}
+
 /**
  * 並んでいる機械を3000台足す。運営の機械より古くする。偶数はごはんと麺（4で割れる物はおやつも）、奇数はおもちゃ。
  * 立体を CPU で描くと絵は1枚に何十秒もかかるので、どれも同じ色と設計図にして、描く絵を1枚にする
@@ -1238,6 +1247,7 @@ async function thousands(browser, shoot, errors) {
       { timeout: DRAWING },
     )
   }
+  console.log('10ページ分を送った')
   await settled(page)
   // 通り過ぎた遠い行の絵は、外れている
   assert.ok((await rows.count()) >= 240 && (await list.locator('img').count()) < 60)
@@ -1257,8 +1267,7 @@ async function thousands(browser, shoot, errors) {
   })
   await rows.nth(shown).tap()
   await wait(page, '無料コインを入れる')
-  await page.getByRole('button', { name: 'もどる' }).last().tap()
-  await settled(page)
+  await goBack(page)
   assert.deepEqual(await place(), before)
   await shoot('thousands-back', page)
 
@@ -1299,8 +1308,7 @@ async function thousands(browser, shoot, errors) {
     })
   })).tap()
   await wait(page, '無料コインを入れる')
-  await page.getByRole('button', { name: 'もどる' }).last().tap()
-  await settled(page)
+  await goBack(page)
   assert.deepEqual([await chosen(), await place()], [['たべもの', 'おやつ'], kept])
   await shoot('labels-back', page)
 
