@@ -29,7 +29,7 @@ async function machines(page, shoot) {
 async function visitor(browser, errors) {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
-    deviceScaleFactor: 2,
+    deviceScaleFactor: 1,
     hasTouch: true,
     isMobile: true,
   })
