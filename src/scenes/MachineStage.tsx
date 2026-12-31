@@ -76,6 +76,8 @@ const toSlot = 'M270 234Q240 258 204 242M218 240L203 241L206 256'
 const fromOutlet = 'M290 304Q240 334 188 316M203 311L187 315L193 330'
 /** 操作する所への寄り方。[倍率、幅390の絵の上で左上がずれる長さ] */
 const CLOSE = { coin: [1.08, -16, -18], handle: [1.15, 32, -30], outlet: [1.1, 39, -29] }
+/** しかくより屋根が高い形の寄り方。屋根が舞台の上端と左端に収まるように、浅く寄る */
+const CLOSE_TALL: typeof CLOSE = { coin: [1.05, -4, -7], handle: [1.08, 39, -7], outlet: [1.05, 47, -7] }
 
 /** 窓の中のカプセルを、山のいまの位置へ動かす。回った分は、動いた長さから決める */
 function pour(groups: T.Group[], { balls }: ReturnType<typeof createPile>) {
@@ -593,7 +595,7 @@ export default function MachineStage(props: Props) {
   // 指で触れている間と、動きを減らす設定では、視点を動かさない
   const [zoom, moveX, moveY] = reduceMotion
     ? [1, 0, 0]
-    : CLOSE[dropped && !dragging ? 'outlet' : inside ? 'handle' : 'coin']
+    : (look.shape === 'box' ? CLOSE : CLOSE_TALL)[dropped && !dragging ? 'outlet' : inside ? 'handle' : 'coin']
   return (
     <div className="play stage column" style={{ height: props.height }} {...touched}>
       <style>{css}</style>
