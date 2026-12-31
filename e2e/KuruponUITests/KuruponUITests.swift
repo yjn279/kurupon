@@ -85,8 +85,9 @@ final class KuruponUITests: AppTestCase {
     func test2Create() throws {
         try launchFresh()
         let start = button("無料ではじめる")
-        tap(tab("つくる"), then: start, "つくるのタブ → 色を選ぶ画面")
-        tap(element("赤"))
+        tap(tab("つくる"), then: start, "つくるのタブ → 色と形を選ぶ画面")
+        tap(element("緑"))
+        tap(element("水色"))
         measurePictures("色を選んだ後、機械の絵が変わる")
         shot("2-01-color")
         tap(button(containing: "なおす"))
