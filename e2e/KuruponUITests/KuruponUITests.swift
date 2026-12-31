@@ -269,6 +269,9 @@ final class KuruponUITests: AppTestCase {
         XCTAssertTrue(isPressed("もうひとつ、さわる"))
     }
 
+    /// 画面の写しが同じ絵か。描画が作り直されると、同じ姿でも1段ほどの明るさの差が出る。
+    func same(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 8 } }
+
     /// やわらかい品を押し続けると、へこみ、離すと元に戻る。指を置いている間の画像は、別の列から撮る。
     func test8Squish() throws {
         try launchOwning(["00000000-0000-4000-8000-000000002004"])
@@ -290,7 +293,7 @@ final class KuruponUITests: AppTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         shot("8-04-after")
         // シミュレーターは音の出力の開始が固まると、描画も十数秒止まる。それより長く待つ
-        XCTAssertNotEqual(pressed, before, "押している間の絵が変わりません。記録に「Start: RPC timeout」があれば、音の出力の固まりで描画が止まっています")
-        waitUntil("離した後、へこみが戻った絵（音の出力の固まりより長く待っても戻らないので、アプリの不具合）") { pixels() == before }
+        XCTAssertFalse(same(pressed, before), "押している間の絵が変わりません。記録に「Start: RPC timeout」があれば、音の出力の固まりで描画が止まっています")
+        waitUntil("離した後、へこみが戻った絵（音の出力の固まりより長く待っても戻らないので、アプリの不具合）") { same(pixels(), before) }
     }
 }
