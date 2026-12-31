@@ -83,7 +83,8 @@ final class KuruponUITests: AppTestCase {
         tap(start)
         let draw = button("言葉をまわす")
         signIn(then: draw)
-        tap(draw)
+        // 短い言葉ほど、画面の中身が縮むと大きく左へ寄る
+        app.typeText("ねこの傘")
         shot("2-03-words")
         let agree = button("同意して、つくる")
         tap(button("つくる"), then: agree, "つくる → 同意の画面")
@@ -92,6 +93,7 @@ final class KuruponUITests: AppTestCase {
         tap(agree, then: button("さわる"), "同意して、つくる → 品ができる")
         wait(put)
         shot("2-05-born")
+        XCTAssertEqual(element("見本の品1").frame.midX, app.frame.midX, accuracy: 2, "品の名前が画面の中心にありません")
         tap(put, then: button("つぎの品をつくる"), "機械に入れる → ならび")
         measurePictures("ならびが出た後、絵がそろう")
         shot("2-06-lineup")
