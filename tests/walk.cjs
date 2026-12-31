@@ -162,7 +162,11 @@ async function main() {
     console.log('create')
     await review(page, shoot, machine)
     console.log('review')
-    for (const step of [second, moderation, reduced, about]) {
+    await second(page, shoot)
+    console.log('second')
+    await together(page, shoot, errors)
+    console.log('together')
+    for (const step of [moderation, reduced, about]) {
       await step(page, shoot)
       console.log(step.name)
     }
@@ -566,8 +570,14 @@ async function create(page, shoot, errors) {
   await reading(page, '20回まで作れます')
   await shoot('make-start')
   await tap(page, '無料ではじめる')
-  await reading(page, 'なにを、つくる？')
+  // 始めた機械はテーマから書ける。1品ずつ作る入口は、空いた席
+  await reading(page, 'どんな1台に？')
   const machine = new global.URL(page.url()).pathname.split('/').at(-1)
+  await button(page, 'もどる').last().tap()
+  await wait(page, 'テーマからつくる')
+  await shoot('make-empty')
+  await tap(page, '空いた席')
+  await reading(page, 'なにを、つくる？')
   await tap(page, '言葉をまわす')
   assert.notEqual(await page.locator('textarea').inputValue(), '')
   await reading(page, 'つくると、1回分使います。')
@@ -724,11 +734,62 @@ async function second(page, shoot) {
   await reading(page, '二重には、減りません。')
   await shoot('make-second-unsure')
   await tap(page, '確かめる')
-  await reading(page, 'なにを、つくる？')
+  await reading(page, 'どんな1台に？')
   await button(page, 'もどる').last().tap()
   await tap(page, 'もどる')
   await tab(page, 'まわす')
   await wait(page, 'コイン 6枚')
+}
+
+/** テーマを1つ書いて、1台分を頼む。途中で開き直しても、1席が失敗しても、席は重ならず、消えない */
+async function together(page, shoot, errors) {
+  await tab(page, 'つくる')
+  await page.getByRole('button', { name: /名前はまだない/ }).tap()
+  await reading(page, 'どんな1台に？')
+  await page.locator('textarea').fill('お風呂セット[遅い][一席混雑]')
+  await tap(page, '定番 8')
+  await tap(page, 'シークレット 2')
+  await shoot('theme')
+  // 「あと N回」に出た数を、すべて控える
+  await page.addInitScript(() => {
+    window.lefts = []
+    new MutationObserver(() => {
+      for (const { ariaLabel } of document.querySelectorAll('[aria-label^="あと"]')) window.lefts.push(ariaLabel)
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+  })
+  // 題材決めの途中で開き直しても、続きから進む
+  const planned = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/plan-set'))
+  await tap(page, 'まとめてつくる')
+  await planned
+  await page.reload()
+  await reading(page, '中身を')
+  await shoot('theme-planning')
+
+  const seats = () =>
+    page.locator('.seats button.seat:not(.empty)').evaluateAll((all) => all.map((one) => one.ariaLabel.trim()))
+  await reading(page, '1席、')
+  assert.equal((await seats()).length, 10)
+  await page.getByLabel('あと11回つくれます').waitFor()
+  await drawn(page, '.place:not(.empty .place)')
+  await shoot('theme-missed')
+  await tap(page, 'できません')
+  await reading(page, 'かみきれませんでした')
+  await shoot('theme-failed')
+  await tap(page, 'もう一度つくる')
+  await reading(page, 'そろいました')
+  await page.getByLabel('あと10回つくれます').waitFor()
+  const made = await seats()
+  assert.equal(made.length, 10)
+  assert.equal(new Set(made).size, 10)
+  assert.equal(made.filter((label) => label.endsWith('シークレット')).length, 2)
+  await drawn(page, '.place:not(.empty .place)')
+  await shoot('theme-lineup')
+  const lefts = await page.evaluate(() => [...new Set(window.lefts)])
+  for (const label of lefts) assert.match(label, /^あと1[01]回/)
+  // 開き直しで作っている途中と分かった回と、答えの無かった回だけが、ブラウザーのエラーに残る
+  for (const error of errors.splice(0)) assert.match(error, /status of (409|502)/)
+  await tap(page, 'もどる')
+  await tab(page, 'まわす')
 }
 
 async function moderation(page, shoot) {

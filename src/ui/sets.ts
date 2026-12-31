@@ -54,6 +54,12 @@ export function standing(machine: Machine, jobs: Job[]): Standing {
       title: `シークレットが${secret}種`,
       lead: `${SECRET_MAX}種までです。\nあと${secret - SECRET_MAX}つ、減らしてください`,
     }
+  const coming = jobs.filter((job) => (job.plan || job.batch) && isOpen(job))
+  if (coming.length)
+    return {
+      title: coming[0].plan ? '中身を\n考えています' : `あと${coming.length}品`,
+      lead: '数分かかります。\nほかの画面に移っても\n平気です',
+    }
   const end = ended(machine, jobs)
   if (end === 'over')
     return {
@@ -66,6 +72,13 @@ export function standing(machine: Machine, jobs: Job[]): Standing {
       title: `定番、あと${STANDARD.min - standard}種`,
       lead: 'シークレットを定番に\nもどすと、そろいます',
       end,
+    }
+  const missed = jobs.filter((job) => job.batch && job.state === 'failed').length
+  if (missed)
+    return {
+      title: `${missed}席、\nできません`,
+      lead: '押すと、作り直せます',
+      ready: standard >= STANDARD.min && !jobs.some(isOpen),
     }
   if (standard < STANDARD.min)
     return {

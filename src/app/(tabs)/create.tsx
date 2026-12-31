@@ -163,7 +163,7 @@ function Start({
       </View>
       {!onBack && (
         <Text style={[styles.line, styles.lead]}>
-          書いた言葉が、小さな品になります。{'\n'}
+          テーマを1つ書くと、1台分ができます。{'\n'}
           {STANDARD.min}つそろえて審査に通ると、みんながまわせます
         </Text>
       )}

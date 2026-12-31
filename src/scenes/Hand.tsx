@@ -15,7 +15,7 @@ export type HandView = {
     words: string
     /** 渡したばかり。食べるところから見せる */
     fresh: boolean
-    state: 'waiting' | 'making' | 'unsure' | 'made' | 'failed'
+    state: 'making' | 'unsure' | 'made' | 'failed'
     /** 作り始めた時刻 */
     at?: number
     /** できなかった訳 */
@@ -323,13 +323,11 @@ function useWaited(at?: number) {
 function Mood({ state, at }: NonNullable<HandView['capsule']>) {
   const waited = useWaited(at)
   const words =
-    state === 'waiting'
-      ? '順番を、待っています'
-      : state === 'unsure'
-        ? '電波が、途中で切れました'
-        : state === 'made'
-          ? 'ごくり。'
-          : moods.find(([after]) => waited >= after)![1]
+    state === 'unsure'
+      ? '電波が、途中で切れました'
+      : state === 'made'
+        ? 'ごくり。'
+        : moods.find(([after]) => waited >= after)![1]
   return <span style={{ fontSize: '.75em', wordBreak: 'keep-all' }}>{words}</span>
 }
 
@@ -349,12 +347,10 @@ function Lead({ state, at, words, failure, phase }: NonNullable<HandView['capsul
       <span className="said">「{words}」</span>
       {state === 'made'
         ? ''
-        : state === 'waiting'
-          ? 'いまの品ができたら、食べはじめます'
-          : state === 'unsure'
-            ? 'つながったら、続けます。\nつくりなおさなくて平気です'
-            : (waited < 60_000 ? 'ふつうは、1分以内です。' : 'いつもより、かかっています。') +
-              '\nほかの品を見ていても平気です'}
+        : state === 'unsure'
+          ? 'つながったら、続けます。\nつくりなおさなくて平気です'
+          : (waited < 60_000 ? 'ふつうは、1分以内です。' : 'いつもより、かかっています。') +
+            '\nほかの品を見ていても平気です'}
     </span>
   )
 }
