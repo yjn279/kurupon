@@ -73,8 +73,6 @@ jobs:
           npx expo start --web > web.log 2>&1 &
           curl -sf --retry 60 --retry-delay 2 --retry-connrefused http://localhost:8081/status
       - run: npm run walk
-        env:
-          DEBUG: pw:api
       - name: 失敗の手がかりを出す
         if: failure()
         run: |
