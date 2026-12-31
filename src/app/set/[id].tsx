@@ -58,6 +58,9 @@ type Writing =
 /** 見た目の項目だけ。画面の部品へは、機械の全部を渡さない */
 const lookOf = ({ color, capsuleColor, shape }: Look): Look => ({ color, capsuleColor, shape })
 
+/** 「名前と色と形」で選んで、まだ保存していない物。機械の番号ごとに持ち、画面を出ても残す */
+const dressing = new Map<string, Look & { name: string }>()
+
 /** 自分の機械。言葉から品を作り、並べて、審査に出す */
 export default function SetScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -76,7 +79,7 @@ export default function SetScreen() {
   const [theme, setTheme] = useState('')
   /** 定番とシークレットの個数。無ければ、おまかせ */
   const [counts, setCounts] = useState<NonNullable<Job['plan']>>({})
-  /** 直している途中の、機械の名前と色 */
+  /** 直している途中の、機械の名前と色と形 */
   const [dress, setDress] = useState<Look & { name: string }>()
   const [sheet, setSheet] = useState<'more' | 'remove' | 'submit'>()
   const [busy, setBusy] = useState(false)
@@ -146,6 +149,11 @@ export default function SetScreen() {
     orderSet(id, said, counts)
     setHeld(undefined)
     setWriting(undefined)
+  }
+  function restyle(change: Partial<Look & { name: string }>) {
+    const next = { ...dress!, ...change }
+    dressing.set(id, next)
+    setDress(next)
   }
   function send(said: string, itemId?: string, secret?: boolean) {
     agree()
@@ -275,8 +283,8 @@ export default function SetScreen() {
                 }
                 editable={editable}
                 onBorn={async () => setBorn(held)}
-                onPaint={async (color) => setDress((now) => now && { ...now, color, capsuleColor: color })}
-                onDress={async () => setDress({ name: machine.name, ...lookOf(machine) })}
+                onPaint={async (change) => restyle(change)}
+                onDress={async () => setDress(dressing.get(id) ?? { name: machine.name, ...lookOf(machine) })}
                 onPick={async (seat) => {
                   // 題材を決めている間の席には、まだ見る物が無い
                   if (!jobs.some((one) => one.id === seat && one.plan && isOpen(one))) setHeld(seat)
@@ -301,7 +309,13 @@ export default function SetScreen() {
               primary
               label="これにする"
               busy={busy}
-              onPress={() => save((now) => ({ ...now, ...dress })).then((saved) => saved && setDress(undefined))}
+              onPress={() =>
+                save((now) => ({ ...now, ...dress })).then((saved) => {
+                  if (!saved) return
+                  dressing.delete(id)
+                  setDress(undefined)
+                })
+              }
             />
           </>
         ) : job && (isOpen(job) || hatching) ? (
@@ -444,7 +458,7 @@ export default function SetScreen() {
           action="これにする"
           onDone={(name) => {
             setWriting(undefined)
-            if (writing.kind === 'dress') setDress((now) => now && { ...now, name })
+            if (writing.kind === 'dress') restyle({ name })
             else
               void revise(
                 machine.items.find((one) => one.id === writing.itemId)!,

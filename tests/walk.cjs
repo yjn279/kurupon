@@ -607,6 +607,9 @@ async function create(page, shoot, errors) {
   await tap(page, 'これにする')
   await page.locator('.painted img').waitFor()
   await reading(page, '20回まで作れます')
+  await choose(page, ['まるやね', '赤', '黄'])
+  await chosen(page, ['まるやね', '赤', '黄'])
+  await drawn(page, '.painted .photo, .shapes .photo')
   await shoot('make-start')
   await tap(page, '無料ではじめる')
   // 始めた機械はテーマから書ける。1品ずつ作る入口は、空いた席
@@ -681,6 +684,17 @@ async function create(page, shoot, errors) {
   await shoot('earnings')
   await tap(page, 'もどる')
   return machine
+}
+
+/** 形、機械の色、カプセルの色の順の、まとまりの名前。色の名前は2つのまとまりで重なる */
+const LOOK = ['形', '機械の色', 'カプセルの色']
+const radio = (page, group, name, checked) =>
+  page.getByRole('radiogroup', { name: group, exact: true }).getByRole('radio', { name, exact: true, checked })
+const choose = async (page, names) => {
+  for (const [i, name] of names.entries()) await radio(page, LOOK[i], name).tap()
+}
+const chosen = async (page, names) => {
+  for (const [i, name] of names.entries()) await radio(page, LOOK[i], name, true).waitFor()
 }
 
 /** 手元のデータベースを、運営として読み書きする */
@@ -762,6 +776,9 @@ async function second(page, shoot) {
   await reading(page, 'コインは戻りません')
   await reading(page, '手持ち　9枚')
   await page.locator('.painted img').waitFor()
+  const first = ['みみ付き', '青緑', '紫']
+  await choose(page, first)
+  await drawn(page, '.painted .photo, .shapes .photo')
   await shoot('make-second')
   for (let n = 0; n < 6; n++) await lose(page, '/start_set', n === 5)
   await tap(page, 'コイン3枚ではじめる')
@@ -771,10 +788,27 @@ async function second(page, shoot) {
   await tap(page, 'もう1台つくる')
   await reading(page, 'まだ分かりません')
   await reading(page, '二重には、減りません。')
+  await chosen(page, first)
   await shoot('make-second-unsure')
   await tap(page, '確かめる')
   await reading(page, 'どんな1台に？')
   await button(page, 'もどる').last().tap()
+
+  // 始めた組で機械ができ、後から選び直して、開き直しても残る
+  await tap(page, '名前と色と形')
+  await chosen(page, first)
+  const next = ['さんかく屋根', '黄', '水色']
+  await choose(page, next)
+  await drawn(page, '.painted .photo, .shapes .photo')
+  await shoot('make-look')
+  await tap(page, 'これにする')
+  await wait(page, '名前と色と形')
+  await page.reload()
+  await reading(page, 'どんな1台に？')
+  await button(page, 'もどる').last().tap()
+  await tap(page, '名前と色と形')
+  await chosen(page, next)
+  await tap(page, 'もどる')
   await tap(page, 'もどる')
   await tab(page, 'まわす')
   await wait(page, 'コイン 6枚')

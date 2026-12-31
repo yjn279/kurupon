@@ -25,7 +25,7 @@ type Props = Common & {
   hand?: HandView & { id: string }
   /** カプセルから品が出た */
   onBorn: () => Promise<void>
-  /** 色を選んでいる */
+  /** 色と形を選んでいる */
   painting: boolean
   title: string
   lead: string
@@ -36,8 +36,8 @@ type Props = Common & {
   /** 空けて見せる席の数 */
   vacant: number
   editable: boolean
-  onPaint: (color: string) => Promise<void>
-  /** 名前と色を直す */
+  onPaint: (change: Partial<Look>) => Promise<void>
+  /** 名前と色と形を直す */
   onDress: () => Promise<void>
   onPick: (seatId: string) => Promise<void>
   onAdd?: () => Promise<void>
@@ -90,7 +90,7 @@ export default function MakeStage(props: Props) {
       ) : (
         <div className="play" style={{ height: props.height }} {...touched}>
           {painting ? (
-            <Paint look={props.look} sample={sample} onPaint={(color) => tap(props.onPaint(color))} />
+            <Paint look={props.look} sample={sample} onPaint={(change) => tap(props.onPaint(change))} />
           ) : (
             <section className={fontScale > 1.1 ? 'wide' : undefined} style={{ fontSize: size.note * fontScale }}>
               <div className="shopfront">
@@ -101,7 +101,7 @@ export default function MakeStage(props: Props) {
                   <p>{lead}</p>
                   {editable && (
                     <button style={{ fontSize: size.machine * fontScale }} onClick={() => tap(props.onDress())}>
-                      名前と色
+                      名前と色と形
                     </button>
                   )}
                 </div>

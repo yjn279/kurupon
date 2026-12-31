@@ -9,10 +9,10 @@ import { Pictures } from './Picture'
 type Props = Common & {
   look: Look
   sample: Recipe
-  onPaint: (color: string) => Promise<void>
+  onPaint: (change: Partial<Look>) => Promise<void>
 }
 
-/** 作り始める機械の色を選ぶ */
+/** 作り始める機械の見た目を選ぶ */
 export default function PaintStage(props: Props) {
   const { feel, fail, touched } = useLive(props)
   return (
@@ -22,9 +22,9 @@ export default function PaintStage(props: Props) {
         <Paint
           look={props.look}
           sample={props.sample}
-          onPaint={(color) => {
+          onPaint={(change) => {
             feel('tick')
-            void props.onPaint(color).catch(fail)
+            void props.onPaint(change).catch(fail)
           }}
         />
       </div>

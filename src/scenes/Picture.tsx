@@ -50,8 +50,8 @@ export function CapsulePicture({ color }: { color: string }) {
 }
 
 /** 見本を窓に載せた機械 */
-export function MachinePicture({ look, sample }: { look: Look; sample: Recipe }) {
-  return <Picture url={machinePhoto(look, sample, Math.round(MACHINE * devicePixelRatio))} />
+export function MachinePicture({ look, sample, size = MACHINE }: { look: Look; sample: Recipe; size?: number }) {
+  return <Picture url={machinePhoto(look, sample, Math.round(size * devicePixelRatio))} />
 }
 
 type Props = { drawing: string; onError: (message: string) => Promise<void>; children: ReactNode }
