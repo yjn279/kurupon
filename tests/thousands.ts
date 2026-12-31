@@ -37,7 +37,7 @@ after(() => execute(`delete from public.sets where name like '${tag}-%'`))
 const ours = new Map(
   sql<{ id: string; n: number }>(
     `select id, split_part(name, '-', 2)::int as n from public.sets where name like '${tag}-%'`,
-  ).map(({ id, n }) => [id, n]),
+  ).map(({ id, n }) => [id, Number(n)]),
 )
 
 /** 1回の呼び出しを確かめる。24台以下、300KB以下、1秒以内 */

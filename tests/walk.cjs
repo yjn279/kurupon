@@ -1238,6 +1238,7 @@ async function thousands(browser, shoot, errors) {
     })
   })
   await rows.nth(shown).tap()
+  await wait(page, '無料コインを入れる')
   await page.getByRole('button', { name: 'もどる' }).last().tap()
   await settled(page)
   assert.deepEqual(await place(), before)
