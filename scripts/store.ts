@@ -256,6 +256,28 @@ const STOP_REASONS = {
 /** 受け取った依頼の本文 */
 const asked: unknown[] = []
 
+/**
+ * 題材決めの答え。個数は指示のとおりで、おまかせの定番は「7つ道具」のような数か6個、シークレットは1個。
+ * テーマの印で、指定や決まりに合わない答えと、作れない1席を起こせる
+ */
+export function planFor(theme: string, system: string) {
+  const marked = (mark: string) => theme.match(new RegExp(`\\[${mark}(\\d+)\\]`))?.[1]
+  const subject = [...theme.replace(/\[[^\]]*\]/g, '').trim()].slice(0, 40).join('')
+  const standard = Number(
+    marked('定番') ?? system.match(/定番の数：(\d+)個/)?.[1] ?? subject.match(/(\d+)つ道具/)?.[1] ?? 6,
+  )
+  const secret = Number(marked('シークレット') ?? system.match(/シークレットの数：(\d+)個/)?.[1] ?? 1)
+  const slots = Array.from({ length: standard + secret }, (_, i) => ({
+    words: `${subject}の品${i + 1}`,
+    secret: i >= standard,
+  }))
+  if (theme.includes('[重なり]')) slots[1].words = slots[0].words
+  if (theme.includes('[空の題材]')) slots[1].words = ' '
+  if (theme.includes('[長い題材]')) slots[1].words = 'あ'.repeat(61)
+  if (theme.includes('[一席混雑]')) slots[1].words += '[一度混雑]'
+  return slots
+}
+
 // 公式の /v1/messages と同じ形で答える
 async function messages(body: string, request: IncomingMessage) {
   if (![request.headers['x-api-key'], request.headers.authorization].some((v) => v?.includes(ANTHROPIC_KEY))) {
@@ -266,22 +288,32 @@ async function messages(body: string, request: IncomingMessage) {
   const words: string = sent.messages.at(-1).content
   const has = (mark: string) => words.includes(mark)
   if (has('[混雑]')) throw new Refused('overloaded_error', 529)
+  // 同じ言葉の1回目だけ答えない
+  const first = () => asked.filter((body: any) => body.messages.at(-1).content === words).length === 1
+  if (has('[一度混雑]') && first()) throw new Refused('overloaded_error', 529)
   if (has('[切断]')) request.socket.destroy()
   if (has('[無応答]')) await new Promise(() => {})
   if (has('[遅い]')) await new Promise((resolve) => setTimeout(resolve, 1500))
 
-  const made = answerFor(words)
+  // 答えの形で、題材決めと品作りを見分ける
+  const planning = 'slots' in sent.output_config.format.schema.properties
+  const item = () => {
+    const made = answerFor(words)
+    return {
+      refused: false,
+      name: has('[長い名前]') ? 'あ'.repeat(21) : made.name,
+      recipe: has('[形式]')
+        ? { ...made.recipe, parts: [] }
+        : has('[仕掛けなし]')
+          ? { ...made.recipe, acts: undefined, touch: 'rock' }
+          : made.recipe,
+    }
+  }
   const answer = has('[断る]')
     ? { refused: true }
-    : {
-        refused: false,
-        name: has('[長い名前]') ? 'あ'.repeat(21) : made.name,
-        recipe: has('[形式]')
-          ? { ...made.recipe, parts: [] }
-          : has('[仕掛けなし]')
-            ? { ...made.recipe, acts: undefined, touch: 'rock' }
-            : made.recipe,
-      }
+    : planning
+      ? { refused: false, slots: planFor(words, sent.system[0].text) }
+      : item()
   const stop = Object.entries(STOP_REASONS).find(([mark]) => has(mark))?.[1]
   return {
     id: `msg_${randomUUID()}`,
@@ -303,7 +335,8 @@ async function messages(body: string, request: IncomingMessage) {
 // /auth/token の id_token の sub は、認可コードの # より前
 // GET /auth/revoked → 取り消したトークン
 // POST /v1/messages は Claude API と同じ形。言葉に [断る] があれば AI が断る印、[形式] があれば決まりに合わない設計図、[仕掛けなし] があれば仕掛けの無い設計図、
-// [長い名前] があれば長すぎる品名、STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
+// [長い名前] があれば長すぎる品名、[一度混雑] は同じ言葉の1回目だけ 529。題材決めの依頼には席の一覧を答え、[定番N]、[シークレットN] はその個数、
+// [重なり]、[空の題材]、[長い題材] は決まりに合わない題材、[一席混雑] は2席目の題材に [一度混雑] を付ける。STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
 // GET /v1/messages → 受け取った依頼の本文
 const routes: Record<string, (body: string, request: IncomingMessage) => object | Promise<object>> = {
   'POST /v1/messages': messages,

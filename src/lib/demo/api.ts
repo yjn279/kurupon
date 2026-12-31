@@ -13,9 +13,10 @@ import {
   type Me,
   type Recipe,
   type SetDraft,
+  type Slot,
   type Trade,
 } from '../model.ts'
-import seed from './demo-seed.json'
+import seed from './demo-seed.json' with { type: 'json' }
 
 type Who = 'me' | 'seller' | 'official'
 type StoredItem = { id: string; name: string; secret: boolean; words: string | null; recipe: Recipe }
@@ -50,8 +51,8 @@ type StoredTrade = {
 }
 type State = {
   anonymous: boolean
-  /** 利用者が作ったセット。paidCoins は、作るときに払った枚数 */
-  sets: (StoredSet & { paidCoins: number })[]
+  /** 利用者が作ったセット。paidCoins は、作るときに払った枚数。theme と slots は、題材が決まったセットだけ */
+  sets: (StoredSet & { paidCoins: number; theme?: string; slots?: Slot[] })[]
   capsules: StoredCapsule[]
   purchases: { coins: number; at: string }[]
   trades: StoredTrade[]
@@ -187,6 +188,7 @@ export function createApi(platform: Platform) {
         id: set.id,
         name: set.name,
         color: set.color,
+        theme: state.sets.find((own) => own.id === set.id)?.theme ?? null,
         official: set.creator === 'official',
         mine: set.creator === 'me',
         status: set.status,
@@ -248,7 +250,50 @@ export function createApi(platform: Platform) {
     state.sets.push({ id, creator: 'me', name, color, status: 'draft', createdAt: now(), items: [], paidCoins })
   }
 
-  async function makeItem(id: string, machineId: string, words: string, itemId?: string): Promise<Item> {
+  /** AI が無いので、題材はテーマに番号を付けた物。おまかせは定番6個とシークレット1個 */
+  async function planSet(machineId: string, theme: string, standard?: number, secret?: number): Promise<Slot[]> {
+    await sleep(200 + Math.random() * 200)
+    signedIn()
+    const saved = state.sets.find((s) => s.id === machineId)?.slots
+    if (saved) return structuredClone(saved)
+    const set = editable(machineId)
+    const length = [...theme].length
+    const within = (count: number | undefined, min: number, max: number) =>
+      count === undefined || (Number.isInteger(count) && count >= min && count <= max)
+    if (set.items.length || length < 1 || length > 60 || !within(standard, 5, 8) || !within(secret, 0, 2))
+      fail('invalid_set')
+    if (Object.entries(state.makes).some(([id, m]) => m.setId === set.id && running.has(id))) fail('make_running')
+    if (makesLeft(set.id) < 1) fail('make_limit')
+    const id = platform.newId()
+    state.makes[id] = { setId: set.id, done: false }
+    running.add(id)
+    save()
+    try {
+      await sleep(2000)
+      // 待つ間に退会した
+      if (!state.makes[id]) fail('make_failed')
+      const target = editable(machineId)
+      const normal = standard ?? 6
+      target.theme = theme
+      target.slots = Array.from({ length: normal + (secret ?? 1) }, (_, i) => ({
+        words: `${[...theme].slice(0, 50).join('')}の品${i + 1}`,
+        secret: i >= normal,
+      }))
+      delete state.makes[id]
+      save()
+      return structuredClone(target.slots)
+    } finally {
+      running.delete(id)
+    }
+  }
+
+  async function makeItem(
+    id: string,
+    machineId: string,
+    words: string,
+    itemId?: string,
+    secret = false,
+  ): Promise<Item> {
     await sleep(200 + Math.random() * 200)
     signedIn()
     const old = state.makes[id]
@@ -276,7 +321,7 @@ export function createApi(platform: Platform) {
       const made = { name: `見本の品${n + 1}`, words, recipe }
       let item = target.items.find((one) => one.id === itemId)
       if (itemId) Object.assign(item ?? fail('make_unusable'), made)
-      else target.items.push((item = { id: platform.newId(), secret: false, ...made }))
+      else target.items.push((item = { id: platform.newId(), secret, ...made }))
       Object.assign(make, { done: true, itemId: item!.id })
       save()
       return structuredClone(itemJson(item!.id))
@@ -469,6 +514,7 @@ export function createApi(platform: Platform) {
     claimCoins: reply(() => {}),
     watchPurchases: (_onCredited: () => void, _onError: (error: ApiError) => void) => () => {},
     startSet: reply(startSet),
+    planSet,
     makeItem,
     saveSet: reply(saveSet),
     removeItem: reply(removeItem),

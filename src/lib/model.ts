@@ -1,7 +1,8 @@
 // 画面が受け取るデータの形と、値の決まり
+import type { Slot } from '../../supabase/functions/_shared/plan.ts'
 import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
 
-export type { Recipe }
+export type { Recipe, Slot }
 
 export const COIN_YEN = 100
 /** 2台目からの、セットを作る値段 */
@@ -33,6 +34,8 @@ export type Machine = {
   id: string
   name: string
   color: string
+  /** 題材を決めたテーマ。自分の機械のときだけ */
+  theme: string | null
   official: boolean
   mine: boolean
   status: 'draft' | 'pending' | 'live' | 'returned' | 'closed'

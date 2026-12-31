@@ -8,7 +8,7 @@ import {
   type SupabaseClient,
 } from '@supabase/supabase-js'
 import { ApiError, serverError } from './errors.ts'
-import { COIN_YEN, type Capsule, type Item, type Machine, type Me, type SetDraft, type Trade } from './model.ts'
+import { COIN_YEN, type Capsule, type Item, type Machine, type Me, type SetDraft, type Slot, type Trade } from './model.ts'
 
 /** App Store の取引。finish するまで、次の起動でも届く */
 export type Transaction = { jws: string; finish: () => Promise<void> }
@@ -219,8 +219,11 @@ export function createApi(platform: Platform) {
     claimCoins: guard(claimCoins),
     watchPurchases,
     startSet: guard((id: string, name: string, color: string) => rpc('start_set', { id, name, color })),
-    makeItem: guard((id: string, machineId: string, words: string, itemId?: string) =>
-      invoke<Item>('make-item', { id, machineId, words, itemId }),
+    planSet: guard((machineId: string, theme: string, standard?: number, secret?: number) =>
+      invoke<Slot[]>('plan-set', { machineId, theme, standard, secret }),
+    ),
+    makeItem: guard((id: string, machineId: string, words: string, itemId?: string, secret?: boolean) =>
+      invoke<Item>('make-item', { id, machineId, words, itemId, secret }),
     ),
     saveSet: guard((machineId: string, draft: SetDraft) => rpc('save_set', { machine_id: machineId, draft })),
     removeItem: guard((itemId: string) => rpc('remove_item', { item_id: itemId })),

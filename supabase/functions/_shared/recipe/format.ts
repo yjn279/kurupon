@@ -190,7 +190,7 @@ export type Group = Recipe['groups'][number]
 export type Part = Recipe['parts'][number]
 export type Act = NonNullable<Recipe['acts']>[number]
 
-type Schema =
+export type Schema =
   | { readonly type: 'string' | 'integer' | 'number' | 'boolean'; readonly enum?: readonly (string | number)[] }
   | { readonly type: 'array'; readonly items: Schema }
   | {

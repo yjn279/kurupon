@@ -50,6 +50,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   await fails(lib.roll(platform.newId(), other.id, 'coin'), 'sign_in_required')
   await fails(lib.startSet(platform.newId(), '机', '#193fff'), 'sign_in_required')
   await fails(lib.makeItem(platform.newId(), other.id, 'たこ焼き'), 'sign_in_required')
+  await fails(lib.planSet(other.id, 'たこ焼き'), 'sign_in_required')
   await fails(lib.buyCoins(1), 'sign_in_required')
   await fails(lib.roll(platform.newId(), randomUUID(), 'free'), 'machine_unavailable')
 
@@ -94,6 +95,14 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   assert.equal((await lib.getMe()).coins, 6)
   await admin.from('makes').insert(Array.from({ length: 20 }, () => ({ id: randomUUID(), set_id: spent, done_at: new Date().toISOString() })))
   await fails(lib.makeItem(platform.newId(), spent, 'たこ焼き'), 'make_limit')
+
+  const planned = platform.newId()
+  await lib.startSet(planned, '三台目', '#193fff')
+  const slots = await lib.planSet(planned, '忍者の7つ道具')
+  assert.equal(slots.filter((slot) => !slot.secret).length, 7)
+  const hidden = slots.find((slot) => slot.secret)!
+  assert.equal((await lib.makeItem(platform.newId(), planned, hidden.words, undefined, hidden.secret)).secret, true)
+  assert.equal((await lib.listMachines()).find((m) => m.id === planned)!.theme, '忍者の7つ道具')
 
   // 交換: 持っている品を出して取り消し、相手の募集に応じる
   const partner = await registeredUser()
