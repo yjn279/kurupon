@@ -3,15 +3,24 @@
 コインを入れて、回して、開けて、集める。自分でも作って売れる、カプセルトイの iPhone アプリ。
 Expo（iPhone）と Supabase でできている。画面は `src/lib` の型つき関数だけでサーバーを呼ぶ。
 
+## 2つの版
+
+同じコードから、環境変数 `APP_VARIANT`（必須）で、どちらかを作る。版の番号は `APP_VERSION`（必須）で指定する。
+
+| `APP_VARIANT` | 中身 |
+|---|---|
+| `live` | 本番用。Supabase のサーバーにつながる |
+| `demo` | 見本版。サーバー無しで、端末の中だけで動く。iPhone だけ |
+
 ## 起動
 
-Node 22 と Docker が要る。
+本番用の起動。Node 22.18 以上と Docker が要る。
 
 ```sh
 npm install
 npm run server   # 手元の Supabase を空の状態から起動する（データは毎回消える）
 npm run store    # Apple と Claude API の代役（http://127.0.0.1:8787）。起動したままにする
-npm run demo     # 確認用の機械1台、審査待ち1つ、交換2件を入れる
+npm run demo     # 手元のサーバーに、確認用の機械1台、審査待ち1つ、交換2件を入れる
 ```
 
 `.env.example` を `.env` に写し、`EXPO_PUBLIC_SUPABASE_URL` と `EXPO_PUBLIC_SUPABASE_KEY` に `npx supabase status` の API URL と Publishable key を入れてから、確認用の Web 版を開く。
@@ -28,8 +37,7 @@ npx expo start --web
 
 ```sh
 npm run typecheck
-npm test
-npx expo export --platform ios
+npm test   # 本番用と見本版の iPhone 向けのまとめも確かめる
 ```
 
 画面は、Web 版をスマホの大きさで、初めて開いてから退会するまで一続きに操作して確かめる。操作できない所か、ブラウザーのエラーが1件でもあれば失敗する。無料の1回、本登録、コインの購入、回す、棚、交換、言葉から作る、審査、収益の申請、通報とブロック、規約、退会の順に進み、途中で通信も落とす。
@@ -73,6 +81,7 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 
 | 名前 | 値 |
 |---|---|
+| `APP_VERSION` | アプリの版。`0.1.0` の形 |
 | `EXPO_PUBLIC_SUPABASE_URL` | Supabase の接続先 |
 | `EXPO_PUBLIC_SUPABASE_KEY` | Supabase の Publishable key |
 | `EXPO_PUBLIC_OPERATOR_NAME` | 運営者の氏名 |
@@ -125,7 +134,10 @@ curl -s -X PUT "$URL/auth/v1/user" -H "apikey: $KEY" -H "Authorization: Bearer $
 
 Expo の口座と、Apple Developer Program への加入が要る。ビルドは Expo のサーバー（EAS）で行う。
 
+`eas` の命令は手元でも `app.config.ts` を読むので、先に版の種類と番号を指定する。
+
 ```sh
+export APP_VARIANT=live APP_VERSION=<版>
 npm install --global eas-cli
 eas login
 eas init   # EAS にアプリを登録する
