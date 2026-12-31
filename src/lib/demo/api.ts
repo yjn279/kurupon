@@ -262,10 +262,10 @@ export function createApi(platform: Platform) {
   function startSet(id: string, name: string, { color, capsuleColor, shape }: Look) {
     signedIn()
     if (state.sets.some((s) => s.id === id)) return
-    if (fixedSets.some((s) => s.id === id) || !validLabel(name, { color, capsuleColor, shape })) fail('invalid_set')
+    const look = { color, capsuleColor, shape }
+    if (fixedSets.some((s) => s.id === id) || !validLabel(name, look)) fail('invalid_set')
     const paidCoins = nextSetCoins()
     if (paidCoins && coins() < paidCoins) fail('not_enough_coins')
-    const look = { color, capsuleColor, shape }
     state.sets.push({ id, creator: 'me', name, ...look, status: 'draft', createdAt: now(), items: [], paidCoins })
   }
 

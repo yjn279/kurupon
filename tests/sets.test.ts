@@ -86,7 +86,7 @@ test('候補に無い色の作りかけは、色を変えずに名前を直せ�
   assert.deepEqual([name, color, capsuleColor, shape], ['なおした', '#31caff', '#31caff', 'ears'])
 })
 
-test('作り直すと、同じ品の設計図と名前が変わる', async () => {
+test('直すと、同じ品の設計図と名前が変わる', async () => {
   const user = await registeredUser()
   const set = await placeSet({ creator: user, status: 'draft', secret: 1 })
   const target = set.items[4]

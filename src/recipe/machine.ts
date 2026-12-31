@@ -152,9 +152,10 @@ function sample(parent: T.Object3D, recipe: Recipe) {
 function roof(parent: T.Object3D, shape: Shape, color: string) {
   const paint = lamp(color)
   if (shape === 'dome') {
+    // 弧の両端は窓の上の帯の高さに置き、丸みを大きく見せる
     const arc = Array.from({ length: 33 }, (_, i): Point2 => {
       const angle = (i / 32) * Math.PI
-      return [57 * Math.cos(angle), 154 + 13 * Math.sin(angle)]
+      return [57 * Math.cos(angle), 146 + 21 * Math.sin(angle)]
     })
     add(parent, new Piece(extrude(arc, 88, 3), paint), [0, 0, 3])
   }

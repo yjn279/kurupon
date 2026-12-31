@@ -276,7 +276,7 @@ npm run review   # http://127.0.0.1:8790
 ```sql
 -- 承認して並べる
 update sets set status = 'live' where id = '<機械の番号>' and status = 'pending';
--- 理由を書いて戻す（作った人が直して送り直せる）。作り直せるように、作れる回数を5ふやす
+-- 理由を書いて戻す（作った人が直して送り直せる）。直せるように、作れる回数を5ふやす
 update sets set status = 'returned', note = '<理由>', make_limit = make_limit + 5
 where id = '<機械の番号>' and status = 'pending';
 -- 並んだ機械を下げる（回せず、交換できない。持っている人の棚には残る）

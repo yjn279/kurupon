@@ -62,8 +62,8 @@ const css =
 .play .odds { width:100%; border-top:1px solid ${color.line}; padding:${space.medium}px ${space.medium}px ${space.small}px }
 .play .seats { display:flex; flex-wrap:wrap; justify-content:center; width:100%; margin:0; padding:0 ${space.small}px ${space.large}px; list-style:none; line-height:1.3 }
 .seats li { position:relative; width:25% }
-/* 消すボタンは品の上に置き、品を押す範囲と重なりを小さくする */
-.seats.editable li { padding-top:24px }
+/* 消すボタンは品の上に置き、品を押す範囲と重ねない */
+.seats.editable li { padding-top:44px }
 .play .remove { position:absolute; top:0; right:0; width:44px; height:44px; padding:0 }
 .remove span { display:block; width:24px; height:24px; margin:auto; border:2px solid ${color.line}; border-radius:50%; background:${color.ground}; color:${color.quiet}; font-size:18px; font-weight:400; line-height:19px }
 .wide .seats li { width:33.33% }

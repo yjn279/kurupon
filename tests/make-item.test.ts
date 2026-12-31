@@ -87,7 +87,10 @@ test('言葉で直すと、データベースの品名と設計図をもとに�
   const made = (await makeItem(user, { machineId: set.id, words: words() })).body
   const said = words()
   const forged = { ...made.recipe, paint: [] }
-  const edited = await makeItem(user, { machineId: set.id, words: said, itemId: made.id, recipe: forged, name: 'すりかえ' })
+  const request = { id: randomUUID(), machineId: set.id, words: said, itemId: made.id, recipe: forged, name: 'すりかえ' }
+  const edited = await makeItem(user, request)
+  // 同じ依頼がもう一度届いても、直した品を返すだけ
+  assert.deepEqual(await makeItem(user, request), edited)
 
   const expected = editFor({ name: made.name, recipe: made.recipe })
   assert.equal(edited.status, 200)

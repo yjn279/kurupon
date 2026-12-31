@@ -60,7 +60,7 @@ test('G21 save_set に設計図と言葉を混ぜても変わらない', async (
   assert.deepEqual((await machine(user, set.id)).items, before)
 })
 
-test('言葉は1〜60字で、作り直す品はそのセットの物', async () => {
+test('言葉は1〜60字で、直す品はそのセットの物', async () => {
   const { user, set } = await draft()
   const other = await draft()
   for (const [words, itemId] of [['', undefined], ['あ'.repeat(61), undefined], ['カエル', other.set.items[0].id]]) {
