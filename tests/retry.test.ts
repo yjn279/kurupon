@@ -97,7 +97,7 @@ test('ほかの利用者の番号は断り、何も使わず、中身も返さ�
   const [owner, other] = [await registeredUser(), await registeredUser()]
   const set = await placeSet({ creator: owner })
   await earn(set, 75)
-  await giveCoins(owner, 1)
+  await giveCoins(owner, 3)
   await giveCoins(other, 2)
   const [capsule, machine, payout] = [randomUUID(), randomUUID(), randomUUID()]
   await call(owner, 'roll', { id: capsule, machine_id: set.id, pay: 'free' })

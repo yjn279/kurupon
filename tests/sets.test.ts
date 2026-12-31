@@ -153,7 +153,6 @@ test('G4 2つ目は残高2では始められず、残高3で同時に5つ始め�
   assert.equal(await coins(user), 0)
   assert.equal((await setsOf(user)).length, 2)
 
-  await giveCoins(user, 1)
   const set = await placeSet({ creator: user, status: 'draft' })
   const before = await coins(user)
   await call(user, 'save_set', { machine_id: set.id, draft: draftOf(set.items) })
