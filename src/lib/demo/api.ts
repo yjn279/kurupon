@@ -252,7 +252,13 @@ export function createApi(platform: Platform) {
   }
 
   /** AI が無いので、題材はテーマに番号を付けた物。おまかせは定番6個とシークレット1個 */
-  async function planSet(machineId: string, theme: string, standard?: number, secret?: number): Promise<Slot[]> {
+  async function planSet(
+    id: string,
+    machineId: string,
+    theme: string,
+    standard?: number,
+    secret?: number,
+  ): Promise<Slot[]> {
     await sleep(200 + Math.random() * 200)
     signedIn()
     const saved = state.sets.find((s) => s.id === machineId)?.slots
@@ -265,7 +271,6 @@ export function createApi(platform: Platform) {
       fail('invalid_set')
     if (Object.entries(state.makes).some(([id, m]) => m.setId === set.id && running.has(id))) fail('make_running')
     if (makesLeft(set.id) < SET_MAKES) fail('make_limit')
-    const id = platform.newId()
     state.makes[id] = { setId: set.id, done: false }
     running.add(id)
     save()

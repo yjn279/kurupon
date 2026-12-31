@@ -219,8 +219,8 @@ export function createApi(platform: Platform) {
     claimCoins: guard(claimCoins),
     watchPurchases,
     startSet: guard((id: string, name: string, color: string) => rpc('start_set', { id, name, color })),
-    planSet: guard((machineId: string, theme: string, standard?: number, secret?: number) =>
-      invoke<Slot[]>('plan-set', { machineId, theme, standard, secret }),
+    planSet: guard((id: string, machineId: string, theme: string, standard?: number, secret?: number) =>
+      invoke<Slot[]>('plan-set', { id, machineId, theme, standard, secret }),
     ),
     makeItem: guard((id: string, machineId: string, words: string, itemId?: string, secret?: boolean) =>
       invoke<Item>('make-item', { id, machineId, words, itemId, secret }),

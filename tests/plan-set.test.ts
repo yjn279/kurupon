@@ -22,7 +22,7 @@ async function send(user: User, name: 'plan-set' | 'make-item', body: object) {
   return { status: response.status, body: await response.json() }
 }
 const planSet = (user: User, machineId: string, theme: string, standard?: number, secret?: number) =>
-  send(user, 'plan-set', { machineId, theme, standard, secret })
+  send(user, 'plan-set', { id: randomUUID(), machineId, theme, standard, secret })
 const makeItem = (user: User, machineId: string, { words, secret }: { words: string; secret: boolean }) =>
   send(user, 'make-item', { id: randomUUID(), machineId, words, secret })
 
@@ -118,6 +118,19 @@ test('題材が決まらなかった回は、答えが返った時だけ数え�
   }
   // 指定と違う数
   assert.deepEqual((await planSet(user, set.id, themed('[定番6]'), 5)).body, { error: 'make_unusable' })
+})
+
+test('決まらなかった返事が届かず送り直しても、AI を呼ぶのも数えるのも1回', async () => {
+  const { user, set } = await draft()
+  for (const [mark, error] of [['[断る]', 'words_refused'], ['[重なり]', 'make_unusable']] as const) {
+    const theme = themed(mark)
+    const request = { id: randomUUID(), machineId: set.id, theme }
+    const first = await send(user, 'plan-set', request)
+    assert.deepEqual(first.body, { error }, mark)
+    assert.deepEqual(await send(user, 'plan-set', request), first, mark)
+    assert.equal((await asked(theme)).length, 1, mark)
+  }
+  assert.equal((await machine(user, set.id)).makesLeft, 18)
 })
 
 test('同時に2回頼んでも AI に届くのは1回で、作っている間は審査に出せず、送り直すと同じ題材', async () => {

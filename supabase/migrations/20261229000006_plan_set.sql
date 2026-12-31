@@ -9,6 +9,7 @@ alter table public.sets
   add check ((theme is null) = (slots is null));
 
 -- null なら AI を呼んで決める。決まったセットには、引数を読まずに保存した題材を返す。
+-- 答えが返って決まらなかった回の番号なら {"error": エラー名} を返し、送り直しを2回に数えない。
 -- 残りの回数が1台分の最大（10回）に足りなければ make_limit。作っている途中の回があれば make_running。standard と secret は個数の指定で、省くと AI が決める
 create function public.begin_plan(
   id uuid, user_id uuid, machine_id uuid, theme text, standard int default null, secret int default null
@@ -17,6 +18,7 @@ language plpgsql set search_path = ''
 as $$
 declare
   saved jsonb;
+  answered text;
 begin
   -- 行を押さえて、同じセットの呼び出しを順番に確かめる
   select s.slots into saved from public.sets s
@@ -27,6 +29,11 @@ begin
   end if;
 
   perform public.lock_editable_set(user_id, machine_id);
+  select m.error into answered from public.makes m
+  where m.id = begin_plan.id and m.set_id = machine_id and m.done_at is not null;
+  if found then
+    return jsonb_build_object('error', answered);
+  end if;
   if exists (select from public.items i where i.set_id = machine_id)
     or coalesce(char_length(begin_plan.theme), 0) not between 1 and 60
     or begin_plan.standard not between 5 and 8
@@ -42,6 +49,8 @@ begin
   if public.makes_left(machine_id) < 10 then
     raise exception 'make_limit';
   end if;
+  -- 同じ番号の行が残っていれば、途中で止まった回。始めからやり直す
+  delete from public.makes m where m.id = begin_plan.id and m.set_id = machine_id;
   insert into public.makes (id, set_id) values (begin_plan.id, machine_id);
   return null;
 end

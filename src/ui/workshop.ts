@@ -172,7 +172,7 @@ async function run({ id, machineId, words, itemId, secret, plan, sent }: Job) {
   let result: (jobs: Job[]) => Job[]
   try {
     if (plan) {
-      const slots = await ask(() => planSet(machineId, words, plan.standard, plan.secret))
+      const slots = await ask(() => planSet(id, machineId, words, plan.standard, plan.secret))
       // 題材の受け取りと、席ごとの頼み事の登録は、1回の保存で行う
       result = (jobs) =>
         jobs.flatMap((job) =>

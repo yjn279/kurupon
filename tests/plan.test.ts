@@ -102,19 +102,19 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   const machine = async () => (await app.listMachines()).find((m) => m.id === set)!
   assert.equal((await machine()).theme, null)
 
-  await fails(app.planSet(set, ''), 'invalid_set')
-  await fails(app.planSet(set, 'あ'.repeat(61)), 'invalid_set')
-  await fails(app.planSet(set, '風呂', 4), 'invalid_set')
-  await fails(app.planSet(set, '風呂', 9), 'invalid_set')
-  await fails(app.planSet(set, '風呂', 5, 3), 'invalid_set')
+  await fails(app.planSet(platform.newId(), set, ''), 'invalid_set')
+  await fails(app.planSet(platform.newId(), set, 'あ'.repeat(61)), 'invalid_set')
+  await fails(app.planSet(platform.newId(), set, '風呂', 4), 'invalid_set')
+  await fails(app.planSet(platform.newId(), set, '風呂', 9), 'invalid_set')
+  await fails(app.planSet(platform.newId(), set, '風呂', 5, 3), 'invalid_set')
 
   // 同時に2回頼むと片方は作っている途中で、送り直すと同じ題材
   const theme = 'あ'.repeat(60)
-  const both = await Promise.allSettled([app.planSet(set, theme), app.planSet(set, theme)])
+  const both = await Promise.allSettled([app.planSet(platform.newId(), set, theme), app.planSet(platform.newId(), set, theme)])
   const [made] = both.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
   assert.deepEqual(both.flatMap((r) => (r.status === 'rejected' ? [r.reason.code] : [])), ['make_running'])
   assert.deepEqual(read(made, { standard: 6, secret: 1 }), made)
-  assert.deepEqual(await app.planSet(set, '別のテーマ', 8, 0), made)
+  assert.deepEqual(await app.planSet(platform.newId(), set, '別のテーマ', 8, 0), made)
   assert.equal((await machine()).theme, theme)
   assert.equal((await machine()).makesLeft, 20)
 
@@ -132,9 +132,9 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   await app.buyCoins(10)
   await app.startSet('second', '指定', '#193fff')
   await app.makeItem('plus', 'second', 'いす')
-  await fails(app.planSet('second', 'お風呂'), 'invalid_set')
+  await fails(app.planSet(platform.newId(), 'second', 'お風呂'), 'invalid_set')
   await app.startSet('third', '指定', '#193fff')
-  const chosen = await app.planSet('third', 'お風呂', 8, 2)
+  const chosen = await app.planSet(platform.newId(), 'third', 'お風呂', 8, 2)
   assert.deepEqual(read(chosen, { standard: 8, secret: 2 }), chosen)
 
   // 残りが1台分の10回に足りない機械では始められない。20回のうち11回を使った状態を、端末の保存に作る
@@ -143,6 +143,6 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   for (let i = 0; i < 11; i++) kept.makes[`used-${i}`] = { setId: 'used', done: true }
   stored.set('kurupon-demo', JSON.stringify(kept))
   app = createApi(platform)
-  await fails(app.planSet('used', 'お風呂'), 'make_limit')
+  await fails(app.planSet(platform.newId(), 'used', 'お風呂'), 'make_limit')
   assert.equal((await app.listMachines()).find((m) => m.id === 'used')!.makesLeft, 9)
 })
