@@ -259,7 +259,11 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
   for (const entry of pieces) {
     const { piece, node, lit } = entry
     const { finish = 'matte', print, touch = 0, lamp, label } = piece.look
-    if (silhouette && print) continue
+    if (silhouette && print) {
+      // 仕掛けの支点は組から作るので、印刷だけの組も残す
+      if (node?.userData.joint) hostOf(node)
+      continue
+    }
     const { rest, batches } = hostOf(node)
     const geometry = piece.geometry.clone()
     const { position } = geometry.attributes

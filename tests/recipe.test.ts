@@ -356,3 +356,14 @@ test('見本版の設計図は、すべて通る', () => {
   assert.ok(found.length > 35)
   found.forEach(checkRecipe)
 })
+
+test('仕掛けの先頭の組が印刷だけでも、影で組んで動かせる', () => {
+  const data: Recipe = {
+    v: 3,
+    acts: [{ do: 'swing', g: ['mark', 'lid'], r: [0, 0, 20] }],
+    paint: BASE.paint,
+    groups: [{ id: 'mark' }, { id: 'lid' }],
+    parts: [ball(), ball({ g: 'mark', role: 'print', p: [0, 0, 10] }), ball({ g: 'lid', p: [0, 10, 0] })],
+  }
+  buildToy(data, { silhouette: true }).move(0, 1)
+})
