@@ -408,3 +408,15 @@ test('仕掛けの先頭の組が印刷だけでも、影で組んで動かせ�
   }
   buildToy(data, { silhouette: true }).move(0, 1)
 })
+
+test('組をへこませる仕掛けは、支点から遠い部品の広がりも見る', () => {
+  const far = (away: number): Recipe => ({
+    v: 3,
+    acts: [{ do: 'squish', g: ['arm'] }],
+    paint: BASE.paint,
+    groups: [{ id: 'arm', p: [0, away, 0] }],
+    parts: [ball(), ball({ g: 'arm', d: [2, 2, 2], p: [0, -away, 0] })],
+  })
+  checkRecipe(far(30))
+  assert.throws(() => checkRecipe(far(150)), /動いた姿の大きさ/)
+})

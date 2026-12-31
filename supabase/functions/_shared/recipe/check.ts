@@ -135,13 +135,15 @@ const nonzero = (values: number[] | undefined) => values?.some(Boolean) === true
 type Span = [low: Point, high: Point]
 
 /** span の中の点が、pivot を支点にした仕掛けで通りうる範囲を、広めに見積もる。
-    へこむ、入れ替わる、光る仕掛けは、ほとんど広がらないので数えない */
+    入れ替わる仕掛けと光る仕掛けは、広がらない */
 function swept([low, high]: Span, pivot: Point, { do: motion, r = [0, 0, 0], p = [0, 0, 0] }: Act): Span {
-  if (motion !== 'swing' && motion !== 'open' && motion !== 'spin') return [low, high]
+  if (motion === 'swap' || motion === 'light') return [low, high]
   // 回る角度は3成分の和を超えない。spin は1周する
   const turn = motion === 'spin' ? 180 : Math.min(180, r.reduce((sum, v) => sum + Math.abs(v), 0))
   const shift = motion === 'spin' ? 0 : Math.hypot(...p)
   const radius = Math.hypot(...pivot.map((o, axis) => Math.max(Math.abs(low[axis] - o), Math.abs(high[axis] - o))))
+  // へこむ点は、支点からの距離の4分の1より遠くへは動かない
+  if (motion === 'squish') return [low.map((v) => v - radius / 4), high.map((v) => v + radius / 4)]
   // 回った点は、元の場所から弦の長さより遠くへ行かず、支点から radius より遠くへも行かない
   const chord = 2 * radius * Math.sin((turn * Math.PI) / 360)
   return [
