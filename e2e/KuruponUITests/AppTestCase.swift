@@ -162,7 +162,7 @@ class AppTestCase: XCTestCase {
     }
 
     /// 時計の出る上端を除いた、画面の小さな写し。
-    private func pixels() -> [UInt8] {
+    func pixels() -> [UInt8] {
         let image = XCUIScreen.main.screenshot().image.cgImage!
         let top = image.height / 12
         let body = image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: image.height - top))!

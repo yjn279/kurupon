@@ -413,6 +413,9 @@ async function look(page, shoot) {
   const [before, turned] = [await picture(page), await swipe(page, 90).then(() => picture(page))]
   assert.notEqual(turned, before)
   await shoot('item-turned')
+  await say(page, '回して見る')
+  await page.waitForTimeout(3000)
+  assert.notEqual(await picture(page), turned)
   await say(page, 'さわる')
   await page.waitForTimeout(1500)
 }
@@ -679,6 +682,27 @@ async function review(page, shoot, machine) {
   assert.deepEqual(payouts, [{ yen: 3000 }])
   await tap(page, '閉じる')
   await wait(page, '収益　0円')
+
+  // 仕掛けが2か所の品「なると増し」を持たせて、2つ目も読み上げから押せることを確かめる
+  await database('capsules', (capsules) =>
+    capsules.insert({
+      item_id: '00000000-0000-4000-8000-000000002005',
+      owner_id: creator_id,
+      opened_at: new Date().toISOString(),
+    }),
+  )
+  await tab(page, 'たな')
+  await page.getByRole('button', { name: 'なると増し' }).tap()
+  await wait(page, 'もうひとつ、さわる')
+  // 出た時の知らせの動きが終わるまで待つ
+  await page.waitForTimeout(1500)
+  const rest = await picture(page)
+  await say(page, 'もうひとつ、さわる')
+  await page.locator('button[aria-pressed="true"]', { hasText: 'もうひとつ、さわる' }).waitFor()
+  await page.waitForTimeout(1500)
+  assert.notEqual(await picture(page), rest)
+  await tap(page, 'もどる')
+  await tab(page, 'つくる')
 }
 
 /** 2台目はコイン1枚。始まったか分からないまま戻り、もう一度始めても、1枚で1台 */

@@ -267,15 +267,19 @@ final class KuruponUITests: AppTestCase {
         XCTAssertTrue(isPressed("もうひとつ、さわる"))
     }
 
-    /// やわらかい品を押し続ける。指を置いている間の画像は、別の列から撮る。
+    /// やわらかい品を押し続けると、へこみ、離すと元に戻る。指を置いている間の画像は、別の列から撮る。
     func test8Squish() throws {
         try launchOwning(["00000000-0000-4000-8000-000000002004"])
         tap(tab("たな"))
         openItem("喫茶店の固めプリン")
+        measurePictures("知らせの動きが止まる")
         shot("8-01-before")
+        let before = pixels()
+        var pressed = before
         let held = expectation(description: "押している間の画像")
         DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) {
             self.shot("8-02-held")
+            pressed = self.pixels()
             held.fulfill()
         }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.61)).press(forDuration: 3)
@@ -283,5 +287,8 @@ final class KuruponUITests: AppTestCase {
         wait(for: [held], timeout: 10)
         Thread.sleep(forTimeInterval: 1.5)
         shot("8-04-after")
+        // シミュレーターは音の出力の開始が固まると、描画も十数秒止まる。それより長く待つ
+        XCTAssertNotEqual(pressed, before, "押している間の絵が変わりません。記録に「Start: RPC timeout」があれば、音の出力の固まりで描画が止まっています")
+        waitUntil("離した後、へこみが戻った絵（音の出力の固まりより長く待っても戻らないので、アプリの不具合）") { pixels() == before }
     }
 }
