@@ -179,14 +179,19 @@ type Host = {
   batches: Map<string, { look: Look; lit: boolean; soft: boolean; list: T.BufferGeometry[] }>
 }
 
+/** 見えている部分を囲む箱。alt の組は、休みの姿では隠れている */
+export function shownBox(object: T.Object3D) {
+  object.updateWorldMatrix(true, true)
+  const box = new T.Box3()
+  object.traverseVisible((part) => {
+    if ('geometry' in part) box.expandByObject(part, true)
+  })
+  return box
+}
+
 /** 部品の木を、描ける立体にまとめる */
 export function assemble(source: T.Group, { silhouette = false } = {}): Model {
-  // 休みの姿で見える部品を囲む
-  source.updateMatrixWorld(true)
-  const whole = new T.Box3()
-  source.traverseVisible((piece) => {
-    if (piece instanceof Piece) whole.expandByObject(piece, true)
-  })
+  const whole = shownBox(source)
   const middle = whole.getCenter(new T.Vector3())
   source.position.sub(new T.Vector3(middle.x, whole.min.y, middle.z))
   source.updateMatrixWorld(true)
@@ -482,7 +487,6 @@ export function buildToy(recipe: Recipe, options?: { silhouette?: boolean }): To
   }
   function react(progress: number) {
     if (recipe.acts) return
-
     const t = Math.max(0, Math.min(1, progress))
     const strength = t < 1 ? Math.sin(t * Math.PI) : 0
     if (recipe.touch === 'rock') object.rotation.z = 0.16 * Math.cos(3.5 * Math.PI * t) * strength
@@ -505,7 +509,7 @@ export function buildToy(recipe: Recipe, options?: { silhouette?: boolean }): To
 export type Touch = { act: number; at: T.Vector3; normal: T.Vector3 }
 
 /** 指の先と、そのまわり。指の当たりの半径を1とする */
-const FINGER: [x: number, y: number][] = [
+const FINGERTIP: [x: number, y: number][] = [
   [0, 0],
   ...[0.5, 1].flatMap((far) =>
     Array.from({ length: 8 }, (_, i): [number, number] => [
@@ -531,7 +535,7 @@ export function pick(object: T.Object3D, acts: Act[], ray: (x: number, y: number
   object.updateMatrixWorld(true)
   const whole = acts.findIndex(({ g }) => !g)
   let body: Touch | null = null
-  for (const [x, y] of FINGER) {
+  for (const [x, y] of FINGERTIP) {
     const hit = surface(object, ray(x, y))
     if (!hit) continue
     const { act, at, normal } = hit
@@ -546,7 +550,7 @@ export function spot({ object, joints }: Toy, act: number, eye: T.Vector3): Touc
   object.updateMatrixWorld(true)
   const own = joints.filter(({ userData, visible }) => userData.act === act && visible)
   const box = new T.Box3()
-  for (const part of own.length ? own : [object]) box.expandByObject(part)
+  for (const part of own.length ? own : [object]) box.union(shownBox(part))
   const center = box.getCenter(new T.Vector3())
   const toward = center.clone().sub(eye).normalize()
   const hit = surface(object, new T.Ray(eye, toward))

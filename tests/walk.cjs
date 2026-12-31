@@ -13,8 +13,23 @@ const [, , shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
 /** この環境では立体を CPU で描くので、長く待つ */
 const DRAWING = 600_000
 
-/** ページが描画に使う文脈を、止めたり戻したりできるように控える */
+/** ページが描画に使う文脈を、止めたり戻したりできるように控える。予約した次の描画も数える */
 function holdDrawing() {
+  const request = window.requestAnimationFrame.bind(window)
+  const cancel = window.cancelAnimationFrame.bind(window)
+  window.scheduled = new Set()
+  window.requestAnimationFrame = (run) => {
+    const id = request((time) => {
+      window.scheduled.delete(id)
+      run(time)
+    })
+    window.scheduled.add(id)
+    return id
+  }
+  window.cancelAnimationFrame = (id) => {
+    window.scheduled.delete(id)
+    cancel(id)
+  }
   const get = HTMLCanvasElement.prototype.getContext
   HTMLCanvasElement.prototype.getContext = function (type, ...args) {
     const context = get.call(this, type, ...args)
@@ -30,7 +45,12 @@ function holdDrawing() {
  * 見えている1枚のそれぞれが、触らなくても止まる前と同じ絵に戻る
  */
 async function interrupt(page) {
-  await page.waitForFunction(() => document.getAnimations().every(({ playState }) => playState === 'finished'))
+  // 手を離した後の動きは描画の予約で進むので、予約が無くなるまで待つ。確かめる側は時間の間隔で見て、予約を増やさない
+  await page.waitForFunction(
+    () => !window.scheduled.size && document.getAnimations().every(({ playState }) => playState === 'finished'),
+    undefined,
+    { timeout: DRAWING, polling: 100 },
+  )
   const same = await page.evaluate(async () => {
     const shown = [...document.querySelectorAll('canvas')].filter(
       (canvas) => canvas.width && canvas.checkVisibility({ visibilityProperty: true }),

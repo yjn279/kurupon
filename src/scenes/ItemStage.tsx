@@ -98,7 +98,7 @@ export default function ItemStage(props: Props) {
   /** 押せる品の、沈んだ割合と、指を置いているか */
   const pressed = useRef({ depth: 0, held: false })
   /** 仕掛けごとの、動き終わった後の値。開いた、入れ替わったは 1 */
-  const acting = useRef([0, 0])
+  const settled = useRef([0, 0])
   /** 仕掛けごとの、傾きを除いた今の値 */
   const values = useRef([0, 0])
   /** 開いている、替わっている。読み上げに伝える */
@@ -264,7 +264,7 @@ export default function ItemStage(props: Props) {
     direction.current = { ...TOY_VIEW }
     values.current = [0, 0]
     pressed.current = { depth: 0, held: false }
-    acting.current = [0, 0]
+    settled.current = [0, 0]
     setOn([false, false])
     dented.current = null
     turning.current = null
@@ -405,28 +405,29 @@ export default function ItemStage(props: Props) {
   /** 仕掛けを小さく動かす。開いた、替わったは変えない。動きを減らす設定では、その姿を短く見せて戻す */
   function hint() {
     const { acts, touch } = latest.current.item!.recipe
-    if (!acts && touch !== 'press') return
-    hinting.current = true
+    hinting.current = !!acts || touch === 'press'
+    if (!hinting.current) return
     acts?.forEach(({ do: kind }, i) => {
       if (kind === 'squish') dented.current = spot(toy.current!.model, i, toy.current!.ray(0, 0).origin)
     })
     /** amount は 0 が今の姿、1 がいちばん知らせる姿。bounce は、戻りに弾みを付ける値 */
-    const show = (amount: number, bounce: number, still: boolean) => {
+    const nudge = (amount: number, bounce: number, still: boolean) => {
       if (!acts) return sink(0.6 * amount)
       acts.forEach(({ do: kind }, i) => {
         const value = HINT[kind] * (kind === 'swing' || kind === 'squish' ? bounce : amount)
-        put(i, Math.abs(acting.current[i] - value))
+        // 開いた、替わった仕掛けは、動き終わった姿から戻す向きに動かす
+        put(i, settled.current[i] ? 1 - value : value)
       })
       toy.current!.draw(!still || turning.current === 'hand')
     }
     const done = () => {
       hinting.current = false
-      show(0, 0, true)
+      nudge(0, 0, true)
     }
     if (reduceMotion) {
-      show(1, 1, false)
+      nudge(1, 1, false)
       moving.wait(motion.touch, done)
-    } else moving.animate(motion.touch, (t) => (t < 1 ? show(Math.sin(Math.PI * t), CURVES.swing(t), false) : done()))
+    } else moving.animate(motion.touch, (t) => (t < 1 ? nudge(Math.sin(Math.PI * t), CURVES.swing(t), false) : done()))
   }
   /** 場所を知らせる動きの途中なら、やめて元の姿にする */
   function quiet() {
@@ -508,7 +509,7 @@ export default function ItemStage(props: Props) {
   }
   function look() {
     turning.current = 'coast'
-    act(0)
+    reactAt(0)
     let last = 0
     animate(motion.look, (t) => {
       const now = 45 * ease(t)
@@ -517,7 +518,7 @@ export default function ItemStage(props: Props) {
     })
   }
   /** 反応の途中の姿。0.5 でいちばん大きく動き、0 と 1 で元に戻る。squash は着地でつぶれた割合 */
-  function act(progress: number, squash = 0, still = progress === 1) {
+  function reactAt(progress: number, squash = 0, still = progress === 1) {
     const { model, draw } = toy.current!
     model.react(progress)
     settle()
@@ -526,16 +527,16 @@ export default function ItemStage(props: Props) {
   }
   /** 仕掛けを、動き終わった姿にそろえる */
   function settle() {
-    item!.recipe.acts?.forEach((_, i) => put(i, acting.current[i]))
+    item!.recipe.acts?.forEach((_, i) => put(i, settled.current[i]))
   }
   /** 仕掛け i を1回動かす。開いた物と替わった物は、もう一度で休みへ戻る */
   function work(i: number) {
     const kind = item!.recipe.acts![i].do
     ready()
-    const from = acting.current[i]
+    const from = settled.current[i]
     if (kind === 'open' || kind === 'swap') {
-      acting.current[i] = 1 - from
-      setOn(acting.current.map(Boolean))
+      settled.current[i] = 1 - from
+      setOn(settled.current.map(Boolean))
     }
     /** value の姿を短く見せて、休みへ戻す */
     const glimpse = (value: number, then?: () => void) => {
@@ -591,14 +592,14 @@ export default function ItemStage(props: Props) {
     }
   }
   /** 指を置いた所をへこませ、指を離すまで保つ。動きを減らす設定では、浅くへこむ */
-  const depth = reduceMotion ? 0.4 : 1
+  const deepest = reduceMotion ? 0.4 : 1
   function squeeze(touch: Touch) {
     ready()
     dented.current = touch
     squeezed.current = false
     moving.animate(
       motion.press,
-      (t) => frame(touch.act, depth * ease(t)),
+      (t) => frame(touch.act, deepest * ease(t)),
       () => {
         squeezed.current = true
         feel('soft', 'squash')
@@ -620,12 +621,12 @@ export default function ItemStage(props: Props) {
         return
       }
       // 行き過ぎてふくらみ、揺り返して止まる
-      moving.animate(motion.touch, (t) => frame(i, depth * CURVES.squish(0.3 + 0.7 * t), t === 1))
+      moving.animate(motion.touch, (t) => frame(i, deepest * CURVES.squish(0.3 + 0.7 * t), t === 1))
     }
     if (!squeezed.current) feel('soft', 'squash')
     // 沈みきる前に離したら、沈みきってから戻る
-    if (from === depth) rise()
-    else moving.animate(motion.press, (t) => frame(i, from + (depth - from) * ease(t)), rise)
+    if (from === deepest) rise()
+    else moving.animate(motion.press, (t) => frame(i, from + (deepest - from) * ease(t)), rise)
   }
   /** 仕掛けの無い品は、どこに触れても全体が反応する */
   function react() {
@@ -642,17 +643,17 @@ export default function ItemStage(props: Props) {
     animate(
       motion.touch,
       (t) => {
-        act(reduceMotion ? 0.5 : t)
+        reactAt(reduceMotion ? 0.5 : t)
         // 揺れて足元に戻るたびに、床が鳴る
         const passed = Math.floor(3.5 * t + 0.5)
         if (touch === 'rock' && passed > swings && t < 1) feel('soft')
         swings = passed
       },
       (end) => {
-        if (reduceMotion) wait(motion.touch, () => act(1), end)
+        if (reduceMotion) wait(motion.touch, () => reactAt(1), end)
         if (touch !== 'hop') return
         feel('pop', 'bounce')
-        animate(motion.land, (t) => act(1, 0.09 * Math.sin(Math.PI * t ** 0.6), t === 1), undefined, end)
+        animate(motion.land, (t) => reactAt(1, 0.09 * Math.sin(Math.PI * t ** 0.6), t === 1), undefined, end)
       },
     )
   }
@@ -671,7 +672,7 @@ export default function ItemStage(props: Props) {
   }
   function sink(depth: number) {
     pressed.current.depth = depth
-    act(Math.asin(depth) / Math.PI, 0, depth === 0)
+    reactAt(Math.asin(depth) / Math.PI, 0, depth === 0)
   }
   /** 離す。沈みきる前なら、沈みきってから戻る */
   function release() {
@@ -758,7 +759,7 @@ export default function ItemStage(props: Props) {
         }
         // 離したときの速さから始め、だんだん遅くする。強くはじくほど、長く回る
         turning.current = 'coast'
-        act(0)
+        reactAt(0)
         let last = 0
         animate(time, (t) => {
           const now = motion.coast * (1 - Math.exp((-t * time) / motion.coast))

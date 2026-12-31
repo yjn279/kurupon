@@ -2,7 +2,7 @@
 import * as T from 'three'
 import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
 import { MACHINE_COLORS } from './machineColors.ts'
-import { assemble, Piece, toPieces, type Model } from './model.ts'
+import { assemble, Piece, shownBox, toPieces, type Model } from './model.ts'
 import { RADIUS, START } from './pile.ts'
 import { drum, plate, spin, tube, type Point2, type Point3 } from './shapes.ts'
 import type { View } from './studio.ts'
@@ -137,7 +137,7 @@ export function buildMouth(color: string) {
 /** 台の上の見本。平たい品は、手前へ少し傾けて上の面を見せる */
 function sample(parent: T.Object3D, recipe: Recipe) {
   const toy = toPieces(recipe)
-  const box = new T.Box3().setFromObject(toy, true)
+  const box = shownBox(toy)
   const size = box.getSize(new T.Vector3())
   const middle = box.getCenter(new T.Vector3())
   const lean = size.y < size.x * 0.65 ? 20 : 0
