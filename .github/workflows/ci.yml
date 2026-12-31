@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# 本番用として確かめる。配らないので版は 0.0.0。両方の版のまとめは npm test が書き出す
+env:
+  APP_VARIANT: live
+  APP_VERSION: 0.0.0
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -37,7 +42,6 @@ jobs:
           npm run store > store.log 2>&1 &
           curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/auth/revoked
       - run: npm test
-      - run: npx expo export --platform ios
       - name: 失敗の手がかりを出す
         if: failure()
         run: |
