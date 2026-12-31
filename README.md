@@ -5,23 +5,74 @@ Expo（iPhone）と Supabase でできている。画面は `src/lib` の型つ�
 
 ## 2つの版
 
-同じコードから、環境変数 `APP_VARIANT`（必須）で、どちらかを作る。版の番号は `APP_VERSION`（必須）で指定する。
+1つのコードから、本番用と見本版を作る。画面は同じ。
 
 | `APP_VARIANT` | 中身 |
 |---|---|
 | `live` | 本番用。Supabase のサーバーにつながる |
-| `demo` | 見本版。サーバー無しで、端末の中だけで動く。iPhone だけ |
+| `demo` | 見本版。サーバー無しで、端末の中だけで動く。Apple でのサインインはすぐ済み、コインを買ってもお金はかからない。iPhone だけ |
 
-## 起動
+どちらを作るかは環境変数 `APP_VARIANT`、アプリの版の番号は `APP_VERSION` で指定する。どちらもいつも必須で、配らないビルドの版は `0.0.0` にする。見本版では、`src/lib` のうちサーバーと端末の機能を呼ぶファイルが、`src/lib/demo` の同じ名前のファイルに差し替わる（`metro.config.js`）。
 
-本番用の起動。Node 22.18 以上と Docker が要る。
+Node 22.18 以上が要る。はじめに `npm install` を実行する。
+
+## 見本版
+
+Mac と Xcode（iPhone 17 のシミュレーターを含む）、CocoaPods が要る。
+
+### 起動
 
 ```sh
-npm install
+APP_VARIANT=demo APP_VERSION=0.0.0 npx expo run:ios
+```
+
+### 確かめる
+
+```sh
+npm run typecheck
+node --test tests/bundle.test.ts   # 2つの版のまとめに、相手の版の処理が入らないこと
+e2e/run.sh                         # シミュレーターで全部の流れを操作する
+e2e/run.sh test1Roll               # 指定した流れだけ
+```
+
+`e2e/run.sh` は、専用のシミュレーター「Kurupon iPhone 17」を（無ければ作って）使い、ビルド、導入、操作の確認まで行う。コミットしていない変更も含める。アプリの中身が変わらなければ、ビルドは飛ばす。画像とログの場所は、終わりに表示される。表示される時間はシミュレーターでの値で、iPhone の値ではない。
+
+### TestFlight へ送る
+
+初めての1回だけ、Apple の側を用意する。
+
+1. [Identifiers](https://developer.apple.com/account/resources/identifiers) に `com.yjn279.kurupon` を「Sign in with Apple」を付けて登録する
+2. [App Store Connect](https://appstoreconnect.apple.com/apps) で、そのバンドル ID の App を新しく作る
+3. App Store Connect の API キー（`.p8` のファイル）を作る
+
+次の環境変数を設定して、版を `0.<minor>.<patch>` の形で指定して実行する。`0.0.0` は送れない。
+
+| 名前 | 中身 |
+|---|---|
+| `ASC_KEY_ID` | API キーの ID |
+| `ASC_ISSUER_ID` | API キーの Issuer ID |
+| `ASC_KEY_PATH` | `.p8` のファイルの場所 |
+| `EXPO_APPLE_TEAM_ID` | 開発チームの ID |
+
+```sh
+scripts/release.sh 0.1.0
+```
+
+送るのは、いまの HEAD のコミット済みの中身。ビルド番号は自動で次の番号になり、App Store Connect の処理が終わるまで待つ。
+
+## 本番用
+
+### 起動
+
+Docker が要る。
+
+```sh
 npm run server   # 手元の Supabase を空の状態から起動する（データは毎回消える）
 npm run store    # Apple と Claude API の代役（http://127.0.0.1:8787）。起動したままにする
 npm run demo     # 手元のサーバーに、確認用の機械1台、審査待ち1つ、交換2件を入れる
 ```
+
+`npm run demo` は本番用のサーバーに確認用のデータを入れる命令で、見本版（`APP_VARIANT=demo`）とは別の物。
 
 `.env.example` を `.env` に写し、`EXPO_PUBLIC_SUPABASE_URL` と `EXPO_PUBLIC_SUPABASE_KEY` に `npx supabase status` の API URL と Publishable key を入れてから、確認用の Web 版を開く。
 
@@ -31,7 +82,7 @@ npx expo start --web
 
 止めるときは `npx supabase stop --no-backup`。
 
-## 試験
+### 確かめる
 
 `npm run server` と `npm run store` を動かした状態で実行する。
 
@@ -55,7 +106,7 @@ npm run walk           # 画像は dist/walk に残る
 
 やり直すときは `npm run server` から始める。立体を CPU で描く環境では20分ほどかかる。画像の置き場所と Web 版の URL は `npm run walk -- <置き場所> <URL>` で変えられる。
 
-## 確認用の代役
+### 確認用の代役
 
 Web 版は iPhone の機能を代役に置き換える。Web 版は公開しない。
 
@@ -73,11 +124,22 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 | `[無応答]` | `make_failed`（約45秒後） | 減らない |
 | `[遅い]` | なし（1.5秒後に答える） | 減る |
 
-## 本番の設定
+### ビルドと提出
 
-### アプリ
+Expo の口座と、Apple Developer Program への加入が要る。ビルドは Expo のサーバー（EAS）で行い、送ったビルドは、処理が終わると TestFlight に出る。
 
-`eas env:set` でビルドの環境に入れる（「ビルドと提出」）。`APP_ENV=production`（`eas.json` の production）では、欠けているとビルドが失敗する。
+`eas` の命令は手元でも `app.config.ts` を読むので、先に版の種類と番号を指定する。
+
+```sh
+export APP_VARIANT=live APP_VERSION=<版>
+npm install --global eas-cli
+eas login
+eas init   # EAS にアプリを登録する
+```
+
+`app.config.ts` は自動で書き換わらないので、`eas init` が示すプロジェクトの ID を `extra` に `eas: { projectId: '<ID>' }` として書き足し、コミットする。
+
+次の値を `eas env:set` で1つずつビルドの環境に入れる。`APP_VARIANT` と `APP_ENV=production` は `eas.json` の production が指定する。`APP_ENV=production` では、値が欠けているとビルドが失敗する。
 
 | 名前 | 値 |
 |---|---|
@@ -89,6 +151,27 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 | `EXPO_PUBLIC_OPERATOR_PHONE` | 運営者の電話番号 |
 | `EXPO_PUBLIC_OPERATOR_EMAIL` | 問い合わせ先のメール |
 | `EXPO_PUBLIC_TERMS_START` | 利用規約が始まる日。`2027-01-31` の形。日付でなければビルドが失敗する |
+
+値を入れたら、ビルドして App Store Connect へ送る。
+
+```sh
+eas env:set --environment production --visibility plaintext --name <名前> --value '<値>'
+eas build --platform ios --profile production   # Apple の口座でのサインインを求められる
+eas submit --platform ios
+```
+
+`eas submit` は、App Store Connect にアプリが無ければ作る。
+
+## GitHub Actions
+
+Pull Request と main への push ごとに、秘密の値を使わずに次の2つが流れる。
+
+| 仕事 | 中身 |
+|---|---|
+| `test` | 型の確認と、手元の Supabase と代役を起動しての `npm test`（2つの版のまとめを含む） |
+| `walk` | 手元のサーバーに確認用のデータを入れ、Web 版の画面の通しの確認（`npm run walk`）。失敗すると画像とログが残る |
+
+## 本番の設定
 
 ### Edge Function
 
@@ -129,31 +212,6 @@ TOKEN=$(curl -s "$URL/auth/v1/signup" -H "apikey: $KEY" -H 'Content-Type: applic
 curl -s -X PUT "$URL/auth/v1/user" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"email":"<組織に入っていないメールアドレス>","password":"check-password-1234"}'
 ```
-
-### ビルドと提出
-
-Expo の口座と、Apple Developer Program への加入が要る。ビルドは Expo のサーバー（EAS）で行う。
-
-`eas` の命令は手元でも `app.config.ts` を読むので、先に版の種類と番号を指定する。
-
-```sh
-export APP_VARIANT=live APP_VERSION=<版>
-npm install --global eas-cli
-eas login
-eas init   # EAS にアプリを登録する
-```
-
-`app.config.ts` は自動で書き換わらないので、`eas init` が示すプロジェクトの ID を `extra` に `eas: { projectId: '<ID>' }` として書き足し、コミットする。
-
-「アプリ」の表の値を1つずつ入れてから、ビルドして App Store Connect へ送る。
-
-```sh
-eas env:set --environment production --visibility plaintext --name <名前> --value '<値>'
-eas build --platform ios --profile production   # Apple の口座でのサインインを求められる
-eas submit --platform ios
-```
-
-`eas submit` は、App Store Connect にアプリが無ければ作る。送ったビルドは、処理が終わると TestFlight に出る。
 
 ### App Store Connect と Claude Console
 

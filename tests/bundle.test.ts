@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 
-type SourceMap = { sources: string[] } | { sections: { map: { sources: string[] } }[] }
+type SourceMap = { sections: { map: { sources: string[] } }[] }
 
 /** iPhone 向けに書き出して、まとめの元ファイルの一覧を返す */
 function sources(t: TestContext, variant: 'demo' | 'live') {
@@ -25,8 +25,7 @@ function sources(t: TestContext, variant: 'demo' | 'live') {
   const maps = readdirSync(out, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.map'))
   return maps.flatMap((file) => {
     const map: SourceMap = JSON.parse(readFileSync(join(out, file), 'utf8'))
-    // 地図は、1つにまとまった形と、区切りに分かれた形がある
-    return 'sections' in map ? map.sections.flatMap((section) => section.map.sources) : map.sources
+    return map.sections.flatMap((section) => section.map.sources)
   })
 }
 

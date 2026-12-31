@@ -10,7 +10,7 @@ fail() {
 }
 
 version=${1:-}
-[[ $version =~ ^0(\.(0|[1-9][0-9]*)){2}$ ]] || fail '使い方: scripts/release.sh 0.<minor>.<patch>'
+[[ $version =~ ^0(\.(0|[1-9][0-9]*)){2}$ && $version != 0.0.0 ]] || fail '使い方: scripts/release.sh 0.<minor>.<patch>'
 missing=
 for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH EXPO_APPLE_TEAM_ID; do
   [[ -n ${!name:-} ]] || missing="$missing $name"

@@ -1,4 +1,4 @@
-// 見本用のサーバーの代役。決まりは supabase/migrations と同じで、状態はページの中に持つ
+// 見本用のサーバーの代役。決まりは supabase/migrations と同じで、状態は端末の中に持つ
 import type { Platform } from '../api.ts'
 import { ApiError } from '../errors.ts'
 import {
@@ -91,7 +91,7 @@ export function createApi(platform: Platform) {
   const stored = localStorage.getItem(KEY)
   let state: State = stored ? JSON.parse(stored) : initial()
   const save = () => localStorage.setItem(KEY, JSON.stringify(state))
-  /** このページで作っている途中の回 */
+  /** アプリを開いてから作り始め、まだ終わっていない回 */
   const running = new Set<string>()
 
   const allSets = () => [...fixedSets, ...state.sets]
