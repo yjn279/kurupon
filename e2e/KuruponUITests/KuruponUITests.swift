@@ -1,0 +1,217 @@
+import XCTest
+
+/// 主な流れ。1 つずつが端末のデータを消して始まるので、1 つが落ちても後ろは流れる。
+/// 大きなボタンは、機械と品の画面と交換の確認が WebView の中、そのほかが iPhone の部品。
+final class KuruponUITests: AppTestCase {
+    /// サインインの案内で、Apple のボタンを押す。
+    func signIn(then next: XCUIElement) {
+        let apple = button(containing: "Apple")
+        wait(apple)
+        shot(testName + "-signin")
+        tap(apple, then: next, "サインイン → 次の表示")
+    }
+
+    /// 名前に machine を含む機械を無料で 1 回まわして開け、品の画面まで。shots を渡すと各段を撮る。
+    func rollFree(_ machine: String = "いろいろなカエル", shots: Bool) {
+        let insert = button("無料コインを入れる")
+        tap(button(containing: machine), then: insert, "機械を選ぶ → 品ぞろえの絵がそろう")
+        if shots { shot("1-02-machine") }
+        let turn = button("取っ手をまわす")
+        tap(insert, then: turn, "コインを入れる → 取っ手が使える")
+        if shots { shot("1-03-inserted") }
+        let take = button("カプセルを取り出す")
+        tap(turn, then: take, "取っ手をまわす → カプセルが出る")
+        if shots { shot("1-04-dropped") }
+        let twist = button("ひねってあける")
+        tap(take, then: twist, "取り出す → ひねれる")
+        if shots { shot("1-05-capsule") }
+        tap(twist, then: button("さわる"), "ひねってあける → 品が出る")
+    }
+
+    func test1Roll() throws {
+        try launchFresh()
+        measurePictures("一覧が出た後、機械の絵がそろう（初めて）")
+        shot("1-01-machines")
+        rollFree(shots: true)
+        shot("1-06-prize")
+        tap(button("回して見る"))
+        Thread.sleep(forTimeInterval: 0.5)
+        shot("1-07-turning")
+        tap(button("さわる"))
+        Thread.sleep(forTimeInterval: 0.3)
+        shot("1-08-touched")
+        tap(button("たなへ"), then: text("うちのみんな"), "たなへ → たなが出る")
+        measurePictures("たなが出た後、絵がそろう")
+        shot("1-09-shelf")
+        tap(button(containing: "手元に"), then: button("さわる"), "たなの品を押す → 品の画面")
+        shot("1-10-item")
+        app.terminate()
+        launch("起動 → 機械の一覧（2回目）")
+        measurePictures("一覧が出た後、機械の絵がそろう（2回目）")
+        shot("1-11-relaunch")
+    }
+
+    func test2Create() throws {
+        try launchFresh()
+        let start = button("無料ではじめる")
+        tap(tab("つくる"), then: start, "つくるのタブ → 色を選ぶ画面")
+        tap(element("赤"))
+        measurePictures("色を選んだ後、機械の絵が変わる")
+        shot("2-01-color")
+        tap(button(containing: "なおす"))
+        let name = field("機械の名前は？")
+        wait(name)
+        // 中央そろえの欄は、右端を押すと文字の後ろにカーソルが来る
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        let old = name.value as? String ?? ""
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + "雨やどり商店")
+        shot("2-02-name")
+        tap(button("これにする"))
+        tap(start)
+        let draw = button("言葉をまわす")
+        signIn(then: draw)
+        tap(draw)
+        shot("2-03-words")
+        let agree = button("同意して、つくる")
+        tap(button("つくる"), then: agree, "つくる → 同意の画面")
+        shot("2-04-consent")
+        let put = button("機械に入れる")
+        tap(agree, then: button("さわる"), "同意して、つくる → 品ができる")
+        wait(put)
+        shot("2-05-born")
+        tap(put, then: button("つぎの品をつくる"), "機械に入れる → ならび")
+        measurePictures("ならびが出た後、絵がそろう")
+        shot("2-06-lineup")
+
+        // 4 つそろえて審査に出し、並んだ機械をまわす
+        for number in 2...4 {
+            tap(button("つぎの品をつくる"), then: draw, "つぎの品をつくる → 書く画面（\(number)つ目）")
+            tap(draw)
+            tap(button("つくる"), then: put, "つくる → 品ができる（\(number)つ目）")
+            tap(put)
+            waitUntil("品を機械に入れる（\(number)つ目）") { !put.exists }
+        }
+        let submit = button("審査に出す")
+        wait(submit)
+        measurePictures("4つそろった後、絵がそろう")
+        shot("2-07-ready")
+        tap(submit, then: text("これで、いい"), "審査に出す → 確認")
+        shot("2-08-submit")
+        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "審査に出す"))
+        // 下の画面にも同じ名前のボタンがある。確認の側は、上にあるほう
+        let confirm = buttons.allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY }!
+        tap(confirm, then: text("並んでいます"), "審査に出す → 並ぶ")
+        wait(button("この機械をまわす"))
+        measurePictures("並んだ後、絵がそろう")
+        shot("2-09-live")
+        tap(button("もどる"), then: text("うちの機械"), "もどる → うちの機械")
+        measurePictures("うちの機械の絵がそろう")
+        shot("2-10-mine")
+        tap(tab("まわす"), then: button("このアプリについて"), "まわすのタブ → 一覧")
+        wait(button(containing: "雨やどり商店"))
+        measurePictures("自分の機械が並んだ一覧の絵がそろう")
+        shot("2-11-mawasu")
+        rollFree("雨やどり商店", shots: false)
+        shot("2-12-prize")
+    }
+
+    func test3Coins() throws {
+        try launchFresh()
+        tap(button("コイン 0枚"))
+        let ten = button(containing: "1,000円")
+        signIn(then: ten)
+        shot("3-01-shop")
+        let alert = app.alerts.firstMatch
+        tap(ten, then: alert, "10枚を押す → 見本の確認")
+        shot("3-02-confirm")
+        tap(alert.buttons["やめる"], then: text("買うのをやめました"), "やめる → 知らせ")
+        shot("3-03-cancelled")
+        tap(ten, then: alert, "10枚を押す → 見本の確認（2回目）")
+        tap(alert.buttons["受け取る"])
+        waitForShopToClose()
+        wait(button("コイン 10枚"))
+        shot("3-04-bought")
+    }
+
+    /// 購入の画面がひとりでに閉じる。
+    func waitForShopToClose() {
+        waitUntil("購入の画面が閉じる") { !self.button("閉じる").exists }
+    }
+
+    func test4Trade() throws {
+        try launchFresh()
+        rollFree(shots: false)
+        tap(button("たなへ"), then: text("うちのみんな"), "たなへ → たなが出る（2）")
+        tap(tab("こうかん"), then: text("どれ、とりかえる"), "こうかんのタブ → 一覧")
+        measurePictures("こうかんが出た後、絵がそろう")
+        shot("4-01-trades")
+        tap(tab("たな"))
+        let offer = button("交換に出す")
+        tap(button(containing: "手元に"), then: offer, "たなの品を押す → 品の画面（2）")
+        tap(offer)
+        let want = button(containing: "はじめまして")
+        signIn(then: want)
+        measurePictures("ほしい品を選ぶ画面の絵がそろう")
+        shot("4-02-want")
+        tap(want, then: text("これで、いい"), "ほしい品を押す → 確認")
+        shot("4-03-ask")
+        tap(offer, then: text("お相手を待っています"), "交換に出す → 一覧")
+        measurePictures("出した後の一覧の絵がそろう")
+        shot("4-04-offered")
+    }
+
+    /// 機械の画面と「つくる」でコインを買うと、元の画面にもどる。
+    func test6Shop() throws {
+        try launchFresh()
+        rollFree(shots: false)
+        tap(button("もう一度まわす"))
+        let buy = button("コインを買う")
+        tap(buy)
+        let one = button(containing: "100円")
+        signIn(then: one)
+        tap(one)
+        tap(app.alerts.firstMatch.buttons["受け取る"])
+        waitForShopToClose()
+        let insert = button("コインを1枚入れる")
+        wait(insert)
+        Thread.sleep(forTimeInterval: 1)
+        shot("6-01-machine-bought")
+        let turn = button("取っ手をまわす")
+        tap(insert, then: turn, "コインを入れる → 取っ手が使える（買った後）")
+        shot("6-03-machine-inserted")
+        tap(turn, then: button("カプセルを取り出す"), "取っ手をまわす → カプセルが出る（買った後）")
+        shot("6-04-machine-dropped")
+        tap(button("もどる"))
+        tap(tab("つくる"), then: button("無料ではじめる"), "つくるのタブ → 色を選ぶ画面（買った後）")
+        tap(button("無料ではじめる"))
+        tap(button("もどる"))
+        tap(button("もどる"))
+        tap(button("もう1台つくる"))
+        tap(buy)
+        let ten = button(containing: "1,000円")
+        tap(ten)
+        tap(app.alerts.firstMatch.buttons["受け取る"])
+        waitForShopToClose()
+        wait(button("コイン1枚ではじめる"))
+        measurePictures("買った後、色を選ぶ画面の絵がそろう")
+        shot("6-02-create-bought")
+    }
+
+    func test5Documents() throws {
+        try launchFresh()
+        let terms = button("利用規約")
+        tap(button("このアプリについて"), then: terms, "このアプリについて → 開く")
+        shot("5-01-about")
+        for (number, title, words) in [
+            (2, "利用規約", "実物は届きません"),
+            (3, "プライバシー", "Anthropic"),
+            (4, "特定商取引法に基づく表示", "見本版（運営者は未定）"),
+            (5, "問い合わせ先", "mihon@example.com"),
+        ] {
+            tap(button(title), then: text(words), "\(title) → 本文")
+            shot("5-0\(number)-document")
+            tap(button("もどる"))
+            wait(button(title))
+        }
+    }
+}
