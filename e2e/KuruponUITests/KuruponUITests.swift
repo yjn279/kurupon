@@ -11,6 +11,12 @@ final class KuruponUITests: AppTestCase {
         tap(apple, then: next, "サインイン → 次の表示")
     }
 
+    /// 画面の中ほどに出るカプセルや品を、画面に対する割合の位置でなぞる。
+    func stroke(from: CGVector, to: CGVector) {
+        app.coordinate(withNormalizedOffset: from)
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to))
+    }
+
     /// 名前に machine を含む機械を無料で 1 回まわして開け、品の画面まで。shots を渡すと各段を撮る。
     func rollFree(_ machine: String = "いろいろなカエル", shots: Bool) {
         let insert = button("無料コインを入れる")
@@ -25,7 +31,12 @@ final class KuruponUITests: AppTestCase {
         let twist = button("ひねってあける")
         tap(take, then: twist, "取り出す → ひねれる")
         if shots { shot("1-05-capsule") }
-        tap(twist, then: button("さわる"), "ひねってあける → 品が出る")
+        wait(twist)
+        Thread.sleep(forTimeInterval: 0.3)
+        // カプセルの上側を、左へひねる
+        timed("なぞってひねる → 品が出る", {
+            stroke(from: CGVector(dx: 0.65, dy: 0.5), to: CGVector(dx: 0.2, dy: 0.5))
+        }, until: button("さわる"))
     }
 
     func test1Roll() throws {
@@ -34,10 +45,12 @@ final class KuruponUITests: AppTestCase {
         shot("1-01-machines")
         rollFree(shots: true)
         shot("1-06-prize")
-        tap(button("回して見る"))
+        wait(button("回して見る"))
+        stroke(from: CGVector(dx: 0.3, dy: 0.55), to: CGVector(dx: 0.6, dy: 0.55))
         Thread.sleep(forTimeInterval: 0.5)
         shot("1-07-turning")
-        tap(button("さわる"))
+        wait(button("さわる"))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52)).tap()
         Thread.sleep(forTimeInterval: 0.3)
         shot("1-08-touched")
         tap(button("たなへ"), then: text("うちのみんな"), "たなへ → たなが出る")

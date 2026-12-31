@@ -15,6 +15,7 @@ export type Sound =
   | 'open'
   | 'secret'
   | 'press'
+  | 'squash'
 
 /** 音の波形を作る。硬い当たり、転がり、きしみの3つを重ねる */
 function compose(kind: Sound, rate: number): Float32Array<ArrayBuffer> {
@@ -132,6 +133,13 @@ function compose(kind: Sound, rate: number): Float32Array<ArrayBuffer> {
     case 'press':
       hit(0, 820, 0.06, 0.22, 1)
       hit(0.046, 1180, 0.21, 0.15)
+      break
+    case 'squash':
+      // ふにゃ：低くなりながら、ゆるく揺れる丸い音
+      write(0, 0.2, (t, p) => {
+        const a = 2 * Math.PI * (340 * t - 520 * t * t) + 0.9 * Math.sin(2 * Math.PI * 22 * t)
+        return 0.24 * Math.min(1, t * 200) * (1 - p) ** 2 * (Math.sin(a) + 0.25 * Math.sin(2 * a))
+      })
   }
   return out.slice(0, end)
 }

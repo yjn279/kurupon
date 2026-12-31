@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { Box3, Vector3 } from 'three'
+import { Box3, Ray, Vector3 } from 'three'
 import { DESIGNS } from '../scripts/store.ts'
-import { buildToy, CURVES, type Toy } from '../src/recipe/model.ts'
+import { buildToy, CURVES, pick, type Toy } from '../src/recipe/model.ts'
 import { read } from '../supabase/functions/_shared/make.ts'
 import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
 import { FINISHES, MOTIONS, type Act, type Group, type Part, type Recipe } from '../supabase/functions/_shared/recipe/format.ts'
@@ -419,4 +419,65 @@ test('組をへこませる仕掛けは、支点から遠い部品の広がり�
   })
   checkRecipe(far(30))
   assert.throws(() => checkRecipe(far(150)), /動いた姿の大きさ/)
+})
+
+/** 正面の遠くから、(x, y) をまっすぐ見る線 */
+const sight = (x: number, y: number) => new Ray(new Vector3(x, y, 100), new Vector3(0, 0, -1))
+/** 胴の玉の上に、左右の耳と、胴の手前のふた */
+const touchable = (acts: Act[]) => {
+  const toy = buildToy(
+    {
+      v: 3,
+      acts,
+      paint: BASE.paint,
+      groups: [
+        { id: 'ears', p: [12, 34, 0], rep: [0] },
+        { id: 'lid', p: [0, 10, 14] },
+        ...(acts.some(({ alt }) => alt) ? [{ id: 'cap' }] : []),
+      ],
+      parts: [
+        ball({ d: [30, 30, 30], p: [0, 15, 0] }),
+        ball({ g: 'ears', d: [6, 6, 6] }),
+        ball({ g: 'lid', d: [6, 6, 6] }),
+        ...(acts.some(({ alt }) => alt) ? [ball({ g: 'cap', d: [8, 8, 8], p: [0, 40, 0] })] : []),
+      ],
+    },
+    { silhouette: true },
+  )
+  /** 指の当たりの半径を reach として、(x, y) に触れた仕掛け */
+  const touch = (x: number, y: number, reach = 3) =>
+    pick(toy.object, acts, (dx, dy) => sight(x + dx * reach, y + dy * reach))?.act ?? null
+  return { toy, touch }
+}
+
+test('指は、仕掛けの組と、そのまわりに当たる', () => {
+  const { touch } = touchable([{ do: 'swing', g: ['ears'], r: [0, 0, 20] }, { do: 'open', g: ['lid'], r: [-40, 0, 0] }])
+  assert.equal(touch(12, 34), 0)
+  // 左右一対は、どちらに触れても同じ件
+  assert.equal(touch(-12, 34), 0)
+  assert.equal(touch(0, 10), 1)
+  // 少し外れても、指の半径の内なら当たる
+  assert.equal(touch(17, 34), 0)
+  assert.equal(touch(19, 34), null)
+  // 仕掛けでない胴と、何も無い所
+  assert.equal(touch(0, 24), null)
+  assert.equal(touch(30, 0), null)
+})
+
+test('組を指定した仕掛けは、品全体の仕掛けより先に選ぶ', () => {
+  const { touch } = touchable([{ do: 'squish' }, { do: 'swing', g: ['lid'], p: [0, 4, 0] }])
+  assert.equal(touch(0, 24), 0)
+  assert.equal(touch(0, 10), 1)
+  // 胴に触れていても、指が組に掛かれば組を選ぶ
+  assert.equal(touch(0, 15), 1)
+  assert.equal(touch(30, 0), null)
+})
+
+test('隠れている組には当たらず、替わった後は当たる', () => {
+  const { toy, touch } = touchable([{ do: 'swap', g: ['lid'], alt: ['cap'] }])
+  assert.equal(touch(0, 40), null)
+  assert.equal(touch(0, 10), 0)
+  toy.move(0, 1)
+  assert.equal(touch(0, 40), 0)
+  assert.equal(touch(0, 10), null)
 })

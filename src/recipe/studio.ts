@@ -492,6 +492,12 @@ void main(){
       size: full,
       /** 描く範囲を広げた割合 */
       room,
+      /** 切り取りの中の位置（-1〜1、右と上が正）へ、目から伸ばした線 */
+      ray(x: number, y: number) {
+        const caster = new T.Raycaster()
+        caster.setFromCamera(new T.Vector2(x, y), camera)
+        return caster.ray
+      },
       /** 見る角度を変える */
       turn(x: number, y: number) {
         // 品ごとの角度から回し始め、上下の端はどの品も同じにする

@@ -85,6 +85,8 @@ export function toPieces(recipe: Recipe): T.Group {
   const acts = recipe.acts ?? []
   // 組を指定しない光は、品全体が光る
   if (acts.some(({ do: motion, g }) => motion === 'light' && !g)) root.userData.light = true
+  // 指の所がへこむのは、へこむ仕掛けの組か、組を指定しなければ品全体
+  if (acts.some(({ do: motion, g }) => motion === 'squish' && !g)) root.userData.soft = true
 
   function place(parent: T.Object3D, { p, r, rep, go }: Group | Part, make: () => T.Object3D) {
     for (let i = 0; i < (rep ? rep[0] || 2 : 1); i++) {
@@ -119,6 +121,7 @@ export function toPieces(recipe: Recipe): T.Group {
         node.userData.joint = { act, order: (alt ? acts[act].alt : acts[act].g)!.indexOf(group.id), copy: copy++, alt }
         node.visible = !alt
         if (acts[act].do === 'light') node.userData.light = true
+        if (acts[act].do === 'squish') node.userData.soft = true
       }
       return node
     })
@@ -173,7 +176,7 @@ type Host = {
   group: T.Group
   /** 動かす前の置き場所 */
   rest: T.Matrix4
-  batches: Map<string, { look: Look; lit: boolean; list: T.BufferGeometry[] }>
+  batches: Map<string, { look: Look; lit: boolean; soft: boolean; list: T.BufferGeometry[] }>
 }
 
 /** 部品の木を、描ける立体にまとめる */
@@ -188,16 +191,18 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
   source.position.sub(new T.Vector3(middle.x, whole.min.y, middle.z))
   source.updateMatrixWorld(true)
 
-  const pieces: { piece: Piece; node: T.Object3D | null; lit: boolean; box: T.Box3 }[] = []
+  const pieces: { piece: Piece; node: T.Object3D | null; lit: boolean; soft: boolean; box: T.Box3 }[] = []
   source.traverse((piece) => {
     if (!(piece instanceof Piece)) return
     let node: T.Object3D | null = null
     let lit = false
+    let soft = false
     for (let parent: T.Object3D | null = piece; parent; parent = parent.parent) {
       if (parent.userData.live || parent.userData.joint) node ??= parent
       lit ||= parent.userData.light === true
+      soft ||= parent.userData.soft === true
     }
-    pieces.push({ piece, node, lit, box: new T.Box3().setFromObject(piece) })
+    pieces.push({ piece, node, lit, soft, box: new T.Box3().setFromObject(piece) })
   })
 
   const object = new T.Group()
@@ -257,7 +262,7 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
   }
 
   for (const entry of pieces) {
-    const { piece, node, lit } = entry
+    const { piece, node, lit, soft } = entry
     const { finish = 'matte', print, touch = 0, lamp, label } = piece.look
     if (silhouette && print) {
       // 仕掛けの支点は組から作るので、印刷だけの組も残す
@@ -289,7 +294,7 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
       for (let i = 0; i < index.length; i += 3) [index[i], index[i + 1]] = [index[i + 1], index[i]]
     }
     const key = JSON.stringify([finish === 'clear', lit, label, piece.look.prize])
-    if (!batches.has(key)) batches.set(key, { look: piece.look, lit, list: [] })
+    if (!batches.has(key)) batches.set(key, { look: piece.look, lit, soft, list: [] })
     batches.get(key)!.list.push(geometry)
   }
 
@@ -298,10 +303,15 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
   const glow = { value: 0 }
   const owned: { dispose: () => void }[] = []
   for (const { group, rest, batches } of hosts.values()) {
-    for (const { look, lit, list } of batches.values()) {
+    for (const { look, lit, soft, list } of batches.values()) {
       const clear = look.finish === 'clear'
       const geometry = mergeGeometries(list)
-      const uniforms: SurfaceUniforms = { ...stage, rest: { value: rest }, glow: lit ? glow : { value: 0 } }
+      const uniforms: SurfaceUniforms = {
+        ...stage,
+        rest: { value: rest },
+        glow: lit ? glow : { value: 0 },
+        push: soft ? stage.push : { value: new T.Vector4() },
+      }
       if (look.label) {
         uniforms.label = { value: lettering(look.label) }
         owned.push(uniforms.label.value)
@@ -342,6 +352,9 @@ const SPINS = 3
 /** へこむ仕掛けが、いちばん深くつぶれる割合 */
 const SQUASH = 0.25
 
+/** 指の所のへこみの、広がりと深さ。品の大きさを1とする */
+const DENT = { around: 0.34, deep: 0.2 }
+
 /** 行って、行き過ぎて戻る。t が 0 と 1 で休み */
 function bounce(t: number) {
   if (t < 0.3) return Math.sin((t / 0.3) * (Math.PI / 2))
@@ -355,7 +368,8 @@ const smooth = (t: number) => t * t * (3 - 2 * t)
 export const CURVES: Record<Motion, (t: number) => number> = {
   swing: bounce,
   squish: bounce,
-  open: smooth,
+  // 開き切る所で、少しはね返る
+  open: (t) => (t < 0.7 ? smooth(t / 0.7) : 1 - 0.09 * Math.sin((Math.PI * (t - 0.7)) / 0.3)),
   // 1 は回り切った姿で、休みと同じ向き
   spin: (t) => 1 - (1 - t) ** 3,
   swap: () => 1,
@@ -432,6 +446,8 @@ export type Toy = Model & {
   /** acts の act 番目の仕掛けを、value の姿にする。0 が休み、1 が動き切った姿。
       swing と open は r と p の value 倍、spin は回り切るまでの割合、squish は深さ、swap は 0.5 以上で入れ替わり、light は明るさ */
   move: (act: number, value: number) => void
+  /** 指の所 at を、面の向き normal へ value の深さだけへこませる。負ならふくらむ */
+  dent: (at: T.Vector3, normal: T.Vector3, value: number) => void
   /** いちばん大きく動いた姿を順に作って visit を呼び、休みの姿にする */
   reach: (visit: () => void) => void
 }
@@ -478,5 +494,61 @@ export function buildToy(recipe: Recipe, options?: { silhouette?: boolean }): To
     }
     if (recipe.touch === 'press' || recipe.touch === 'flash') glow.value = strength
   }
-  return { ...model, react, move, reach, pose: { yaw: recipe.yaw, pitch: recipe.pitch } }
+  function dent(at: T.Vector3, normal: T.Vector3, value: number) {
+    model.stage.dent.value.set(at.x, at.y, at.z, DENT.around * size)
+    model.stage.push.value.set(normal.x, normal.y, normal.z, DENT.deep * size * value)
+  }
+  return { ...model, react, move, dent, reach, pose: { yaw: recipe.yaw, pitch: recipe.pitch } }
+}
+
+/** 指の当たった所。act は仕掛けの番号、normal は目の側を向く面の向き */
+export type Touch = { act: number; at: T.Vector3; normal: T.Vector3 }
+
+/** 指の先と、そのまわり。指の当たりの半径を1とする */
+const FINGER: [x: number, y: number][] = [
+  [0, 0],
+  ...[0.5, 1].flatMap((far) =>
+    Array.from({ length: 8 }, (_, i): [number, number] => [
+      far * Math.cos((i * Math.PI) / 4),
+      far * Math.sin((i * Math.PI) / 4),
+    ]),
+  ),
+]
+
+/** 線が最初に当たる、見えている面 */
+function surface(object: T.Object3D, { origin, direction }: T.Ray) {
+  const shown = (node: T.Object3D | null): boolean => !node || (node.visible && shown(node.parent))
+  const hit = new T.Raycaster(origin, direction).intersectObject(object).find((one) => shown(one.object))
+  if (!hit) return null
+  const normal = hit.face!.normal.clone().transformDirection(hit.object.matrixWorld)
+  if (normal.dot(direction) > 0) normal.negate()
+  return { act: hit.object.parent!.userData.act as number | undefined, at: hit.point, normal }
+}
+
+/** 指で触れた仕掛け。ray は、指の先から x, y だけずれた所へ目から伸ばした線。
+    組を指定した仕掛けは、指のまわりに掛かっていれば、品全体の仕掛けより先に選ぶ。どれにも当たらなければ null */
+export function pick(object: T.Object3D, acts: Act[], ray: (x: number, y: number) => T.Ray): Touch | null {
+  object.updateMatrixWorld(true)
+  const whole = acts.findIndex(({ g }) => !g)
+  let body: Touch | null = null
+  for (const [x, y] of FINGER) {
+    const hit = surface(object, ray(x, y))
+    if (!hit) continue
+    const { act, at, normal } = hit
+    if (act !== undefined && acts[act].g) return { act, at, normal }
+    if (whole >= 0) body ??= { act: whole, at, normal }
+  }
+  return body
+}
+
+/** 指を使わずに動かす時の当たり所。仕掛けの組の中心か、品の中心を、目から見た面 */
+export function spot({ object, joints }: Toy, act: number, eye: T.Vector3): Touch {
+  object.updateMatrixWorld(true)
+  const own = joints.filter(({ userData, visible }) => userData.act === act && visible)
+  const box = new T.Box3()
+  for (const part of own.length ? own : [object]) box.expandByObject(part)
+  const center = box.getCenter(new T.Vector3())
+  const toward = center.clone().sub(eye).normalize()
+  const hit = surface(object, new T.Ray(eye, toward))
+  return { act, at: hit?.at ?? center, normal: hit?.normal ?? toward.negate() }
 }

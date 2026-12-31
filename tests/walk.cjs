@@ -161,6 +161,8 @@ const button = (page, name) => page.getByRole('button', { name, exact: true, dis
 const tap = (page, name) => button(page, name).tap({ timeout: DRAWING })
 const wait = (page, name) => button(page, name).waitFor({ timeout: DRAWING })
 const tab = (page, name) => page.getByRole('tab', { name }).tap()
+/** 読み上げにだけ出ているボタンを、読み上げから操作するように押す */
+const say = (page, name) => button(page, name).dispatchEvent('click', undefined, { timeout: DRAWING })
 /** 見えている品の絵がそろうまで待つ */
 const drawn = (page, places) =>
   page.waitForFunction(
@@ -281,7 +283,7 @@ async function byHand(page, shoot) {
   await twist('End')
   await page.waitForTimeout(650)
   await shoot('turned')
-  await tap(page, 'さわる')
+  await say(page, 'さわる')
   await wait(page, 'さわる')
   await cdp.detach()
 }
@@ -346,7 +348,7 @@ async function resume(page, shoot) {
   await shoot('unopened')
   await tap(page, 'いろいろなカエルのカプセルをあける')
   await lose(page, '/open_capsule', true)
-  await tap(page, 'ひねってあける')
+  await say(page, 'ひねってあける')
   await reading(page, '電波が')
   await wait(page, 'もう一度あける')
   await reading(page, '「たな」にも')
@@ -383,7 +385,7 @@ async function look(page, shoot) {
   const [before, turned] = [await picture(page), await swipe(page, 90).then(() => picture(page))]
   assert.notEqual(turned, before)
   await shoot('item-turned')
-  await tap(page, 'さわる')
+  await say(page, 'さわる')
   await page.waitForTimeout(1500)
 }
 
@@ -421,7 +423,7 @@ async function trade(page, other, shoot, errors) {
   await tap(other, '無料コインを入れる')
   await tap(other, '取っ手をまわす')
   await tap(other, 'カプセルを取り出す')
-  await tap(other, 'ひねってあける')
+  await say(other, 'ひねってあける')
   await wait(other, 'さわる')
   const theirs = await named(other)
   await tap(other, 'たなへ')
@@ -704,7 +706,7 @@ async function reduced(page, shoot) {
   await wait(page, 'カプセルを取り出す')
   await shoot('reduced-drop')
   await tap(page, 'カプセルを取り出す')
-  await tap(page, 'ひねってあける')
+  await say(page, 'ひねってあける')
   await wait(page, 'さわる')
   await shoot('reduced-open')
   await page.emulateMedia({ reducedMotion: 'no-preference' })

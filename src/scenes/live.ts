@@ -91,6 +91,7 @@ export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view
     model,
     draw,
     turn: frame.turn,
+    ray: frame.ray,
     /** 手前の側だけを、重ねて置く別の場所にも描く。間に挟んだ物は、中にあるように見える */
     wrap(front: HTMLCanvasElement | null) {
       cover = front
