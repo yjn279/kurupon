@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type Re
 import { buildCapsule, CAPSULE_VIEW, marker } from '@/recipe/machine'
 import { buildToy, CURVES, type Toy } from '@/recipe/model'
 import { LEAN, TOY_VIEW } from '@/recipe/studio'
-import { LEVEL, leanOf, type TiltHandle } from '@/recipe/tilt'
+import { LEVEL, leanOf, swayed, type TiltHandle } from '@/recipe/tilt'
 import { capsuleNote } from '@/ui/messages'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
@@ -208,11 +208,11 @@ export default function ItemStage(props: Props) {
     const { yaw, pitch } = direction.current
     return [yaw + lean.current.yaw, Math.max(-LEAN, Math.min(LEAN, pitch + lean.current.pitch))]
   }
-  /** 仕掛けを value の姿にする。揺れる仕掛けは、傾きの分だけ、描く範囲を超えずにずれる */
+  /** 仕掛けを value の姿にする。揺れる仕掛けは、傾きの分だけずれる */
   function put(i: number, value: number) {
     values.current[i] = value
     const sway = latest.current.item!.recipe.acts![i].do === 'swing' ? lean.current.sway : 0
-    toy.current!.model.move(i, sway ? Math.max(-0.4, Math.min(1, value + sway)) : value)
+    toy.current!.model.move(i, swayed(value, sway))
   }
   /** 端末の傾きが変わった */
   function tilt(x: number, y: number) {
@@ -229,7 +229,7 @@ export default function ItemStage(props: Props) {
   }
   /** 品を、見せる前に組み立てて描いておく */
   function set(item: SceneItem) {
-    direction.current = { yaw: item.recipe.yaw ?? TOY_VIEW.yaw, pitch: item.recipe.pitch ?? TOY_VIEW.pitch }
+    direction.current = { ...TOY_VIEW }
     values.current = [0, 0]
     pressed.current = { depth: 0, held: false }
     acting.current = { settled: [0, 0], next: 0 }

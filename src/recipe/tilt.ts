@@ -39,5 +39,8 @@ export function tiltFrom(now: Gravity, start: Gravity): Tilt {
 export const tilted = (from: Tilt, to: Tilt) =>
   (['x', 'y'] as const).some((axis) => Math.abs(to[axis] - from[axis]) >= STEP || (to[axis] === 0 && from[axis] !== 0))
 
+/** 傾きの分をずらした、揺れる部分の動きの値。描く範囲として調べた -0.4〜1 を超えない */
+export const swayed = (value: number, sway: number) => Math.max(-SWAY, Math.min(1, value + sway))
+
 /** 傾きに応じた、品の向きに足す角度と、揺れる部分の動きの値 */
 export const leanOf = ({ x, y }: Tilt) => ({ yaw: 0 - x * TURN, pitch: y * TURN, sway: clamp(x + y) * SWAY })

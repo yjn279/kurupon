@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LEVEL, leanOf, tiltFrom, tilted } from '../src/recipe/tilt.ts'
+import { LEVEL, leanOf, swayed, tiltFrom, tilted } from '../src/recipe/tilt.ts'
 
 /** 立てて持った姿から、右へ roll 度、上の端を奥へ back 度倒した時の重力 */
 function gravity(roll: number, back = 0) {
@@ -34,6 +34,14 @@ test('品の向きと揺れには、上限がある', () => {
       assert.ok(Math.abs(yaw) <= 8 && Math.abs(pitch) <= 8 && Math.abs(sway) <= 0.4)
     }
   }
+})
+
+test('揺れる部分は傾きの分だけずれ、描く範囲を超えず、傾き0では元の値', () => {
+  assert.equal(swayed(0, 0), 0)
+  assert.equal(swayed(0, 0.2), 0.2)
+  assert.equal(swayed(1, 0.4), 1)
+  assert.equal(swayed(-0.4, -0.4), -0.4)
+  for (const value of [-0.4, 0, 0.7, 1]) assert.equal(swayed(value, 0), value)
 })
 
 test('目に見える変化と、持ち始めへ戻った時だけを伝える', () => {
