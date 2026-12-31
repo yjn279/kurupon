@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { admin, apiUrl, call, placeSet, registeredUser, rejects, type User } from './helpers.ts'
+import { admin, apiUrl, call, placeSet, registeredUser, rejects, until, type User } from './helpers.ts'
 
 const storeUrl = 'http://127.0.0.1:8787'
 
@@ -124,7 +124,7 @@ test('同時に2回頼んでも AI に届くのは1回で、作っている間�
   const { user, set } = await draft()
   const theme = themed('[遅い]')
   const both = Promise.all([planSet(user, set.id, theme), planSet(user, set.id, theme)])
-  while ((await asked(theme)).length === 0) await new Promise((resolve) => setTimeout(resolve, 100))
+  await until(async () => (await asked(theme)).length > 0)
   await rejects(user, 'submit_set', { machine_id: set.id }, 'invalid_set')
   const [made, running] = (await both).sort((a, b) => a.status - b.status)
   assert.equal(made.status, 200)

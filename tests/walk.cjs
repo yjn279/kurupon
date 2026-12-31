@@ -784,8 +784,10 @@ async function together(page, shoot, errors) {
   assert.equal(made.filter((label) => label.endsWith('シークレット')).length, 2)
   await drawn(page, '.place:not(.empty .place)')
   await shoot('theme-lineup')
-  const lefts = await page.evaluate(() => [...new Set(window.lefts)])
-  for (const label of lefts) assert.match(label, /^あと1[01]回/)
+  // 題材が決まるまでは20回のまま。決まった後は10席分を引いた数で、増えるのは答えの無かった席の分だけ
+  const lefts = await page.evaluate(() => window.lefts)
+  const decided = lefts.findIndex((label) => !label.startsWith('あと20回'))
+  for (const label of lefts.slice(decided)) assert.match(label, /^あと1[01]回/)
   // 開き直しで作っている途中と分かった回と、答えの無かった回だけが、ブラウザーのエラーに残る
   for (const error of errors.splice(0)) assert.match(error, /status of (409|502)/)
   await tap(page, 'もどる')
