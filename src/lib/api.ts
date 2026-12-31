@@ -165,7 +165,7 @@ export function createApi(platform: Platform) {
   }
 
   async function buyCoins(coins: 1 | 10) {
-    const productId = `app.kurupon.coin${coins}`
+    const productId = `com.yjn279.kurupon.coin${coins}`
     const product = await platform.product(productId)
     // 画面に出す値段と違う額は払わせない
     if (product?.currency !== 'JPY' || product.price !== coins * COIN_YEN) throw new ApiError('store_unavailable')

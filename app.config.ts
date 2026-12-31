@@ -43,7 +43,8 @@ const config: ExpoConfig = {
   orientation: 'portrait',
   icon: './assets/icon.png',
   ios: {
-    bundleIdentifier: 'app.kurupon',
+    bundleIdentifier: 'com.yjn279.kurupon',
+    appleTeamId: '54NL57R2BY',
     supportsTablet: false,
     usesAppleSignIn: true,
     config: { usesNonExemptEncryption: false },
