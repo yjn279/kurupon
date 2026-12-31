@@ -158,5 +158,5 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   stored.set('kurupon-demo', JSON.stringify(kept))
   app = createApi(platform)
   await fails(app.planSet(platform.newId(), 'used', 'お風呂'), 'make_limit')
-  assert.equal((await app.listMachines()).find((m) => m.id === 'used')!.makesLeft, 9)
+  assert.equal((await app.getMachine('used'))!.makesLeft, 9)
 })

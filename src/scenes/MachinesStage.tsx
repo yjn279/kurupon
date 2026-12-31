@@ -36,12 +36,12 @@ type Props = Omit<Common, 'height'> & {
    */
   height?: number
   next?: Cursor | null
-  /** 変わると、読んだ続きを捨てる */
-  epoch?: number
+  /** 変わると、読んだ続きを捨てて、先頭に戻る */
+  epoch?: string
   onMore?: (after: Cursor) => Promise<MachinePage | null>
 }
 
-type Listed = { epoch?: number; machines: Entry[]; next?: Cursor | null }
+type Listed = { epoch?: string; machines: Entry[]; next?: Cursor | null }
 
 /**
  * 取り直した最初のページに、読んである続きをつなぐ。最初のページの終わりの機械が読んだ中にあれば、
@@ -108,26 +108,31 @@ export default function MachinesStage(props: Props) {
   // 高さは渡されたまま使うので、持たない
   const { feel, fail, touched } = useLive({ ...props, height: height ?? 0 })
   const root = useRef<HTMLDivElement>(null)
-  const loading = useRef(false)
+  /** 続きを頼んでいる所 */
+  const loading = useRef('')
   const [listed, setListed] = useState<Listed>({ epoch, machines, next })
   useEffect(() => {
     setListed((old) => merge(old, { epoch, machines, next }))
   }, [machines, next, epoch])
+  useEffect(() => {
+    root.current?.scrollTo(0, 0)
+  }, [epoch])
 
   async function more(after: Cursor) {
-    if (loading.current) return
-    loading.current = true
+    const asked = `${listed.epoch} ${after.id}`
+    if (loading.current === asked) return
+    loading.current = asked
     try {
       const page = await onMore!(after)
       // 待つ間に先頭から読み直した並びには、つながない
       if (page)
         setListed((old) =>
-          old.next?.id === after.id
+          `${old.epoch} ${old.next?.id}` === asked
             ? { ...old, machines: [...old.machines, ...page.machines], next: page.next }
             : old,
         )
     } finally {
-      loading.current = false
+      if (loading.current === asked) loading.current = ''
     }
   }
   const pick: Pressing = (machine) => {
@@ -152,7 +157,14 @@ export default function MachinesStage(props: Props) {
             {listed.machines.map((machine) => (
               <Row key={machine.id} root={root} machine={machine} pick={pick} />
             ))}
-            {listed.next && <End key={listed.next.id} root={root} onNear={() => void more(listed.next!).catch(fail)} />}
+            {/* 絞り込みを替えたら置き直し、近づいた知らせを新しい並びで受ける */}
+            {listed.next && (
+              <End
+                key={`${listed.epoch} ${listed.next.id}`}
+                root={root}
+                onNear={() => void more(listed.next!).catch(fail)}
+              />
+            )}
           </ul>
         </div>
       )}

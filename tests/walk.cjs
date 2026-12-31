@@ -196,7 +196,6 @@ async function making(browser, page, shoot, errors) {
 /** まわす側の終わり。3000台を足したままにするので、ほかの段がすべて済んでから流す */
 async function many(browser, page, shoot, errors) {
   await thousands(browser, shoot, errors)
-  console.log('thousands')
 }
 
 async function main() {
@@ -1148,7 +1147,7 @@ const settled = (page) =>
     { timeout: DRAWING },
   )
 
-/** 並んでいる機械を3000台足す。運営の機械より古くし、運営の品の設計図を順に使う */
+/** 並んでいる機械を3000台足す。運営の機械より古くし、運営の品の設計図を順に使う。偶数はごはんと麺（4で割れる物はおやつも）、奇数はおもちゃ */
 function addThousands() {
   const query = `
     with made as (
@@ -1166,11 +1165,27 @@ function addThousands() {
     ) official on official.k = substr(made.name, 5)::int % 35`
   const run = (sql) => execFileSync('node_modules/.bin/supabase', ['db', 'query', sql, '--agent', 'no'], { stdio: 'pipe' })
   run(query)
+  run(`
+    with ours as materialized (
+      select id, substr(name, 5)::int as n from public.sets where name like 'たくさん%'
+    )
+    insert into public.set_labels (set_id, label_id)
+    select ours.id, l.id from ours
+    join public.labels l on l.name = any (
+      case
+        when ours.n % 4 = 0 then array['ごはんと麺', 'おやつ']
+        when ours.n % 2 = 0 then array['ごはんと麺']
+        else array['おもちゃ']
+      end
+    )`)
   // 本番と同じく、表の大きさを分かった上で問い合わせを組み立てさせる
-  run('analyze public.sets, public.items')
+  run('analyze public.sets, public.items, public.set_labels')
 }
 
-/** 3000台でも、一覧はすぐに出て、描くのは画面の近くだけ。送っても、機械を開いて戻っても、壊れない */
+/**
+ * 24台までは、ラベルの列が無い。3000台でも、一覧はすぐに出て、描くのは画面の近くだけ。送っても、
+ * ラベルをたどっても、機械を開いて戻っても、壊れない
+ */
 async function thousands(browser, shoot, errors) {
   /** 新しい利用者が開いて、一覧の名前が出るまでの時間。3回の真ん中 */
   async function opening() {
@@ -1187,6 +1202,7 @@ async function thousands(browser, shoot, errors) {
     return { page, time: times.sort((a, b) => a - b)[1] }
   }
   const few = await opening()
+  assert.equal(await button(few.page, 'すべて').count(), 0)
   await few.page.close()
   addThousands()
   const { page, time } = await opening()
@@ -1243,4 +1259,52 @@ async function thousands(browser, shoot, errors) {
   await settled(page)
   assert.deepEqual(await place(), before)
   await shoot('thousands-back', page)
+
+  // 大分類、小分類の順にたどると絞られる。選んである札をもう一度押すと、1つ上に戻る
+  const chosen = () => page.locator('[aria-selected="true"]:not([role="tab"])').allTextContents()
+  async function choose(name, expected) {
+    const answered = page.waitForResponse((response) => response.url().endsWith('/list_machines'))
+    await tap(page, name)
+    const names = (await (await answered).json()).machines.map((machine) => machine.name)
+    await page.waitForFunction(
+      (names) => {
+        const shown = [...document.querySelectorAll('.list .machines button')].map((button) => button.textContent)
+        return JSON.stringify(shown) === JSON.stringify(names)
+      },
+      names,
+      { timeout: DRAWING },
+    )
+    await settled(page)
+    assert.deepEqual(await chosen(), expected)
+    return names
+  }
+  assert.deepEqual(await chosen(), ['すべて'])
+  const food = await choose('たべもの', ['たべもの'])
+  assert.ok(!food.some((name) => /^たくさん\d*[13579]$/.test(name)))
+  const sweets = await choose('おやつ', ['たべもの', 'おやつ'])
+  assert.ok(food.includes('たくさん2998') && !sweets.includes('たくさん2998'))
+  await shoot('labels-small', page)
+
+  // 機械を開いて戻ると、選んだ札と送った位置が残る
+  await list.evaluate((list) => list.scrollTo(0, 300))
+  await settled(page)
+  const kept = await place()
+  await rows.nth(await rows.evaluateAll((buttons) => {
+    const box = document.querySelector('.list').getBoundingClientRect()
+    return buttons.findIndex((button) => {
+      const { top, bottom } = button.getBoundingClientRect()
+      return top >= box.top && bottom <= box.bottom
+    })
+  })).tap()
+  await wait(page, '無料コインを入れる')
+  await page.getByRole('button', { name: 'もどる' }).last().tap()
+  await settled(page)
+  assert.deepEqual([await chosen(), await place()], [['たべもの', 'おやつ'], kept])
+  await shoot('labels-back', page)
+
+  await choose('おやつ', ['たべもの'])
+  await choose('たべもの', ['すべて'])
+  await choose('あそび', ['あそび'])
+  await choose('すべて', ['すべて'])
+  console.log('thousands')
 }
