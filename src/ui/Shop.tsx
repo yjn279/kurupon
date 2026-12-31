@@ -83,10 +83,12 @@ export function Shop({ close }: { close: () => void }) {
     if (busy) return
     setBusy(true)
     setNotice('')
+    let got = false
     if (take) {
       try {
         await take()
         setUnclaimed(false)
+        got = true
         setNotice(done)
       } catch (e) {
         const { code } = e as ApiError
@@ -98,6 +100,7 @@ export function Shop({ close }: { close: () => void }) {
     try {
       await refreshMe()
       setVerify(false)
+      if (got) close()
     } catch (e) {
       setVerify(true)
       if (!take) setNotice(messages[(e as ApiError).code])

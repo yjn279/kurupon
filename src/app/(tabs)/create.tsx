@@ -13,7 +13,7 @@ import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
 import { useOnce } from '@/ui/reply'
 import { useSession } from '@/ui/session'
-import { brief, MAKES, NAME_MAX } from '@/ui/sets'
+import { brief, MAKES, NAME_MAX, STANDARD } from '@/ui/sets'
 import { Shop, SignIn } from '@/ui/Shop'
 import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
@@ -161,7 +161,12 @@ function Start({
           {onBack ? 'つぎは、何色？' : '何色にする？'}
         </Text>
       </View>
-      {!onBack && <Text style={[styles.line, styles.lead]}>書いた言葉が、小さな品になって入ります</Text>}
+      {!onBack && (
+        <Text style={[styles.line, styles.lead]}>
+          書いた言葉が、小さな品になります。{'\n'}
+          {STANDARD.min}つそろえて審査に通ると、みんながまわせます
+        </Text>
+      )}
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
           <PaintStage
