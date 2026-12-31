@@ -125,6 +125,14 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   assert.equal(items.length, 5)
   assert.equal(items.filter((item) => item.secret).length, 1)
   assert.equal(makesLeft, 15)
+  // 直すと、形（部品の一覧）と品名と言葉はそのままで、いちばん大きい色だけが替わる
+  const [before] = items
+  const after = await app.makeItem('edit', set, '色を変える', before.id)
+  const [first, ...others] = after.recipe.paint
+  assert.notEqual(first.ink, before.recipe.paint[0].ink)
+  assert.deepEqual(others, before.recipe.paint.slice(1))
+  assert.deepEqual({ ...after, recipe: { ...after.recipe, paint: before.recipe.paint } }, before)
+  assert.equal((await machine()).makesLeft, 14)
   // 定番4種があれば、残りの席が無くても審査に出せる
   await app.submitSet(set)
   // 審査に出した機械の品は、直すのも消すのもできない

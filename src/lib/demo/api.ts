@@ -80,6 +80,13 @@ const initial = (): State => ({
   made: 0,
 })
 
+/** 設計図のいちばん大きい色（最初の色）を、inks のうち使っていない色の n 番目に替える */
+function repaint(recipe: Recipe, inks: string[], n = 0): Recipe {
+  const unused = inks.filter((ink) => recipe.paint.every((paint) => paint.ink !== ink))
+  const ink = unused[n % unused.length] as Recipe['paint'][number]['ink']
+  return { ...recipe, paint: recipe.paint.map((paint, i) => (i ? paint : { ...paint, ink })) }
+}
+
 const now = () => new Date().toISOString()
 /** 日本時間の日付 */
 const jstDate = (at: string | number = Date.now()) => new Date(new Date(at).getTime() + 9 * 3600_000).toISOString().slice(0, 10)
@@ -328,17 +335,17 @@ export function createApi(platform: Platform) {
       // 待つ間に退会した
       const make = state.makes[id] ?? fail('make_failed')
       const target = editable(machineId)
-      const n = state.made++
-      const design = seed.designs[n % seed.designs.length] as unknown as { recipe: Recipe }
-      const unused = seed.colors.filter((ink) => design.recipe.paint.every((paint) => paint.ink !== ink))
-      const recipe = {
-        ...design.recipe,
-        paint: design.recipe.paint.map((paint, i) => (i ? paint : { ...paint, ink: unused[n % unused.length] })),
-      } as Recipe
-      const made = { name: `見本の品${n + 1}`, words, recipe }
       let item = target.items.find((one) => one.id === itemId)
-      if (itemId) Object.assign(item ?? fail('make_unusable'), made)
-      else target.items.push((item = { id: platform.newId(), secret, ...made }))
+      if (itemId) {
+        // AI が無いので、直すと、いちばん大きい色だけが、見分けやすい色に替わる
+        item ??= fail('make_unusable')
+        item.recipe = repaint(item.recipe, ['lemon', 'violet', 'leaf'])
+      } else {
+        const n = state.made++
+        const design = seed.designs[n % seed.designs.length] as unknown as { recipe: Recipe }
+        const made = { name: `見本の品${n + 1}`, words, recipe: repaint(design.recipe, seed.colors, n) }
+        target.items.push((item = { id: platform.newId(), secret, ...made }))
+      }
       Object.assign(make, { done: true, itemId: item!.id })
       save()
       return structuredClone(itemJson(item!.id))

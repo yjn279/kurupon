@@ -1,7 +1,7 @@
-// 言葉から設計図と品名を作る。AI への頼み方と答えの受け取り方は、題材を決める時（plan.ts）も同じ
+// 言葉から設計図と品名を作り、今の品を言葉で直す。AI への頼み方と答えの受け取り方は、題材を決める時（plan.ts）も同じ
 import { checkRecipe } from './recipe/check.ts'
 import { matches, type Recipe, type Schema } from './recipe/format.ts'
-import { ANSWER_SCHEMA, instructions, NAME_MAX } from './recipe/request.ts'
+import { ANSWER_SCHEMA, editInstructions, instructions, NAME_MAX } from './recipe/request.ts'
 
 const MODEL = 'claude-sonnet-5-6'
 const EFFORT = 'medium'
@@ -14,10 +14,10 @@ export type Message = { stop_reason: string | null; content: { type: string; tex
 // 公式の部品（@anthropic-ai/sdk）の、ここで使う所
 export type Client = { messages: { create: (body: any, options: any) => PromiseLike<Message> } }
 
-/** AI に頼んで答えを受け取る。投げたら、答えは返っていない。words は利用者のメッセージになる */
+/** AI に頼んで答えを受け取る。投げたら、答えは返っていない。content は利用者のメッセージになる */
 export function send(
   client: Client,
-  words: string,
+  content: string | { type: 'text'; text: string }[],
   { system, effort, schema }: { system: object[]; effort: 'low' | 'medium'; schema: object },
   timeoutMs: number,
 ): PromiseLike<Message> {
@@ -26,7 +26,7 @@ export function send(
       model: MODEL,
       max_tokens: MAX_TOKENS,
       system,
-      messages: [{ role: 'user', content: words }],
+      messages: [{ role: 'user', content }],
       output_config: { effort, format: { type: 'json_schema', schema } },
     },
     // signal は、答えの本文を読み終えるまでを打ち切る
@@ -44,15 +44,37 @@ export function parse(message: Message, schema: Schema): unknown {
   return answer
 }
 
-export const ask = (client: Client, words: string, guide: string, timeoutMs = TIMEOUT_MS) =>
+/** 品の依頼。作る時と直す時で、指示のほかは同じ */
+const design = (client: Client, content: Parameters<typeof send>[1], instruction: string, timeoutMs: number) =>
   send(
     client,
-    words,
+    content,
     {
-      system: [{ type: 'text', text: instructions(guide), cache_control: { type: 'ephemeral' } }],
+      system: [{ type: 'text', text: instruction, cache_control: { type: 'ephemeral' } }],
       effort: EFFORT,
       schema: ANSWER_SCHEMA,
     },
+    timeoutMs,
+  )
+
+export const ask = (client: Client, words: string, guide: string, timeoutMs = TIMEOUT_MS) =>
+  design(client, words, instructions(guide), timeoutMs)
+
+/** 今の品を言葉で直す。品は利用者ごとに違うので、キャッシュする固定の指示の後ろに置く */
+export const askEdit = (
+  client: Client,
+  words: string,
+  { name, recipe }: { name: string; recipe: unknown },
+  guide: string,
+  timeoutMs = TIMEOUT_MS,
+) =>
+  design(
+    client,
+    [
+      { type: 'text', text: JSON.stringify({ name, recipe }) },
+      { type: 'text', text: words },
+    ],
+    editInstructions(guide),
     timeoutMs,
   )
 

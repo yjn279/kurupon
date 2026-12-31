@@ -10,9 +10,9 @@ export type Job = {
   /** 送り直しても、同じ1回と分かる番号 */
   id: string
   machineId: string
-  /** 品の言葉。題材決めではテーマ */
+  /** 品の言葉。直す時は直し方、題材決めではテーマ */
   words: string
-  /** 作り直す品 */
+  /** 直す品 */
   itemId?: string
   /** 題材決め。省いた個数は、おまかせ */
   plan?: { standard?: number; secret?: number }
@@ -31,8 +31,8 @@ export type Job = {
 }
 
 const KEPT = 'makes'
-/** 言葉を AI に送ることへの同意 */
-const AGREED = 'words-to-ai'
+/** 言葉と直す品を AI に送ることへの同意 */
+const AGREED = 'words-and-items-to-ai'
 export const agreed = () => !!localStorage.getItem(AGREED)
 export const agree = () => localStorage.setItem(AGREED, 'yes')
 

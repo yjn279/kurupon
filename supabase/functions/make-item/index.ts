@@ -1,10 +1,10 @@
 import { answer, anthropic, failure, refuse, reply, serve } from '../_shared/answer.ts'
-import { ask, read } from '../_shared/make.ts'
+import { ask, askEdit, read } from '../_shared/make.ts'
 import { db } from '../_shared/server.ts'
 
 const guide = await Deno.readTextFile(new URL('../_shared/recipe/recipe.md', import.meta.url))
 
-// ほかの項目（設計図など）は読まない
+// itemId があれば、その品を words のとおりに直す。品名と設計図はデータベースから読み、ほかの項目は読まない
 serve(async (userId, { id, machineId, words, itemId, secret }) => {
   if (typeof words !== 'string' || (secret !== undefined && typeof secret !== 'boolean')) return refuse('invalid_set')
   // API を呼ぶ前に、セットと言葉を確かめて1回分を押さえる。済んだ番号なら、その結果を返す
@@ -19,10 +19,18 @@ serve(async (userId, { id, machineId, words, itemId, secret }) => {
   if (begun.data?.error) return refuse(begun.data.error)
   if (begun.data) return reply(200, begun.data.item)
 
+  // 直す時も、品の言葉（元の題材）は変えない
+  let subject = words
   return answer(
     id,
-    () => ask(anthropic, words, guide),
+    async () => {
+      if (!itemId) return ask(anthropic, words, guide)
+      const item = await db.from('items').select('name, words, recipe').eq('id', itemId).single()
+      if (item.error) throw item.error
+      subject = item.data.words
+      return askEdit(anthropic, words, item.data, guide)
+    },
     read,
-    (made) => db.rpc('finish_make', { make_id: id, words, item_id: itemId, secret, ...made }),
+    (made) => db.rpc('finish_make', { make_id: id, words: subject, item_id: itemId, secret, ...made }),
   )
 })

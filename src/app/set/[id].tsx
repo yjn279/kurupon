@@ -30,11 +30,11 @@ import {
 } from '@/ui/workshop'
 import { Choice, Writer } from '@/ui/Writer'
 
-/** テーマや言葉を AI に送る前に、1度だけ聞く */
+/** テーマや言葉、直す品を AI に送る前に、1度だけ聞く */
 const consent = {
   title: 'AIに渡します',
-  body: '書いたテーマや言葉は、Anthropic 社の AI に送られて、品の形と名前になります。',
-  note: '送るのは、テーマや言葉だけです。\n名前や住所は、\n書かないでください。',
+  body: '書いたテーマや言葉は、Anthropic 社の AI に送られて、品の形と名前になります。品を直すときは、その品の形と名前も送ります。',
+  note: '送るのは、書いた言葉と、\n直す品の形と名前だけです。\n本名や住所は、\n書かないでください。',
   action: '同意して、つくる',
   back: 'やめておく',
 }
@@ -48,7 +48,7 @@ const failures: Partial<Record<ApiError['code'], [title: string, note: string]>>
   unexpected: ['できたか、分かりません', messages.unexpected + '\nもう一度おしても、使うのは1回分です。'],
 }
 
-/** 書いている物。theme はテーマ、words は品の言葉、name は品名、dress は機械の名前 */
+/** 書いている物。theme はテーマ、words は品の言葉（itemId があれば直し方）、name は品名、dress は機械の名前 */
 type Writing =
   | { kind: 'theme' }
   | { kind: 'words'; itemId?: string; secret?: boolean }
@@ -173,7 +173,7 @@ export default function SetScreen() {
   }
   /**
    * 並びの全部を保存して、サーバーの答えを見せる。保存できたら true を返す。
-   * 作り直しで変わったばかりの名前を古い物で上書きしないように、直前に取り直した並びから始める
+   * 直して変わったばかりの名前を古い物で上書きしないように、直前に取り直した並びから始める
    */
   async function save(change: (now: SetDraft) => SetDraft) {
     setBusy(true)
@@ -215,7 +215,7 @@ export default function SetScreen() {
     if (now && !canEdit(now)) {
       buzz('pop')
       setSheet(undefined)
-      // 並んだ後は作り直せないので、できなかった席は片付ける
+      // 並んだ後は作れないので、できなかった席は片付ける
       jobs.filter((one) => one.state === 'failed').forEach((one) => dismiss(one.id))
     } else setRefusal({ code: failure ?? (now ? undefined : 'machine_unavailable'), unsure: !now })
   }
@@ -229,11 +229,9 @@ export default function SetScreen() {
       }}
     />
   )
-  const again = (words: string, itemId?: string, secret?: boolean) =>
-    write({ kind: 'words', itemId, secret }, words)
   /** できなかった頼み事の、言葉かテーマを書き直す */
   function rewrite({ words, itemId, secret, plan }: Job) {
-    if (!plan) return again(words, itemId, secret)
+    if (!plan) return write({ kind: 'words', itemId, secret }, words)
     setCounts(plan)
     write({ kind: left < SET_MAKES ? 'words' : 'theme' }, words)
   }
@@ -343,7 +341,7 @@ export default function SetScreen() {
           <>
             {editable && (
               <View style={styles.row}>
-                {left > 0 && <Button label="言葉をなおす" onPress={() => again(item.words!, item.id)} />}
+                {left > 0 && <Button label="ここを変える" onPress={() => write({ kind: 'words', itemId: item.id })} />}
                 <Button label="名前" onPress={() => write({ kind: 'name', itemId: item.id }, item.name!)} />
                 <Button label="その他" onPress={() => setSheet('more')} />
               </View>
@@ -416,17 +414,13 @@ export default function SetScreen() {
       )}
       {writing?.kind === 'words' && (
         <Writer
-          title={writing.itemId ? 'どう、つくりなおす？' : 'なにを、つくる？'}
+          title={writing.itemId ? 'どこを、変える？' : 'なにを、つくる？'}
           value={writing.itemId ? text : draft}
           onChange={writing.itemId ? setText : setDraft}
           max={WORDS_MAX}
-          placeholder="例：正座するタコ"
-          note={
-            writing.itemId
-              ? 'いまの品と、入れ替わります。\nつくりなおすと、1回分使います。'
-              : 'つくると、1回分使います。'
-          }
-          action={writing.itemId ? 'つくりなおす' : 'つくる'}
+          placeholder={writing.itemId ? '例：ふたが開くようにする' : '例：正座するタコ'}
+          note={writing.itemId ? 'いまの品が直ります。\n1回分使います。' : 'つくると、1回分使います。'}
+          action={writing.itemId ? 'これで直す' : 'つくる'}
           tools={<Left count={left} />}
           confirm={agreed() ? undefined : consent}
           onDone={(said) => send(said, writing.itemId, writing.secret)}
@@ -537,7 +531,7 @@ function odds({ items }: Machine) {
   return [...line(false, '定番'), ...line(true, 'シークレット')].join('　　')
 }
 
-/** 機械の中の席。作り直している品の席には、カプセルが着く */
+/** 機械の中の席。直している品の席には、カプセルが着く */
 function seatsOf(machine: Machine, jobs: Job[]) {
   const capsule = ({ id, state, plan }: Job) => ({
     id,
