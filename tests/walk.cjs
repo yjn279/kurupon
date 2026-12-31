@@ -741,14 +741,30 @@ async function second(page, shoot) {
   await wait(page, 'コイン 6枚')
 }
 
-/** テーマを1つ書いて、1台分を頼む。途中で開き直しても、1席が失敗しても、席は重ならず、消えない */
+/**
+ * テーマを1つ書き、個数はおまかせのまま1回押して、1台分を頼む。途中で開き直しても、品を頼んだ後に離れても、
+ * 1席が失敗しても、席は重ならず、消えない
+ */
 async function together(page, shoot, errors) {
   await tab(page, 'つくる')
   await page.getByRole('button', { name: /名前はまだない/ }).tap()
   await reading(page, 'どんな1台に？')
-  await page.locator('textarea').fill('お風呂セット[遅い][一席混雑]')
-  await tap(page, '定番 8')
-  await tap(page, 'シークレット 2')
+  // 残りが1台分の10回に足りない機械は、テーマを書く画面を出さず、1品ずつ作る
+  const database = connect()
+  const machine = new global.URL(page.url()).pathname.split('/').at(-1)
+  const done_at = new Date().toISOString()
+  const used = Array.from({ length: 11 }, () => ({ id: crypto.randomUUID(), set_id: machine, done_at }))
+  await database('makes', (makes) => makes.insert(used))
+  await page.reload()
+  await reading(page, 'なにを、つくる？')
+  await button(page, 'もどる').last().tap()
+  await page.getByLabel('あと9回つくれます').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'テーマからつくる' }).count(), 0)
+  await shoot('theme-short')
+  await database('makes', (makes) => makes.delete().eq('set_id', machine))
+  await page.reload()
+  await reading(page, 'どんな1台に？')
+  await page.locator('textarea').fill('お風呂の7つ道具[遅い][一席混雑]')
   await shoot('theme')
   // 「あと N回」に出た数を、すべて控える
   await page.addInitScript(() => {
@@ -756,6 +772,13 @@ async function together(page, shoot, errors) {
     new MutationObserver(() => {
       for (const { ariaLabel } of document.querySelectorAll('[aria-label^="あと"]')) window.lefts.push(ariaLabel)
     }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+  })
+  // 品の返事は、離れるまで止めておく
+  let answer
+  const away = new Promise((resolve) => (answer = resolve))
+  await page.route('**/make-item', async (route) => {
+    await away
+    await route.continue()
   })
   // 題材決めの途中で開き直しても、続きから進む
   const planned = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/plan-set'))
@@ -767,9 +790,17 @@ async function together(page, shoot, errors) {
 
   const seats = () =>
     page.locator('.seats button.seat:not(.empty)').evaluateAll((all) => all.map((one) => one.ariaLabel.trim()))
+  // 品を頼んだ後に離れても作り続け、戻ると、できた分が並んでいる
+  await reading(page, 'あと8品')
+  await tap(page, 'もどる')
+  await tab(page, 'つくる')
+  await reading(page, '作っています')
+  answer()
+  await reading(page, 'できませんでした')
+  await page.getByRole('button', { name: /名前はまだない/ }).tap()
   await reading(page, '1席、')
-  assert.equal((await seats()).length, 10)
-  await page.getByLabel('あと11回つくれます').waitFor()
+  assert.equal((await seats()).length, 8)
+  await page.getByLabel('あと13回つくれます').waitFor()
   await drawn(page, '.place:not(.empty .place)')
   await shoot('theme-missed')
   await tap(page, 'できません')
@@ -777,17 +808,18 @@ async function together(page, shoot, errors) {
   await shoot('theme-failed')
   await tap(page, 'もう一度つくる')
   await reading(page, 'そろいました')
-  await page.getByLabel('あと10回つくれます').waitFor()
+  await page.getByLabel('あと12回つくれます').waitFor()
+  await reading(page, '定番7種')
   const made = await seats()
-  assert.equal(made.length, 10)
-  assert.equal(new Set(made).size, 10)
-  assert.equal(made.filter((label) => label.endsWith('シークレット')).length, 2)
+  assert.equal(made.length, 8)
+  assert.equal(new Set(made).size, 8)
+  assert.equal(made.filter((label) => label.endsWith('シークレット')).length, 1)
   await drawn(page, '.place:not(.empty .place)')
   await shoot('theme-lineup')
-  // 題材が決まるまでは20回のまま。決まった後は10席分を引いた数で、増えるのは答えの無かった席の分だけ
+  // 題材が決まるまでは20回のまま。決まった後は8席分を引いた数で、増えるのは答えの無かった席の分だけ
   const lefts = await page.evaluate(() => window.lefts)
   const decided = lefts.findIndex((label) => !label.startsWith('あと20回'))
-  for (const label of lefts.slice(decided)) assert.match(label, /^あと1[01]回/)
+  for (const label of lefts.slice(decided)) assert.match(label, /^あと1[23]回/)
   // 開き直しで作っている途中と分かった回と、答えの無かった回だけが、ブラウザーのエラーに残る
   for (const error of errors.splice(0)) assert.match(error, /status of (409|502)/)
   await tap(page, 'もどる')
