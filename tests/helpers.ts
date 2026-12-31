@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
 // 手元のサーバー（npm run server）を使う
@@ -8,6 +9,7 @@ const supabase = (...args: string[]) =>
   execFileSync('node_modules/.bin/supabase', [...args, '--agent', 'no'], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 60_000,
   })
 
 const status = JSON.parse(supabase('status', '-o', 'json'))
@@ -28,6 +30,15 @@ export const newClient = (key: string = status.PUBLISHABLE_KEY) =>
 export const admin = newClient(status.SECRET_KEY)
 
 export type User = { id: string; client: SupabaseClient }
+
+/** check が真になるまで待つ。30秒たっても真にならなければ失敗する */
+export async function until(check: () => boolean | Promise<boolean>) {
+  const deadline = Date.now() + 30_000
+  while (!(await check())) {
+    assert.ok(Date.now() < deadline, `30秒待っても、真にならない: ${check}`)
+    await sleep(50)
+  }
+}
 
 export async function anonymousUser(): Promise<User> {
   const client = newClient()

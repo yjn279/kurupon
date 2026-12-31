@@ -13,6 +13,7 @@ import {
   giveItem,
   placeSet,
   registeredUser,
+  until,
   type User,
 } from './helpers.ts'
 
@@ -111,7 +112,7 @@ test('G22 答えを待つ間に作り直す品を消しても、回数は減る'
   const { user, set } = await draft()
   const said = words('[遅い]')
   const making = makeItem(user, { machineId: set.id, words: said, itemId: set.items[0].id })
-  while ((await asked(said)).length === 0) await new Promise((resolve) => setTimeout(resolve, 100))
+  await until(async () => (await asked(said)).length > 0)
   await call(user, 'remove_item', { item_id: set.items[0].id })
   assert.deepEqual((await making).body, { error: 'make_unusable' })
   assert.equal((await machine(user, set.id)).makesLeft, 19)
