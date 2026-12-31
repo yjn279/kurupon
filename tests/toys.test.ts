@@ -39,7 +39,7 @@ const TOYS: Record<string, string> = {
   ふーふー禁止: 'swing',
   ふりだし大渋滞: 'spin',
   びっくり疲れ: 'swing',
-  穴だらけ迷路: 'spin swing',
+  穴だらけ迷路: 'swing',
   救助待ちの凧: 'swing',
   まだ落ちてません: 'swing',
   校長室ピンボール: 'swing',
