@@ -1,17 +1,17 @@
 import type { Recipe } from '@/lib'
-import { INKS } from '../../supabase/functions/_shared/recipe/format.ts'
+import { MACHINE_COLORS } from '@/recipe/machineColors'
 import { color, motion, size, space } from '@/ui/theme'
 import { MACHINE, MachinePicture } from './Picture'
 
 /** 選べる機械の色 */
 const PAINTS = [
-  [INKS.blue, '青'],
-  [INKS.red, '赤'],
-  [INKS.orange, 'オレンジ'],
-  [INKS.lemon, '黄'],
-  [INKS.mint, '青緑'],
-  [INKS.sky, '水色'],
-  [INKS.pink, '桃色'],
+  [MACHINE_COLORS.blue, '青'],
+  [MACHINE_COLORS.red, '赤'],
+  [MACHINE_COLORS.orange, 'オレンジ'],
+  [MACHINE_COLORS.lemon, '黄'],
+  [MACHINE_COLORS.mint, '青緑'],
+  [MACHINE_COLORS.sky, '水色'],
+  [MACHINE_COLORS.pink, '桃色'],
 ] as const
 
 export const paintCss = `

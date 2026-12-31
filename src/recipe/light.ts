@@ -30,6 +30,14 @@ export function createStage(center: T.Vector3, reach: number) {
   return {
     /** 各方向から見た色と奥行き */
     atlas: { value: null as T.Texture | null },
+    /** 色を撮らず、奥行きだけにする */
+    depthOnly: { value: false },
+    /** 景品をカメラから見た、面の高さ。境目の影に使う */
+    heights: { value: null as T.Texture | null },
+    /** heights に写る幅。0なら、境目の影を付けない */
+    span: { value: 0 },
+    /** heights の1辺の画素の数 */
+    pixels: { value: 0 },
     /** 主照明から見た奥行き */
     keyMap: { value: null as T.Texture | null },
     /** 床に落ちる影 */
@@ -168,7 +176,7 @@ float beads(vec3 x){
 }
 // つや消しの面の、細かい高さ
 float relief(vec3 p,float feel){
-  if(feel<.5)return cloud(p*2.4)*.035;
+  if(feel<.5)return cloud(p*2.4)*.026;
   if(feel<1.5){p*=2.5;return dot(sin(p),cos(p.yzx))*.13;}
   p=vec3(p.x*.8+p.y*.36-p.z*.48,p.y*.8+p.z*.6,p.x*.6-p.y*.48+p.z*.64);
   if(feel<2.5)return beads(p*.6)*.17+cloud(p*2.4)*.03;
@@ -196,11 +204,63 @@ vec3 studio(vec3 r,vec3 p,float b){
 }
 // となりの色の照り返し。白い塗りが染まらないよう、色みを控える
 vec3 bounce(vec3 c){return mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,.48)*.52;}
+uniform sampler2D heights;
+uniform float span,pixels;
+float heightAt(vec2 uv){
+  return dot(texture2D(heights,uv).rg,vec2(4.,4./255.));
+}
+// 部品の境目に落ちる影。向かい合う2点の勾配を足して平面の傾きを消し、離れた物の輪郭には付けない
+float crevice(float turn){
+  if(span==0.)return 1.;
+  vec2 uv=gl_FragCoord.xy/pixels,dir=vec2(cos(turn),sin(turn));
+  float z=heightAt(uv),sum=0.;
+  for(int i=1;i<=14;i++){
+    float t=float(i)/14.,r=.003+.066*t*t;
+    vec2 a=(vec2(heightAt(uv+r*dir),heightAt(uv-r*dir))-z)/r;
+    a=clamp(a,-2.,2.)*inversesqrt(1.+a*a)*(1.-smoothstep(vec2(2.),vec2(7.),abs(a)));
+    sum+=max(0.,a.x+a.y-.075);
+    dir=mat2(-.737,.676,-.676,-.737)*dir;
+  }
+  return exp(-.109*sum);
+}
+// 景品の明かり。電球色と昼光色を混ぜた、3500K くらいの部屋。向きはカメラから見た座標
+const vec3 KEY=normalize(vec3(-4.,6.,4.)),RIM=normalize(vec3(4.,4.,-3.)),FRONT=normalize(vec3(2.,1.,4.));
+const vec3 WARM=vec3(1.085,.98,.865),COOL=vec3(.86,.96,1.08);
+// 照明 l の、面に映る丸い光。塗りが粗いほど広がる
+float spot(vec3 n,vec3 l,float rough){
+  float a=pow(rough,4.),nh=max(0.,dot(n,normalize(l+vec3(0.,0.,1.)))),d=1.-nh*nh*(1.-a);
+  return a/(d*d)*.0032/max(.25,n.z);
+}
+// lit は主光の届き方、shade は境目の影
+vec3 enamel(vec3 normal,vec3 paint,float gloss,float metal,float lit,float shade){
+  vec3 n=normalize(mat3(viewMatrix)*normal),r=reflect(vec3(0.,0.,-1.),n);
+  float key=.74*max(0.,dot(n,KEY))*(.52+.48*lit),rim=.51*max(0.,dot(n,RIM)),front=.085*max(0.,dot(n,FRONT));
+  float dark=1.-min(1.,key+rim);
+  // 黄色は影で緑に濁るので、影の側だけ、明るさを保って橙へ寄せる
+  float yellow=clamp(1.5*(min(paint.r,paint.g)-paint.b),0.,1.);
+  vec3 body=mix(paint,vec3(paint.r*1.12,paint.g*.93,paint.b*.8),yellow*dark);
+  vec3 light=vec3(.345,.347,.35)+WARM*key+COOL*rim+front;
+  // 白は影でも灰色に沈まず、明るい黄や肌色は中から光が回る
+  float pale=smoothstep(.25,.8,min(paint.r,min(paint.g,paint.b)));
+  float milk=smoothstep(.55,.98,paint.r)*smoothstep(.4,.7,paint.g)*smoothstep(.04,.17,paint.b)*(1.-pale);
+  light+=vec3(.074,.07,.07)*pale*dark+.12*milk;
+  // 映り込み。左上の広い窓、右奥の縁、右の細い帯
+  float rough=mix(mix(.57,.235,gloss),.31,metal),power=mix(65.,3.,rough);
+  float left=pow(max(0.,dot(r,normalize(vec3(-.6,.8,.35)))),1.5*power);
+  float right=pow(max(0.,dot(r,normalize(vec3(1.,.55,-.42)))),power);
+  float strip=pow(max(0.,dot(r,normalize(vec3(.8,.22,.4)))),4.*power);
+  float edge=pow(1.-clamp(n.z,0.,1.),3.);
+  float shine=(.64*left+.65*right+.24*strip)*pow(1.-rough,3.)+.14*edge;
+  shine+=2.5*spot(n,KEY,rough)*lit+2.35*spot(n,RIM,rough);
+  vec3 tone=mix(WARM,COOL,smoothstep(-.45,.45,r.x));
+  float room=.68+.3*r.y+1.35*left+1.1*right+strip+.22*sin(10.*r.y);
+  return mix(body*light+shine*tone,paint*max(0.,room+shine)*tone,.8*metal)*shade;
+}
 void main(){
   vec3 v=normalize(cameraPosition-W);
   float side=dot(M,v)<0.?-1.:1.;
   vec3 facing=normalize(M)*side,n=facing,m=normalize(N)*side,albedo=ink*.95;
-  float rough=film.x,metal=film.y,gloss=film.z,turn=6.283*fract(grain(gl_FragCoord.xy)+seed);
+  float rough=film.x,metal=film.y,gloss=min(1.,film.z),shining=film.z-gloss,turn=6.283*fract(grain(gl_FragCoord.xy)+seed);
   float wide=fract(grain(gl_FragCoord.yx+vec2(37.,11.))+seed*1.3247);
   bool print=film.w>900.;
   float cover=1.;
@@ -221,17 +281,28 @@ void main(){
   }
   // 焼きむら
   if(feel>2.5&&feel<3.5)albedo*=mix(vec3(1.),vec3(.93,.8,.62),smoothstep(.42,.78,cloud(P*.075+3.)*.75+cloud(P*.3)*.25));
-  // 型の合わせ目
-  float line=0.;
-  if(film.w<80.){
-    float w=fwidth(film.w);
-    line=(1.-smoothstep(.1,.22+w,abs(film.w)))*min(1.,.4/(w+.2));
+  vec3 p=(P-center)/reach+m*.8/reach;
+  // 空の光は動かす前の位置で、主照明はいまの位置で、さえぎる物を調べる
+  float ndl=max(0.,(dot(n,lampN[0])+.1)/1.1);
+  float lit=ndl>0.?keyLight((W-center+facing*.8)/reach,facing,turn):0.;
+  #ifdef ENAMEL
+  // まわりの部品にふさがれた割合だけ、広く淡く沈める。淡い影なので、向きは1つおきに調べる
+  float blocked=0.,all=0.;
+  for(int i=0;i<${VIEWS};i+=2){
+    vec3 d=dirs[i];
+    float c=max(0.,dot(n,d));
+    if(c==0.||dot(m,d)<.08)continue;
+    float a=turn+float(i)*2.39996;
+    vec2 shake=(.3+1.8*sqrt(fract(wide+float(i)*.618034)))/reach*vec2(cos(a),sin(a));
+    blocked+=c*smoothstep(.004,.02,peek(atlas,${GRID}.,i,d,p,m,shake).w);all+=c;
   }
+  vec3 color=enamel(n,albedo/.95,gloss,metal,lit,crevice(turn)*(1.-.18*blocked/max(1.,all)));
+  color=mix(color,ink*1.08,shining*.62);
+  #else
   float nv=max(.001,dot(n,v)),edge=pow(1.-nv,5.);
   // つやの面のわずかな波打ち
   vec3 sway=vec3(cloud(P*.12),cloud(P*.12+31.),cloud(P*.12+67.))-.5;
   vec3 r=reflect(-v,normalize(n+sway*.045*max(gloss,metal)));
-  vec3 p=(P-center)/reach+m*.8/reach;
   vec3 soft=vec3(0.),mirror=vec3(0.);
   vec3 own=bounce(ink);
   float open=0.,all=0.;
@@ -262,9 +333,6 @@ void main(){
     soft+=c*got;mirror+=k*shut*s.rgb*.5;open+=k*(1.-shut);all+=k;
   }
   soft*=${(4 / VIEWS / 1.05).toFixed(5)};mirror/=max(.001,all);open/=max(.001,all);
-  float ndl=max(0.,(dot(n,lampN[0])+.1)/1.1);
-  // 空の光は動かす前の位置で、主照明はいまの位置で、さえぎる物を調べる
-  float lit=ndl>0.?keyLight((W-center+facing*.8)/reach,facing,turn):0.;
   vec3 light=soft+vec3(1.,.997,.99)*.8*ndl*lit;
   // 樹脂の中で光が回るので、暗い所ほど色が濃くなる
   albedo=pow(albedo,1.+.55*(1.-clamp(light,0.,1.))*(1.-metal));
@@ -275,6 +343,12 @@ void main(){
   vec3 shell=mix(albedo,albedo*albedo*.42,rim)*(.72+.28*light);
   float body=min(.96,mix(.035,.55,rim)+dense*.85);
   vec3 shine=studio(r,P,.02)*(.075+.6*edge)*step(0.,side)*open;
+  #ifdef CUP
+  // コップの縁に、左右の光が細い帯で映る
+  vec3 reflected=mat3(viewMatrix)*r;
+  float band=exp(-pow(abs(reflected.x+.84)*12.,2.));
+  shine+=vec3(.88,.94,1.)*pow(1.-nv,3.)*.22+vec3(1.,.97,.91)*band*.075*step(0.,side);
+  #endif
   cover=min(1.,body+max(shine.r,max(shine.g,shine.b))*.8);
   color=(shell*body+shine)/cover;
   #else
@@ -283,12 +357,11 @@ void main(){
   vec3 f=f0+(1.-f0)*edge*mix(1.-b,1.,gloss)*(1.-metal)*.8;
   vec3 seen=mix(mirror,studio(r,P,b)+metal*.32,open);
   if(print)f*=.45;
-  color=albedo*(1.-metal)*light*(1.-f)+seen*f*mix(feel<.5?.75:feel<2.5&&feel>1.5?.9:.25,1.,max(gloss,metal));
-  color*=1.-.3*line;
-  if(feel>.5&&(feel<1.5||feel>3.5))color+=albedo*light*pow(1.-nv,2.5)*.22;
+  color=albedo*(1.-metal)*light*(1.-f)+seen*f*mix(.75,1.,max(gloss,metal));
   #endif
-  // 光る所は、内から照らされたように、自分の色のまま明るくなる
-  color=mix(color,pow(ink*.95,vec3(.92))*1.35,glow*.8);
+  #endif
+  // 光る所は、内から照らされたように、丸みの明暗を残して自分の色のまま明るくなる
+  color=mix(color,pow(ink*.95,vec3(.92))*.75+color*.75,glow);
   gl_FragColor=vec4(develop(color)*cover,cover);
 }`
 
@@ -301,12 +374,12 @@ export type SurfaceUniforms = Stage & {
 }
 
 /** 部品の面。clear は透ける樹脂、label のあるものは文字の印刷 */
-export function surfaceMaterial(uniforms: SurfaceUniforms, clear: boolean) {
+export function surfaceMaterial(uniforms: SurfaceUniforms, clear: boolean, prize: boolean) {
   const label = uniforms.label !== undefined
   const layered = clear || label
   return new T.ShaderMaterial({
     uniforms,
-    defines: { ...(clear && { CLEAR: 1 }), ...(label && { LABEL: 1 }) },
+    defines: { ...(prize && (clear ? { CUP: 1 } : { ENAMEL: 1 })), ...(clear && { CLEAR: 1 }), ...(label && { LABEL: 1 }) },
     vertexShader: surfaceVertex,
     fragmentShader: surfaceFragment,
     side: clear ? T.DoubleSide : T.FrontSide,
@@ -322,6 +395,19 @@ export function surfaceMaterial(uniforms: SurfaceUniforms, clear: boolean) {
     blendDst: T.OneMinusSrcAlphaFactor,
   })
 }
+
+/** 面の高さを、カメラの方を正に、画面の幅を単位にして記録する。緩い曲面に縞が出ないよう、上位と下位の2色に分ける */
+export const heightMaterial = (stage: Stage) =>
+  new T.ShaderMaterial({
+    uniforms: stage,
+    vertexShader: `attribute vec4 coat;uniform vec3 center;uniform float span;varying float h;
+void main(){
+  vec4 w=modelMatrix*vec4(position,1.);
+  h=.5+.25*(mat3(viewMatrix)*(w.xyz-center)).z/span;
+  gl_Position=coat.x<.15||coat.w>900.?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*w;
+}`,
+    fragmentShader: 'varying float h;void main(){float t=h*255.;gl_FragColor=vec4(floor(t)/255.,fract(t),0.,1.);}',
+  })
 
 /** 品が落とす影だけを描く床。影の無い所は透ける */
 export const floorMaterial = (stage: Stage) =>

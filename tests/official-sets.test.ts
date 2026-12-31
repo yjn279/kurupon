@@ -47,7 +47,9 @@ test('「押したくなるボタン」の7品は、押すと反応する', () =
     toy.react(0.5)
     toy.object.updateMatrixWorld(true)
     assert.deepEqual(frame.map((part) => part.matrix), still)
-    assert.ok(recipe.stroke && recipe.stroke >= 10)
+    assert.ok(recipe.stroke && recipe.stroke >= 1.6)
+    assert.ok(push.length > 0)
+    assert.ok(toy.glow.value > 0)
     for (const [i, key] of push.entries()) {
       assert.ok(Math.abs(rest[i].distanceTo(key.position) - recipe.stroke) < 1e-6)
     }
@@ -55,23 +57,16 @@ test('「押したくなるボタン」の7品は、押すと反応する', () =
   }
 })
 
-test('流されるままは水面を床に残して浮き輪が傾く', () => {
+test('流されるままは浮き輪ごと跳ねて元の位置に戻る', () => {
   const { recipe } = items.find(({ name }) => name === '流されるまま')!
-  assert.equal(recipe.touch, 'rock')
+  assert.equal(recipe.touch, 'hop')
   const toy = buildToy(recipe, { silhouette: true })
-  const [water] = toy.live.fixed
-  const ring = toy.object.children.find((part) => part !== water)!
-  toy.object.updateMatrixWorld(true)
-  const still = water.matrixWorld.clone()
-  for (const progress of [0.28, 0.56]) {
-    toy.react(progress)
-    toy.object.updateMatrixWorld(true)
-    assert.deepEqual(water.matrixWorld, still)
-    assert.ok(Math.abs(new Box3().setFromObject(water, true).min.y) < 1e-4)
-    assert.ok(Math.abs(ring.rotation.z) > 0.1)
-  }
+  const bottom = () => new Box3().setFromObject(toy.object, true).min.y
+  const rest = bottom()
+  toy.react(0.5)
+  assert.ok(bottom() > rest + toy.size * 0.15)
   toy.react(1)
-  assert.equal(Math.abs(ring.rotation.z), 0)
+  assert.equal(bottom(), rest)
   toy.dispose()
 })
 

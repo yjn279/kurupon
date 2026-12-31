@@ -26,7 +26,8 @@ let album: Promise<string> | undefined
 
 /** 置き場を決める。drawing は描く仕組みの指紋で、これが変わる前の絵は捨てる。絵を頼む前に呼ぶ */
 export function openAlbum(drawing: string) {
-  if (__DEV__) return
+  // 出どころを持たない Web の枠では、端末の置き場を使えない。iPhone の file: は使える
+  if (__DEV__ || (window.origin === 'null' && location.protocol !== 'file:')) return
   album ??= (async () => {
     const name = 'photos ' + drawing
     for (const { name: old = '' } of await indexedDB.databases()) {
