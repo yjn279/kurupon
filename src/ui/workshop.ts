@@ -31,8 +31,8 @@ export type Job = {
 }
 
 const KEPT = 'makes'
-/** 言葉と直す品を AI に送ることへの同意 */
-const AGREED = 'words-and-items-to-ai'
+/** 言葉、機械の名前、直す品を AI に送ることへの同意 */
+const AGREED = 'words-items-and-names-to-ai'
 export const agreed = () => !!localStorage.getItem(AGREED)
 export const agree = () => localStorage.setItem(AGREED, 'yes')
 

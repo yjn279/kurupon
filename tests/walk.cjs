@@ -1106,7 +1106,7 @@ async function about(page, shoot) {
   assert.ok(me.anonymous && me.freeRolls === 3 && me.coins === 0)
   await reading(page, '退会しました。')
   // 前の人の頼み事と同意は、端末に残らない
-  const kept = await page.evaluate(() => ['makes', 'once', 'words-and-items-to-ai'].map((key) => localStorage.getItem(key)))
+  const kept = await page.evaluate(() => ['makes', 'once', 'words-items-and-names-to-ai'].map((key) => localStorage.getItem(key)))
   assert.deepEqual(kept, ['[]', null, null])
   await wait(page, 'コイン 0枚')
   await drawn(page, '.machines button')

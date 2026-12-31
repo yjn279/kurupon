@@ -30,7 +30,7 @@ import {
 } from '@/ui/workshop'
 import { Choice, Writer } from '@/ui/Writer'
 
-/** テーマや言葉、直す品を AI に送る前に、1度だけ聞く */
+/** テーマや言葉、機械の名前、直す品を AI に送る前に、1度だけ聞く */
 const consent = {
   title: 'AIに渡します',
   body: '書いたテーマや言葉と、機械の名前は、Anthropic 社の AI に送られて、品の形と名前、機械を探すためのラベルになります。品を直すときは、その品の形と名前も送ります。',
