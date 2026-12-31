@@ -57,13 +57,12 @@ async function draw(build: () => Model, view: View, size: number, passes: number
   await studio.ready()
   const model = build()
   const shot = studio.frame(model, size, view)
-  const image = shot.draw(passes)
-  // 描画が止まった1枚は白いので、絵にせず、戻ってから描き直す
-  const blank = studio.lost()
-  const blob = blank ? null : await new Promise<Blob | null>((resolve) => image.toBlob(resolve))
+  const stops = studio.stops()
+  const blob = await new Promise<Blob | null>((resolve) => shot.draw(passes).toBlob(resolve))
   shot.dispose()
   model.dispose()
-  if (blank) return draw(build, view, size, passes)
+  // 画素を読み出すまでに描画が止まった1枚は白いので、絵にせず、戻ってから描き直す
+  if (studio.lost() || studio.stops() !== stops) return draw(build, view, size, passes)
   if (!blob) throw new Error('絵にできませんでした')
   return blob.arrayBuffer()
 }

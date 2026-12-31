@@ -176,6 +176,8 @@ export function createStudio() {
   /** 使っている立体ごとの、影の焼き直し */
   const bakes = new Set<() => void>()
   let overdue: ReturnType<typeof setTimeout>
+  /** 描画が止まった回数 */
+  let stops = 0
   function count(seconds: number) {
     overdue = setTimeout(() => {
       const waited = seconds + (document.hidden ? 0 : 1)
@@ -183,7 +185,10 @@ export function createStudio() {
       else tell(new Error('描画が止まったまま戻りません'))
     }, 1000)
   }
-  renderer.domElement.addEventListener('webglcontextlost', () => count(0))
+  renderer.domElement.addEventListener('webglcontextlost', () => {
+    stops++
+    count(0)
+  })
   // three.js が先に描画の用意を戻す。中身が消えた影を焼き直してから知らせる
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     clearTimeout(overdue)
@@ -556,6 +561,6 @@ void main(){
     }
   }
 
-  return { frame, lost, ready }
+  return { frame, lost, ready, stops: () => stops }
 }
 export type Studio = ReturnType<typeof createStudio>
