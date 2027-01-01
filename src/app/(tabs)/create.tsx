@@ -197,7 +197,7 @@ function Start({
               ? messages[starting.error.code] + '\nまだ始まっていません。\nコインも減っていません。'
               : notice
                 ? messages[notice.code]
-                : `コイン${SET_COINS}枚（${yen(COIN_YEN * SET_COINS)}）で、${MAKES}回まで作れます。\nはじめたら、コインは戻りません。\n手持ち　${me.coins}枚${short ? `（あと${SET_COINS - me.coins}枚）` : ''}`}
+                : `コイン${SET_COINS}枚（${yen(COIN_YEN * SET_COINS)}）で、\n${MAKES}回まで作れます。\nはじめたら、コインは戻りません。\n手持ち　${me.coins}枚${short ? `（あと${SET_COINS - me.coins}枚）` : ''}`}
         </Text>
         <Button
           primary
