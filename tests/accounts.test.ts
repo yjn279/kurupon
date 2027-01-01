@@ -136,7 +136,8 @@ test('G19 匿名の持ち物が口座へ移り、匿名の利用者は消える'
   assert.equal(await call(account, 'adopt_anonymous', { session_id: await sessionId(anonymous) }), 0)
   assert.equal(exists(anonymous), false)
   assert.deepEqual((await call<any[]>(account, 'list_capsules')).map((c) => c.id), [capsule.id])
-  assert.equal((await me(account)).freeRoll, false)
+  // きょう匿名で使った1回は、口座の回数から引く
+  assert.equal((await me(account)).freeRolls, 2)
   assert.ok(!(await machineIds(account)).includes(blocked.id))
 })
 
@@ -146,7 +147,7 @@ test('G19 同じ日に両方が無料を回していたら、匿名側のその1
   const account = await registeredUser()
   const older = await admin
     .from('capsules')
-    .insert({ item_id: set.items[0].id, owner_id: anonymous.id, pulled_by: anonymous.id, free_on: '2020-01-01' })
+    .insert({ item_id: set.items[0].id, owner_id: anonymous.id, pulled_by: anonymous.id, free_on: '2020-01-01', free_no: 1 })
     .select('id')
     .single()
   assert.ifError(older.error)

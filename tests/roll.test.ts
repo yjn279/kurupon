@@ -5,42 +5,58 @@ import {
   admin, anonymousUser, call, giveCoins, giveItem, placeSet, pulledCount, race, registeredUser, rejects, sql,
   type PlacedSet, type User,
 } from './helpers.ts'
+import { CASES, records } from './free.cases.ts'
 
 const times = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value)
 const me = (user: User) => call(user, 'my_state')
 const machine = async (user: User, id: string) =>
   (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
 
-test('G1 同時に20回呼んでも、無料は1回だけ。機械を変えても同じ', async () => {
+test('同時に20回呼んでも、無料は初めての日の3回だけ。機械を変えても同じ', async () => {
   const user = await anonymousUser()
   const creator = await registeredUser()
   const [a, b] = [await placeSet({ creator }), await placeSet({ creator })]
-  assert.equal((await me(user)).freeRoll, true)
+  assert.equal((await me(user)).freeRolls, 3)
 
   const calls = [a, b].flatMap((set) => times(10, ['roll', { machine_id: set.id, pay: 'free' }] as [string, object]))
   const result = await race(user, calls as [string, Record<string, unknown>][])
-  assert.equal(result.succeeded, 1)
-  assert.deepEqual(result.errors, times(19, 'free_roll_used'))
-  assert.equal(await pulledCount(user), 1)
-  assert.equal((await me(user)).freeRoll, false)
+  assert.equal(result.succeeded, 3)
+  assert.deepEqual(result.errors, times(17, 'free_roll_used'))
+  assert.equal(await pulledCount(user), 3)
+  assert.equal((await me(user)).freeRolls, 0)
 })
 
-test('G1 前日の無料の記録があっても、きょうは回せる', async () => {
+test('回した記録から、あと回数とたまった日数が決まる', async () => {
   const user = await anonymousUser()
   const set = await placeSet({ creator: await registeredUser() })
-  const [{ today, yesterday }] = sql<{ today: string; yesterday: string }>(
-    'select public.jst_date(now())::text as today, (public.jst_date(now()) - 1)::text as yesterday',
-  )
-  const inserted = await admin
-    .from('capsules')
-    .insert({ item_id: set.items[0].id, owner_id: user.id, pulled_by: user.id, free_on: yesterday })
-  assert.ifError(inserted.error)
+  const [{ today }] = sql<{ today: string }>('select public.jst_date(now())::text as today')
 
-  assert.equal((await me(user)).freeRoll, true)
-  const capsule = await call(user, 'roll', { machine_id: set.id, pay: 'free' })
-  const { data } = await admin.from('capsules').select('free_on').eq('id', capsule.id).single()
-  assert.equal(data!.free_on, today)
-  // 無料の1回は残高に関係しない
+  for (const { name, pulls, freeRolls, stamps } of CASES) {
+    assert.ifError((await admin.from('capsules').delete().eq('pulled_by', user.id)).error)
+    const rows = records(today, pulls).map(({ createdAt, freeOn, freeNo }) => ({
+      item_id: set.items[0].id,
+      owner_id: user.id,
+      pulled_by: user.id,
+      created_at: createdAt,
+      free_on: freeOn,
+      free_no: freeNo,
+    }))
+    if (rows.length) assert.ifError((await admin.from('capsules').insert(rows)).error)
+    const state = await me(user)
+    assert.deepEqual({ freeRolls: state.freeRolls, stamps: state.stamps }, { freeRolls, stamps }, name)
+
+    // roll も同じ回数で判定する
+    const args = { machine_id: set.id, pay: 'free' }
+    if (!freeRolls) {
+      await rejects(user, 'roll', args, 'free_roll_used')
+      continue
+    }
+    const capsule = await call(user, 'roll', args)
+    const { data } = await admin.from('capsules').select('free_on').eq('id', capsule.id).single()
+    assert.equal(data!.free_on, today, name)
+    assert.equal((await me(user)).freeRolls, freeRolls - 1, name)
+  }
+  // 無料の回は残高に関係しない
   assert.equal((await me(user)).coins, 0)
 })
 

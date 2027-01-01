@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { admin, placeSet, registeredUser, sql, type User } from './helpers.ts'
 
-// ほかの試験の記録はきょうの物だけなので、過去の日付の行はこの試験の記録だけで決まる
+// ほかの試験の記録はきょうに近い日の物だけなので、2001年の日の数字はこの試験の記録だけで決まる
 const at = (day: number, time = '12:00:00') => `2001-03-0${day}T${time}+09:00`
 
 test('日ごとの数字が、手計算と一致する', async () => {
@@ -14,6 +14,7 @@ test('日ごとの数字が、手計算と一致する', async () => {
     owner_id: user.id,
     pulled_by: user.id,
     free_on: pay === 'free' ? at(day).slice(0, 10) : null,
+    free_no: pay === 'free' ? 1 : null,
     created_at: at(day, time),
   })
   const capsules = await admin

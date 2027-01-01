@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { listMachines } from '@/lib'
 import MachinesStage from '@/scenes/MachinesStage'
 import { CoinCount } from '@/ui/CoinCount'
+import { FreeTicket } from '@/ui/FreeTicket'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { color, size, space } from '@/ui/theme'
@@ -12,7 +13,7 @@ import { Notice, Trouble } from '@/ui/Trouble'
 /** 機械の並び */
 export default function Machines() {
   const { top } = useSafeAreaInsets()
-  const { me, refreshMe } = useSession()
+  const { refreshMe } = useSession()
   const {
     data: machines,
     load,
@@ -49,10 +50,7 @@ export default function Machines() {
             どれ、まわす？
           </Text>
           <View style={styles.free}>
-            {me.freeRoll && <View style={styles.dot} />}
-            <Text style={styles.freeWords}>
-              {me.freeRoll ? 'きょうの無料　好きな機械で1回' : 'きょうの無料は、またあした'}
-            </Text>
+            <FreeTicket />
           </View>
         </View>
         {trouble ? (
@@ -100,7 +98,5 @@ const styles = StyleSheet.create({
   mark: { width: 32, height: 32 },
   brandWords: { flexShrink: 1, color: color.ink, fontSize: size.brand, fontWeight: '900', letterSpacing: -2 },
   title: { color: color.ink, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
-  free: { flexDirection: 'row', alignItems: 'center', gap: space.small },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: color.free },
-  freeWords: { flexShrink: 1, color: color.ink, fontSize: size.note, fontWeight: '700' },
+  free: { alignItems: 'flex-start' },
 })

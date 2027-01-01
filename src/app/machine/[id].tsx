@@ -6,6 +6,7 @@ import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
 import { percent } from '@/ui/format'
+import { FreeTicket } from '@/ui/FreeTicket'
 import { MachineMenu } from '@/ui/MachineMenu'
 import { messages, openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
@@ -13,6 +14,7 @@ import { network, untilReply } from '@/ui/reply'
 import { useScene } from '@/ui/scene'
 import { useSession } from '@/ui/session'
 import { Shop } from '@/ui/Shop'
+import { space } from '@/ui/theme'
 import { Tilted } from '@/ui/tilt'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { endTurn, startTurn, unsettledTurn, type Turn } from '@/ui/turns'
@@ -40,7 +42,7 @@ export default function MachineScreen() {
   const here = useRef(true)
   const opening = useOpening(capsule?.id, setNotice)
   const scene = useScene(setError)
-  const coin = me.freeRoll ? 'free' : me.coins > 0 ? 'coin' : null
+  const coin = me.freeRolls > 0 ? 'free' : me.coins > 0 ? 'coin' : null
   const load = useCallback(async () => {
     setError(undefined)
     try {
@@ -121,6 +123,9 @@ export default function MachineScreen() {
         )
       }
     >
+      <View style={{ alignItems: 'center', paddingVertical: space.small }}>
+        <FreeTicket />
+      </View>
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {error ? (
           <Trouble error={error} onRetry={load} />

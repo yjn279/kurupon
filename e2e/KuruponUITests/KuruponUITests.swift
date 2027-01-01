@@ -25,6 +25,7 @@ final class KuruponUITests: AppTestCase {
         let insert = button("無料コインを入れる")
         tap(button(containing: machine), then: insert, "機械を選ぶ → 品ぞろえの絵がそろう")
         record("-02-machine")
+        XCTAssertFalse(button("コインを買う").exists, "無料が残るのに、コインを勧めています")
         let turn = button("取っ手をまわす")
         tap(insert, then: turn, "コインを入れる → 取っ手が使える")
         record("-03-inserted")
@@ -39,7 +40,7 @@ final class KuruponUITests: AppTestCase {
         // カプセルの上側を、左へひねる
         timed("なぞってひねる → 品が出る", {
             stroke(from: CGVector(dx: 0.65, dy: 0.5), to: CGVector(dx: 0.2, dy: 0.5))
-        }, until: button("さわる"))
+        }, until: button("もう一度まわす"))
     }
 
     /// テーマの欄は、開いた時から入力できる。
@@ -273,12 +274,26 @@ final class KuruponUITests: AppTestCase {
         shot("4-04-offered")
     }
 
-    /// 機械の画面と「つくる」でコインを買うと、元の画面にもどる。
+    /// 無料を使い切ると、機械の画面と「つくる」でコインを買えて、元の画面にもどる。
     func test6Shop() throws {
         try launchFresh()
-        rollFree()
+        let ticket = { (left: Int, days: Int) in self.element("きょうの無料、あと\(left)回。あと\(days)日で1回ふえます") }
+        wait(ticket(3, 7))
+        // 初めての日の無料は3回。回すごとに札のコインが減り、たまった日数は1日ぶんだけ増える
+        for left in [2, 1, 0] {
+            if left < 2 {
+                tap(button("もう一度まわす"))
+                tap(button("もどる"))
+            }
+            rollFree()
+            wait(ticket(left, 6))
+            shot("6-00-ticket-\(left)")
+        }
         tap(button("もう一度まわす"))
         let buy = button("コインを買う")
+        wait(buy)
+        wait(text("つぎは1枚100円"))
+        shot("6-00-machine-none")
         tap(buy)
         let one = button(containing: "100円")
         signIn(then: one)
@@ -308,6 +323,11 @@ final class KuruponUITests: AppTestCase {
         wait(button("コイン3枚ではじめる"))
         measurePictures("買った後、色を選ぶ画面の絵がそろう")
         shot("6-02-create-bought")
+        // 開き直しても、0回のまま
+        app.terminate()
+        launch("起動 → 無料を使い切った一覧")
+        wait(ticket(0, 6))
+        shot("6-00-list-none")
     }
 
     func test5Documents() throws {
