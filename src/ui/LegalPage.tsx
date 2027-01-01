@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Screen, Sheet, words } from './Controls'
+import { Screen, words } from './Controls'
 import { pages, type PageId } from './legal'
 import { useSession } from './session'
 import { color, size, space } from './theme'
@@ -43,9 +43,10 @@ function Sections({ id }: { id: PageId }) {
     ))
 }
 
-/** 買う前や本登録の前に、文書を開く。読み終えると元の案内に戻る */
+/** 買う前や本登録の前に、文書を大きな1枚で開く。下へ送って閉じると、元の案内に戻る */
 export function LegalLinks({ note, ids }: { note?: string; ids: PageId[] }) {
   const [open, setOpen] = useState<PageId>()
+  const { bottom } = useSafeAreaInsets()
   return (
     <View>
       {note && <Text style={words.note}>{note}</Text>}
@@ -64,11 +65,18 @@ export function LegalLinks({ note, ids }: { note?: string; ids: PageId[] }) {
           ))}
       </View>
       {open && (
-        <Sheet title={pages.find((page) => page.id === open)!.title} close={() => setOpen(undefined)}>
-          <View style={styles.text}>
+        <Modal
+          visible
+          animationType="slide"
+          presentationStyle="pageSheet"
+          allowSwipeDismissal
+          onRequestClose={() => setOpen(undefined)}
+        >
+          <ScrollView style={styles.paper} contentContainerStyle={[reading.page, { paddingBottom: bottom + space.large }]}>
+            <Text style={words.title}>{pages.find((page) => page.id === open)!.title}</Text>
             <Sections id={open} />
-          </View>
-        </Sheet>
+          </ScrollView>
+        </Modal>
       )}
     </View>
   )
@@ -85,5 +93,5 @@ const styles = StyleSheet.create({
   mail: { color: color.press, fontWeight: '600', paddingVertical: space.medium, marginVertical: -space.medium },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   link: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.medium },
-  text: { gap: space.large },
+  paper: { flex: 1, backgroundColor: color.ground },
 })

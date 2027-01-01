@@ -2,9 +2,10 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Text } from 'react-native'
 import { ApiError, blockCreator, reportMachine } from '@/lib'
-import { Button, More, Phrases, Sheet, words } from './Controls'
+import { Button, More, Phrases, words } from './Controls'
 import { relist } from './listing'
 import { blockParts, messages } from './messages'
+import { Confirm, Sheet } from './Sheet'
 
 export function MachineMenu({ id }: { id: string }) {
   const [mode, setMode] = useState<'menu' | 'block' | 'reported'>()
@@ -29,7 +30,11 @@ export function MachineMenu({ id }: { id: string }) {
       setBusy(false)
     }
   }
-  const block = <Button label="作った人をブロック" disabled={busy} onPress={() => setMode('block')} />
+  const failed = error && (
+    <Text style={words.body} accessibilityRole="alert">
+      {messages[error.code]}
+    </Text>
+  )
   return (
     <>
       <More
@@ -38,37 +43,26 @@ export function MachineMenu({ id }: { id: string }) {
           setError(undefined)
         }}
       />
-      {mode && (
-        <Sheet
-          title={mode === 'block' ? 'ブロックしますか？' : 'この機械について'}
-          busy={busy}
-          close={() => setMode(undefined)}
-        >
-          {mode === 'block' ? (
-            <>
-              <Phrases parts={blockParts} />
-              <Phrases note parts={['品やカプセルがある', '機械は残り、', 'まわせます。']} />
-              <Button label="ブロックする" primary onPress={submit} disabled={busy} />
-            </>
-          ) : mode === 'reported' ? (
-            <>
+      {mode === 'block' ? (
+        <Confirm title="ブロックしますか？" action="ブロックする" busy={busy} onAction={submit} close={() => setMode(undefined)}>
+          <Phrases parts={blockParts} />
+          <Phrases note parts={['品やカプセルがある', '機械は残り、', 'まわせます。']} />
+          {failed}
+        </Confirm>
+      ) : (
+        mode && (
+          <Sheet title="この機械について" busy={busy} close={() => setMode(undefined)}>
+            {mode === 'reported' ? (
               <Text style={words.body} accessibilityRole="alert">
                 通報を受け取りました。
               </Text>
-              {block}
-            </>
-          ) : (
-            <>
+            ) : (
               <Button label="この機械を通報" disabled={busy} onPress={submit} />
-              {block}
-            </>
-          )}
-          {error && (
-            <Text style={words.body} accessibilityRole="alert">
-              {messages[error.code]}
-            </Text>
-          )}
-        </Sheet>
+            )}
+            <Button label="作った人をブロック" disabled={busy} onPress={() => setMode('block')} />
+            {failed}
+          </Sheet>
+        )
       )}
     </>
   )

@@ -4,11 +4,11 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { acceptTrade, ApiError, cancelTrade, listTrades, nicknameText, replyLost, type Trade } from '@/lib'
 import TradesStage from '@/scenes/TradesStage'
-import { Quit } from '@/ui/Controls'
 import { Glass } from '@/ui/Glass'
 import { farewell, getting, giving, toScene, wished } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
+import { Confirm } from '@/ui/Sheet'
 import { SignIn } from '@/ui/Shop'
 import { useSwapped } from '@/ui/swapped'
 import { color, space } from '@/ui/theme'
@@ -167,11 +167,11 @@ export default function Trades() {
         </Pressable>
       )}
       {dropping && (
-        <Quit
+        <Confirm
           title="募集を、取り消しますか？"
           action="取り消す"
           close={() => setDropping(undefined)}
-          onQuit={() => {
+          onAction={() => {
             setDropping(undefined)
             void cancel(dropping)
           }}

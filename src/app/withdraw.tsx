@@ -4,11 +4,12 @@ import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { type ApiError, deleteAccount, getMe, listCapsules, listFriends, listTrades, myMachines } from '@/lib'
-import { Button, Phrases, Screen, Sheet, words } from '@/ui/Controls'
+import { Button, Phrases, Screen, words } from '@/ui/Controls'
 import { lost, published, retained } from '@/ui/legal'
 import { reading } from '@/ui/LegalPage'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
+import { Confirm } from '@/ui/Sheet'
 import { color, size, space } from '@/ui/theme'
 import { Trouble } from '@/ui/Trouble'
 
@@ -134,7 +135,14 @@ export default function Withdraw() {
             <Button label="退会の確認へ" onPress={() => setStep('confirm')} />
           </View>
           {step === 'confirm' && (
-            <Sheet title="退会しますか？" close={() => setStep('review')} busy={busy}>
+            <Confirm
+              erase
+              title="退会しますか？"
+              action="退会する"
+              busy={busy}
+              onAction={withdraw}
+              close={() => setStep('review')}
+            >
               {data.rows.length > 0 && (
                 <Phrases
                   parts={[
@@ -145,8 +153,7 @@ export default function Withdraw() {
               )}
               <Text style={words.body}>退会は、取り消せません。</Text>
               {!data.anonymous && <Text style={words.note}>Appleで本人確認をします。</Text>}
-              <Button primary erase label={busy ? '退会の手続き中…' : '退会する'} disabled={busy} onPress={withdraw} />
-            </Sheet>
+            </Confirm>
           )}
         </>
       ) : null}

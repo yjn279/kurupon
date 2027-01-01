@@ -15,8 +15,9 @@ import {
   type Friend,
   type Nickname,
 } from '@/lib'
-import { Button, Dots, Quit, Screen, words } from '@/ui/Controls'
+import { Button, Dots, Screen, words } from '@/ui/Controls'
 import { useLoaded } from '@/ui/loaded'
+import { Confirm } from '@/ui/Sheet'
 import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
@@ -143,15 +144,17 @@ export default function Friends() {
         </ScrollView>
       )}
       {quitting && (
-        <Quit
-          title={nicknameText(quitting.nickname)}
-          action="待つのをやめる"
+        <Confirm
+          title="待つのを、やめますか？"
+          action="やめる"
           close={() => setQuitting(undefined)}
-          onQuit={() => {
+          onAction={() => {
             setQuitting(undefined)
             void cancel(quitting)
           }}
-        />
+        >
+          <Text style={words.body}>「{nicknameText(quitting.nickname)}」を待っています。</Text>
+        </Confirm>
       )}
       {notice && !trouble && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </Screen>

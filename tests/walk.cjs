@@ -458,7 +458,7 @@ async function walk(page, shoot) {
     )
   await page.reload()
   await tap(page, '審査に出す')
-  await page.getByText('これで、いい？').waitFor()
+  await page.getByText('審査に出しますか？').waitFor()
   await answered(page, '/submit_set', () => button(page, '審査に出す').last().tap())
   const name = `通し${randomUUID().slice(0, 8)}`
   const approved = await sql(

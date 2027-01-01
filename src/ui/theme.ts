@@ -6,6 +6,8 @@ export const color = {
   ink: '#121933',
   quiet: '#5f626b',
   shade: '#12193355',
+  /** 下に浮かぶ1枚で、ガラスに重ねる白 */
+  veil: '#ffffffcc',
   line: '#dcdde1',
   /** 押す所 */
   press: '#193fff',

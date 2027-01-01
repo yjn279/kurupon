@@ -1,7 +1,7 @@
 import { Stack } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import type { ReactNode } from 'react'
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Glass } from './Glass'
 import { color, size, space } from './theme'
@@ -44,41 +44,6 @@ export function Button({
   )
 }
 
-/** 下から重ねる1枚。下へ送ると閉じる。通信中は閉じない */
-export function Sheet({
-  title,
-  children,
-  close,
-  busy,
-}: {
-  title: string
-  children: ReactNode
-  close: () => void
-  busy?: boolean
-}) {
-  const { bottom } = useSafeAreaInsets()
-  return (
-    <Modal
-      visible
-      animationType="slide"
-      presentationStyle="pageSheet"
-      allowSwipeDismissal={!busy}
-      onRequestClose={() => {
-        if (!busy) close()
-      }}
-    >
-      <ScrollView
-        style={styles.sheet}
-        contentContainerStyle={[styles.page, { paddingBottom: bottom + space.medium }]}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={styles.title}>{title}</Text>
-        {children}
-      </ScrollView>
-    </Modal>
-  )
-}
-
 /** 画面の中に置く、一段戻る丸 */
 export const BackButton = ({ onPress }: { onPress: () => void }) => (
   <Pressable accessibilityRole="button" accessibilityLabel="もどる" onPress={onPress}>
@@ -114,13 +79,6 @@ export const Name = ({ value, onPress, disabled }: { value: string; onPress: () 
   >
     <Text style={[styles.nameWords, !disabled && styles.editable]}>{value}</Text>
   </Pressable>
-)
-
-/** 募集や友だちの申し込みを、やめる前に確かめる1枚 */
-export const Quit = ({ title, action, onQuit, close }: { title: string; action: string; onQuit: () => void; close: () => void }) => (
-  <Sheet title={title} close={close}>
-    <Button primary label={action} onPress={onQuit} />
-  </Sheet>
 )
 
 /** 上に標準の帯（戻る、画面名、tools）がある画面。onBack は、画面の中で一段戻る所で渡す */
@@ -177,6 +135,7 @@ export function Phrases({ parts, note }: { parts: string[]; note?: boolean }) {
 export const words = StyleSheet.create({
   body: { textAlign: 'center', color: color.ink, fontWeight: '600', fontSize: size.body },
   note: { textAlign: 'center', color: color.quiet, fontWeight: '600', fontSize: size.machine },
+  title: { textAlign: 'center', color: color.ink, fontSize: size.title, fontWeight: '700', letterSpacing: -1 },
 })
 const styles = StyleSheet.create({
   phrases: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
@@ -197,9 +156,6 @@ const styles = StyleSheet.create({
     borderColor: color.ink,
     transform: [{ rotate: '45deg' }],
   },
-  sheet: { flex: 1, backgroundColor: color.ground },
-  page: { gap: space.medium, padding: space.side, paddingTop: space.large },
-  title: { ...words.body, fontSize: size.title, letterSpacing: -1, marginBottom: space.small, fontWeight: '700' },
   button: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', padding: space.small },
   main: { minHeight: size.button, borderRadius: size.button / 2, backgroundColor: color.press },
   label: { ...words.body, color: color.press, fontWeight: '700' },
