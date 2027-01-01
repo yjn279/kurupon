@@ -74,7 +74,13 @@ export function capsules(sql: SqlStorage, where: string, ...values: string[]) {
     .map((row) => ({ ...row, createdAt: stamp(row.createdAt) }))
 }
 
-/** 途中で止まった回は、2分で数えなくなる。AI の答えは45秒で打ち切るので、作っている途中の回はこれより短い */
+/**
+ * 作っている途中の回は、この日時より後に始めた物。途中で止まった回は、2分で数えなくなる。
+ * AI の答えは45秒で打ち切るので、作っている途中の回はこれより短い
+ */
+export const runningSince = (now: string) => new Date(Date.parse(now) - 2 * 60_000).toISOString()
+
+/** 言葉から作れる残りの回数 */
 export function makesLeft(sql: SqlStorage, setId: string, now: string) {
   return sql
     .exec<{ left: number }>(
@@ -82,7 +88,7 @@ export function makesLeft(sql: SqlStorage, setId: string, now: string) {
          SELECT count(*) FROM makes m WHERE m.set_id = s.id AND (m.done_at IS NOT NULL OR m.created_at > ?)
        ) AS left
        FROM sets s WHERE s.id = ?`,
-      new Date(Date.parse(now) - 2 * 60_000).toISOString(),
+      runningSince(now),
       setId,
     )
     .one().left
