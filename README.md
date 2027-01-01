@@ -88,7 +88,7 @@ npm run store    # Apple と Claude API の代役（http://127.0.0.1:8787）。�
 npm run demo     # 手元のサーバーに、確認用の機械1台、審査待ち1つ、交換2件を入れる
 ```
 
-`npm run demo` は本番用のサーバーに確認用のデータを入れる命令で、見本版（`APP_VARIANT=demo`）とは別の物。
+`npm run demo` は手元のサーバーに確認用のデータを入れる命令で、見本版（`APP_VARIANT=demo`）とは別の物。
 
 `.env.example` を `.env` に写し、`EXPO_PUBLIC_SUPABASE_URL` と `EXPO_PUBLIC_SUPABASE_KEY` に `npx supabase status` の API URL と Publishable key を入れてから、確認用の Web 版を開く。
 
