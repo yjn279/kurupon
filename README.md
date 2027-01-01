@@ -1,7 +1,7 @@
 # くるポン
 
 コインを入れて、回して、開けて、集める。自分でも作って売れる、カプセルトイの iPhone アプリ。
-Expo（iPhone）と Supabase でできている。画面は `src/lib` の型つき関数だけでサーバーを呼ぶ。
+Expo（iPhone）と Cloudflare Workers でできている。画面は `src/lib` の型つき関数だけでサーバーを呼ぶ。
 
 ## 遊び方
 
@@ -29,7 +29,7 @@ Expo（iPhone）と Supabase でできている。画面は `src/lib` の型つ�
 
 | `APP_VARIANT` | 中身 |
 |---|---|
-| `live` | 本番用。Supabase のサーバーにつながる |
+| `live` | 本番用。`EXPO_PUBLIC_SERVER_URL` のサーバーにつながる。この値が無いか形が違えば、ビルドが失敗する |
 | `demo` | 見本版。サーバー無しで、端末の中だけで動く。Apple でのサインインはすぐ済み、コインを買ってもお金はかからない。iPhone だけ |
 
 どちらを作るかは環境変数 `APP_VARIANT`、アプリの版の番号は `APP_VERSION` で指定する。どちらもいつも必須で、配らないビルドの版は `0.0.0` にする。見本版では、`src/lib` のうちサーバーと端末の機能を呼ぶファイルが、`src/lib/demo` の同じ名前のファイルに差し替わる（`metro.config.js`）。
@@ -90,31 +90,28 @@ scripts/release.sh 0.1.0
 
 ### 起動
 
-Docker が要る。
+手元では Docker も Cloudflare のサインインも要らない。
 
 ```sh
-npm run server   # 手元の Supabase を空の状態から起動する（データは毎回消える）
-npm run store    # Apple と Claude API の代役（http://127.0.0.1:8787）。起動したままにする
+npm run server   # 手元のサーバー（http://127.0.0.1:8788。PORT で変える）と、Apple と Claude API の代役。起動のたびに空の状態から始まる
 npm run demo     # 手元のサーバーに、確認用の機械1台、審査待ち1つ、交換2件を入れる
 ```
 
 `npm run demo` は手元のサーバーに確認用のデータを入れる命令で、見本版（`APP_VARIANT=demo`）とは別の物。
 
-`.env.example` を `.env` に写し、`EXPO_PUBLIC_SUPABASE_URL` と `EXPO_PUBLIC_SUPABASE_KEY` に `npx supabase status` の API URL と Publishable key を入れてから、確認用の Web 版を開く。
+`.env.example` を `.env` に写し、`EXPO_PUBLIC_SERVER_URL` に `http://127.0.0.1:8788` を入れてから、確認用の Web 版を開く。
 
 ```sh
 npx expo start --web
 ```
 
-止めるときは `npx supabase stop --no-backup`。
+ほかの番地でサーバーを起動した時は、`npm run demo` と `npm run walk` にも、同じ番地を `EXPO_PUBLIC_SERVER_URL` で渡す。
 
 ### 確かめる
 
-`npm run server` と `npm run store` を動かした状態で実行する。
-
 ```sh
 npm run typecheck
-npm test   # 本番用と見本版の iPhone 向けのまとめも確かめる
+npm test   # 試験。ファイルごとに自分のサーバーを起動するので、npm run server は要らない。本番用と見本版の iPhone 向けのまとめも確かめる
 ```
 
 画面は、Web 版をスマホの大きさで操作して確かめる。操作できない所か、ブラウザーのエラーが1件でもあれば失敗する。まわす側は、初めて開いて、無料の回、本登録、コインの購入、回す、棚、交換、友だち、通報とブロックの順に進む。作る側は、無料の回、本登録、コインの購入の後、言葉から作る、審査、収益の申請、テーマから作る、規約、退会の順に進む。どちらも途中で通信を落とす。機械が多い時の確認は、機械を3000台足して、一覧を送り、ラベルをたどり、機械へ入って戻る。
@@ -123,8 +120,7 @@ npm test   # 本番用と見本版の iPhone 向けのまとめも確かめる
 # 初めての1回だけ。操作に使うブラウザーを入れる
 npm install --no-save playwright && npx playwright install chromium
 
-npm run server
-npm run store          # 起動したままにする
+npm run server         # 起動したままにする
 npm run demo
 npx expo start --web   # 起動したままにする
 npm run walk           # 画像は dist/walk に残る
@@ -134,10 +130,10 @@ npm run walk           # 画像は dist/walk に残る
 
 ### 確認用の代役
 
-Web 版は iPhone の機能を代役に置き換える。Web 版は公開しない。
+Web 版は iPhone の機能を代役に置き換える。Web 版は公開しない。iPhone 向けのビルドも、`APP_STANDIN=1` を付けると端末の機能だけが代役になる。`APP_ENV=production` と一緒には使えない。
 
-- Apple でサインイン：手元のサーバーのメール登録。`localStorage` の `web-apple-id` が同じなら同じ口座、無ければ新しい口座になる。
-- コインの購入：代役が署名した取引を `confirm-purchase` に送る。`localStorage` の `web-store` を `cancel` にすると購入をやめた結果、`pending` にすると承認待ちになる。
+- Apple でサインイン：代役が署名した identity token を使う。`localStorage` の `web-apple-id` が同じなら同じ口座、無ければ新しい口座になる。
+- コインの購入：代役が署名した取引をサーバーの `/purchases/confirm` に送る。`localStorage` の `web-store` を `cancel` にすると購入をやめた結果、`pending` にすると承認待ちになる。
 
 言葉からの作成では、代役が言葉ごとに題材と色を選んで品を返す。「たこ」「扇風」「ラッコ」「ポスト」を含む言葉は、その題材になる。直す依頼には、今の品名のまま、設計図の最初の色を替えて返す。言葉に次の印を入れると、失敗を試せる。
 
@@ -179,8 +175,7 @@ eas init   # EAS にアプリを登録する
 | 名前 | 値 |
 |---|---|
 | `APP_VERSION` | アプリの版。`0.1.0` の形 |
-| `EXPO_PUBLIC_SUPABASE_URL` | Supabase の接続先 |
-| `EXPO_PUBLIC_SUPABASE_KEY` | Supabase の Publishable key |
+| `EXPO_PUBLIC_SERVER_URL` | サーバーの接続先。本番は `https://kurupon.yjn279.workers.dev`（末尾の `/` なし） |
 | `EXPO_PUBLIC_OPERATOR_NAME` | 運営者の氏名 |
 | `EXPO_PUBLIC_OPERATOR_ADDRESS` | 運営者の住所 |
 | `EXPO_PUBLIC_OPERATOR_PHONE` | 運営者の電話番号 |
@@ -199,14 +194,7 @@ eas submit --platform ios
 
 ## Cloudflare のサーバー
 
-`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、Apple でサインイン、匿名の持ち物の引き継ぎ、退会、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロック、コインの購入と返金、機械を作って審査に出す操作、AI の品作り、収益の申請、交換、呼び名と友だち、運営の入口と日ごとの数字を持つ。アプリがつながるのは Supabase のサーバー。
-
-手元では Docker も Cloudflare のサインインも要らない。
-
-```sh
-npm run server:cf   # http://127.0.0.1:8788（PORT で変える）と、Apple と Claude API の代役。起動のたびに空の状態から始まる
-npm run test:cf     # 試験。ファイルごとに自分のサーバーを起動するので、server:cf は要らない
-```
+`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、Apple でサインイン、匿名の持ち物の引き継ぎ、退会、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロック、コインの購入と返金、機械を作って審査に出す操作、AI の品作り、収益の申請、交換、呼び名と友だち、運営の入口と日ごとの数字を持つ。
 
 サインインと退会に使う設定は、バンドル ID と Apple の接続先が `server/wrangler.json`、秘密の値が `APPLE_TEAM_ID`、`APPLE_KEY_ID`、`APPLE_PRIVATE_KEY`（`npx wrangler secret put <名前> --config server/wrangler.json` で入れる）。
 
@@ -220,7 +208,7 @@ AI の品作りは `POST /make/item` と `POST /make/plan`。鍵は秘密の値 
 
 開発と TestFlight は無料の枠で動かし、App Store の審査に出す前に有料（月5ドル）にする。無料の枠を超えると、請求ではなく停止になる。最初に当たる上限は、読んだ行の1日500万。
 
-サーバーは呼び出しごとに、読んだ行と書いた行の数を記録する。並んでいる機械が3000台の時に読む行は次のとおり（`tests/cf/thousands.test.ts`）。
+サーバーは呼び出しごとに、読んだ行と書いた行の数を記録する。並んでいる機械が3000台の時に読む行は次のとおり（`tests/thousands.test.ts`）。
 
 | 呼び出し | 読んだ行 |
 |---|---|
@@ -234,60 +222,37 @@ AI の品作りは `POST /make/item` と `POST /make/plan`。鍵は秘密の値 
 
 ## GitHub Actions
 
-Pull Request と main への push ごとに、秘密の値を使わずに次の3つが流れる。
+Pull Request と main への push ごとに、秘密の値を使わずに次の2つが流れる。
 
 | 仕事 | 中身 |
 |---|---|
-| `test` | 型の確認と、手元の Supabase と代役を起動しての `npm test`（2つの版のまとめを含む） |
-| `test-cf` | Cloudflare のサーバーの試験（`npm run test:cf`） |
+| `test` | 型の確認と `npm test` |
 | `walk` | 手元のサーバーに確認用のデータを入れ、Web 版の画面の通しの確認（`npm run walk`）。`play`、`make`、`many` を別々の実行機で同時に流す。失敗すると画像とログが残る |
 
 ## 本番の設定
 
-### Edge Function
+### Cloudflare
 
-`supabase secrets set --env-file <ファイル>` で入れる。ファイルは git に入れない。
+```sh
+npx wrangler login
+npx wrangler deploy --config server/wrangler.json
+npx wrangler secret put <名前> --config server/wrangler.json   # 秘密の値を1つずつ入れる
+```
 
-| 名前 | 値 |
+| 秘密の値 | 中身 |
 |---|---|
-| `ANTHROPIC_API_KEY` | Claude API の鍵。`ANTHROPIC_BASE_URL` は設定しない |
-| `APPLE_ROOT_CERTS` | Apple のルート証明書（Apple Root CA - G3）の DER を base64 にした値。複数はカンマ区切り |
-| `APPLE_BUNDLE_ID` | `com.yjn279.kurupon` |
+| `ANTHROPIC_API_KEY` | Claude API の鍵 |
 | `APPLE_TEAM_ID` | Apple Developer の Team ID |
 | `APPLE_KEY_ID` | Sign in with Apple の鍵の ID |
-| `APPLE_PRIVATE_KEY` | その鍵の `.p8` の中身。1行にして、改行を `\n`、全体を `"` で囲む |
-| `APPLE_ID_URL` | `https://appleid.apple.com` |
+| `APPLE_PRIVATE_KEY` | その鍵の `.p8` の中身 |
+| `OPERATOR_KEY` | 運営の鍵（「運営の手順」の「審査」） |
 
-### Supabase
-
-```sh
-npx supabase login
-npx supabase link --project-ref <プロジェクトの ID>
-npx supabase db push
-npx supabase functions deploy
-```
-
-認証の設定（管理画面）：
-
-- 匿名のサインインと、手動の口座の結びつけ（manual linking）を有効にする。
-- Apple を有効にし、Client ID に `com.yjn279.kurupon` を入れる。
-- 本登録は Apple だけにする。Email を無効にし、Confirm Email は有効のままにして、独自の SMTP は設定しない。Email を無効にしても、匿名の利用者はメールを後から付けられる。Confirm Email が有効なら確認のメールが要り、標準の送信は組織の人の宛先にしか届かない。
-- 匿名のサインインの上限（同じ回線から1時間30人）を引き上げる。携帯の回線は多くの人で共有される。
-
-設定の後に、匿名の利用者が公開の鍵でメールと合言葉を付ける呼び出しが失敗することを確かめる。2つ目がエラーになればよい。成功して `"is_anonymous": false` が返ったら、設定が違う。
-
-```sh
-URL=https://<プロジェクトの ID>.supabase.co
-KEY=<Publishable key>
-TOKEN=$(curl -s "$URL/auth/v1/signup" -H "apikey: $KEY" -H 'Content-Type: application/json' -d '{}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).access_token')
-curl -s -X PUT "$URL/auth/v1/user" -H "apikey: $KEY" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"email":"<組織に入っていないメールアドレス>","password":"check-password-1234"}'
-```
+秘密でない値は `server/wrangler.json` に入っている。
 
 ### App Store Connect と Claude Console
 
 - 消耗型の商品を2つ登録する：`com.yjn279.kurupon.coin1`（100円）、`com.yjn279.kurupon.coin10`（1,000円）。
-- App Store Server Notifications（バージョン2）の送り先に、本番と Sandbox の両方で `https://<プロジェクトの ID>.supabase.co/functions/v1/apple-notifications` を登録する。
+- App Store Server Notifications（バージョン2）の送り先に、本番と Sandbox の両方で `https://kurupon.yjn279.workers.dev/apple/notifications` を登録する。
 - Claude Console で、月の費用の上限を決める。AI が答えなかった作成は回数に数えないので、費用はこの上限で止める。
 
 ### 審査に出す
@@ -303,7 +268,7 @@ App Store Connect で次を入れ、ビルドを選んで審査に出す。
 
   > 登録なしで無料で回せます。初めて回した日は10回、2日目と3日目は1日5回、4日目から7日目は1日3回、8日目からは1日1回で、回した日が7日たまるごとに、その日は1回ふえます。「つくる」と「コインの購入」は、Apple でサインインすると試せます。セットを作り始めるには、1台ごとにコイン3枚（300円）が要るので、先に購入してください。定番を4種以上作ると審査に出せ、運営が承認すると並びます。購入は Sandbox の扱いで、請求されません。
 
-審査の人が「つくる」と「買う」を試せるように、提出の前に、上の設定（Supabase、Edge Function、商品、Claude Console）を本番で済ませ、TestFlight のビルドでサインイン、作成、購入を一度通しておく。審査の間も、審査待ちのセットを「審査」の手順で確かめる。
+審査の人が「つくる」と「買う」を試せるように、提出の前に、上の設定（Cloudflare、商品、Claude Console）を本番で済ませ、TestFlight のビルドでサインイン、作成、購入を一度通しておく。審査の間も、審査待ちのセットを「審査」の手順で確かめる。
 
 ## 運営の手順
 
@@ -330,7 +295,7 @@ printf %s "$key" | npx wrangler secret put OPERATOR_KEY --config server/wrangler
 unset key
 ```
 
-手元のサーバー（`npm run server:cf`）の番地は `http://127.0.0.1:8788`、鍵は `test-operator-key`。
+手元のサーバー（`npm run server`）の番地は `http://127.0.0.1:8788`、鍵は `test-operator-key`。
 
 見るのは、すでにあるキャラクターや商品に似ていないか、だれかを傷つけないか、個人の情報が無いか。ページに出るラベルが中身に合わなければ、「ラベル」の手順で直す。1台ずつ、ページに出ている機械の番号で、まず対象を見る。
 
