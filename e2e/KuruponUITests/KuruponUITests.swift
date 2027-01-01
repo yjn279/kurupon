@@ -6,6 +6,8 @@ final class KuruponUITests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.yjn279.kurupon")
     /// 機械の絵が置かれている枠（幅 390 × 高さ 368 の比）。
     var cabinet = CGRect.zero
+    /// 表示と返事を待つ長さの上限。混んだ Mac でのシミュレーターは、描くのに数十秒かかる。
+    let patience: TimeInterval = 120
 
     override func setUp() {
         continueAfterFailure = false
@@ -86,7 +88,7 @@ final class KuruponUITests: XCTestCase {
     func relaunch() {
         app.terminate()
         app.launch()
-        waitUntil("一覧の絵がそろう", timeout: 60) {
+        waitUntil("一覧の絵がそろう") {
             let shown = try machineRows().filter { $0.frame.maxY < app.frame.height * 0.9 }
             let image = XCUIScreen.main.screenshot().image
             return shown.count >= 2 && shown.allSatisfy { colored(image, $0.frame) > 0.1 }
@@ -118,7 +120,7 @@ final class KuruponUITests: XCTestCase {
         try machineRows().min { $0.frame.minY < $1.frame.minY }!.tap()
         // 絵の枠は、画面の中身の上端から、確率の行の上の線まで
         let odds = element(containing: "定番", in: app.staticTexts)
-        XCTAssertTrue(odds.waitForExistence(timeout: 30), "機械の画面が出ません")
+        XCTAssertTrue(odds.waitForExistence(timeout: patience), "機械の画面が出ません")
         _ = still()
         let stage = app.webViews.allElementsBoundByIndex.last!.frame
         let height = odds.frame.minY - 13 - stage.minY
@@ -135,12 +137,12 @@ final class KuruponUITests: XCTestCase {
     /// たなを開き、サーバーが持たせた品が出るのを待つ。
     func openShelf(_ item: String) {
         tap(element(containing: "たな, ", in: app.descendants(matching: .any)))
-        XCTAssertTrue(element(containing: item, in: app.descendants(matching: .any)).waitForExistence(timeout: 30), "たなに \(item) がありません")
+        XCTAssertTrue(element(containing: item, in: app.descendants(matching: .any)).waitForExistence(timeout: patience), "たなに \(item) がありません")
     }
 
     /// 投入口まで、コインを指で運ぶ。回した 1 回がサーバーにできるまで繰り返す。
     func insertCoin(_ user: String) throws {
-        waitUntil("コインが入る", timeout: 60) {
+        waitUntil("コインが入る") {
             drag(machine(335, 217), to: machine(190, 241))
             return try waits(3) { try items(user).count == 1 }
         }
@@ -149,7 +151,7 @@ final class KuruponUITests: XCTestCase {
 
     /// 取っ手をまわし、カプセルを取り出して、ひねる。開けたことがサーバーに届くまで繰り返す。
     func turnAndOpen(_ user: String) throws {
-        waitUntil("カプセルが開く", timeout: 90) {
+        waitUntil("カプセルが開く") {
             // 指はまっすぐにしか動かせないので、取っ手の中心の上を何度も横切る
             for _ in 0..<4 { drag(machine(105, 228), to: machine(210, 228)) }
             Thread.sleep(forTimeInterval: 2)
@@ -181,7 +183,7 @@ final class KuruponUITests: XCTestCase {
     }
 
     func tap(_ element: XCUIElement) {
-        XCTAssertTrue(element.waitForExistence(timeout: 30), "\(element) が出ません")
+        XCTAssertTrue(element.waitForExistence(timeout: patience), "\(element) が出ません")
         Thread.sleep(forTimeInterval: 0.5)
         element.tap()
     }
@@ -198,9 +200,9 @@ final class KuruponUITests: XCTestCase {
         return false
     }
 
-    func waitUntil(_ what: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line, _ condition: () throws -> Bool) {
+    func waitUntil(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () throws -> Bool) {
         do {
-            XCTAssertTrue(try waits(timeout, condition), "\(what)、になりません", file: file, line: line)
+            XCTAssertTrue(try waits(patience, condition), "\(what)、になりません", file: file, line: line)
         } catch {
             XCTFail("\(what): \(error)", file: file, line: line)
         }
@@ -212,7 +214,7 @@ final class KuruponUITests: XCTestCase {
     func still() -> [UInt8] {
         var last = pixels()
         var changed = Date()
-        waitUntil("画面が止まる", timeout: 40) {
+        waitUntil("画面が止まる") {
             let now = pixels()
             if !same(now, last) {
                 last = now
@@ -289,7 +291,7 @@ final class KuruponUITests: XCTestCase {
             }
             answered.fulfill()
         }.resume()
-        _ = XCTWaiter.wait(for: [answered], timeout: 30)
+        _ = XCTWaiter.wait(for: [answered], timeout: patience)
         return try JSONSerialization.jsonObject(with: reply.get()) as! [[String: Any]]
     }
 }
