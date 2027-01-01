@@ -75,7 +75,11 @@ function Count({ value }: { value: number }) {
     Animated.timing(slide, { toValue: 0, duration: motion.carry, useNativeDriver: true }).start()
   }, [value, still, slide])
   const opacity = slide.interpolate({ inputRange: [-14, 0, 14], outputRange: [0, 1, 0] })
-  return <Animated.Text style={[styles.number, { opacity, transform: [{ translateY: slide }] }]}>{value}</Animated.Text>
+  return (
+    <Animated.Text maxFontSizeMultiplier={1.4} style={[styles.number, { opacity, transform: [{ translateY: slide }] }]}>
+      {value}
+    </Animated.Text>
+  )
 }
 
 const styles = StyleSheet.create({
