@@ -78,7 +78,7 @@ export default function FriendShelfScreen() {
             <ItemsStage
               {...scene}
               height={height}
-              lead={items.length ? '' : 'まだ、からっぽです'}
+              lead={items.length ? 'ハートは「ほしい」の印。\n交換の一覧で先に並びます。' : 'まだ、からっぽです'}
               wants
               groups={data.machines.map(({ id, name, items }) => ({
                 id,
