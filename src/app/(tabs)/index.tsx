@@ -104,7 +104,7 @@ export default function Machines() {
               {...scene}
               height={height}
               over={over}
-              under={bottom + size.tabBar + space.large}
+              under={bottom + space.large}
               machines={data.machines}
               next={data.next}
               epoch={data.epoch}
