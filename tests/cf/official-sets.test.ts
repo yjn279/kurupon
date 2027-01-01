@@ -1,26 +1,33 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { before, test } from 'node:test'
 import type { Item } from '../../src/lib/model.ts'
 import { buildToy } from '../../src/recipe/model.ts'
 import { checkRecipe } from '../../supabase/functions/_shared/recipe/check.ts'
 import { sql } from './helpers.ts'
 
-const sets = await sql<{ id: string; name: string; creator_id: string | null; status: string }>(
-  'SELECT id, name, creator_id, status FROM sets ORDER BY created_at DESC, id',
-)
-const ours = await Promise.all(
-  sets.map(async (set) => {
-    const rows = await sql<{ secret: number; recipe: string }>(
-      'SELECT secret, recipe FROM items WHERE set_id = ? ORDER BY secret, position',
-      set.id,
-    )
-    return {
-      ...set,
-      items: rows.map((row) => ({ secret: Boolean(row.secret), recipe: JSON.parse(row.recipe) as Item['recipe'] })),
-    }
-  }),
-)
-const items = ours.flatMap((machine) => machine.items)
+type Machine = { name: string; creator_id: string | null; status: string; items: { secret: boolean; recipe: Item['recipe'] }[] }
+let ours: Machine[]
+let items: Machine['items']
+
+// ファイルの先頭で失敗すると後片付けが走らず workerd が残るので、読み出しは before で行う
+before(async () => {
+  const sets = await sql<{ id: string; name: string; creator_id: string | null; status: string }>(
+    'SELECT id, name, creator_id, status FROM sets ORDER BY created_at DESC, id',
+  )
+  ours = await Promise.all(
+    sets.map(async (set) => {
+      const rows = await sql<{ secret: number; recipe: string }>(
+        'SELECT secret, recipe FROM items WHERE set_id = ? ORDER BY secret, position',
+        set.id,
+      )
+      return {
+        ...set,
+        items: rows.map((row) => ({ secret: Boolean(row.secret), recipe: JSON.parse(row.recipe) as Item['recipe'] })),
+      }
+    }),
+  )
+  items = ours.flatMap((machine) => machine.items)
+})
 
 test('運営の機械が5台、決まった順に並ぶ', () => {
   assert.deepEqual(

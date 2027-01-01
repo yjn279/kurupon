@@ -15,11 +15,3 @@ const front = createServer((incoming, outgoing) => {
     }),
   )
 }).listen(port, '127.0.0.1', () => console.log(`http://127.0.0.1:${port}`))
-
-// 閉じずに終わると workerd が残る
-for (const signal of ['SIGINT', 'SIGTERM'] as const)
-  process.once(signal, async () => {
-    front.close()
-    await server.close()
-    process.exit()
-  })
