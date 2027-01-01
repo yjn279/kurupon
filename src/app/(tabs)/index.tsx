@@ -41,27 +41,36 @@ export default function Machines() {
   /** 選んだラベル。無ければ、すべて */
   const [label, setLabel] = useState<number>()
   const wanted = useRef(label)
-  const { data, load, scene, trouble, notice, setNotice } = useLoaded(async () => {
-    const of = wanted.current
-    const epoch = `${listEpoch()}:${of}`
-    const [page] = await Promise.all([listMachines(of), refreshMe()])
-    return { ...page, label: of, epoch }
-  })
   const choose = (next: number | undefined) => {
     wanted.current = next
     setLabel(next)
   }
-  async function pick(next: number | undefined) {
-    choose(next)
+  const { data, load, scene, trouble, notice, setNotice } = useLoaded(
+    async () => {
+      const of = wanted.current
+      const epoch = `${listEpoch()}:${of}`
+      const [page] = await Promise.all([listMachines(of), refreshMe()])
+      return { ...page, label: of, epoch }
+    },
     // 読めなければ、出ている並びのラベルに戻す
-    if ((await load()) === undefined && wanted.current === next) choose(data!.label)
+    (shown) => choose(shown?.label),
+  )
+  function pick(next: number | undefined) {
+    choose(next)
+    void load()
   }
   /** 続きのページ。読めなければ知らせて null を返し、並びを送るとまた頼む */
   const more = (after: Cursor) =>
-    listMachines(data!.label, after).catch((error: ApiError) => {
-      setNotice(error)
-      return null
-    })
+    listMachines(data!.label, after).then(
+      (page) => {
+        setNotice(undefined)
+        return page
+      },
+      (error: ApiError) => {
+        setNotice(error)
+        return null
+      },
+    )
   const labels = data?.labels ?? []
   /** 選んだ大分類。小分類を選んでいる時は、その親 */
   const big = labels.find(({ id }) => id === label)?.parent ?? label
@@ -69,7 +78,7 @@ export default function Machines() {
   const chip = ({ id, parent, name }: Label) => ({
     name,
     on: id === label || id === big,
-    press: () => void pick(id === label ? (parent ?? undefined) : id),
+    press: () => pick(id === label ? (parent ?? undefined) : id),
   })
   const small = labels.filter(({ parent }) => parent !== null && parent === big)
 
@@ -104,7 +113,7 @@ export default function Machines() {
             <Chips
               chosen="big"
               chips={[
-                { name: 'すべて', on: label === undefined, press: () => void pick(undefined) },
+                { name: 'すべて', on: label === undefined, press: () => pick(undefined) },
                 ...labels.filter(({ parent }) => parent === null).map(chip),
               ]}
             />
@@ -119,7 +128,7 @@ export default function Machines() {
         ) : data?.label !== undefined && !data.machines.length ? (
           <View style={styles.none}>
             <Text style={styles.noneWords}>この分類の機械は、いまありません。</Text>
-            <Button primary label="すべての機械を見る" onPress={() => void pick(undefined)} />
+            <Button primary label="すべての機械を見る" onPress={() => pick(undefined)} />
           </View>
         ) : (
           data &&
