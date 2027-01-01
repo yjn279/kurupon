@@ -238,7 +238,7 @@ final class KuruponUITests: AppTestCase {
         shot("2-13-edit")
         tap(button("これで直す"), then: element("あと11回つくれます"), "これで直す → 直った品")
         wait(put)
-        wait(button("さわる"))
+        wait(element("さわる"))
         measurePictures("直した後、品の絵がそろう")
         shot("2-14-edited")
         let after = try recipe("見本の品8")
