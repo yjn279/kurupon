@@ -48,9 +48,19 @@ export function SignIn({
   return (
     <Sheet title={left ? '引き継げない品があります' : '一度だけ、本登録'} close={signed.current ? enter : close} busy={busy}>
       {left ? (
-        <Text style={words.body}>
-          回したことのあるAppleアカウントへ移せる無料の品は、1日1個までです。この端末の{left}個は引き継げませんでした。
-        </Text>
+        <Phrases
+          parts={[
+            '回したことのある',
+            'Appleアカウントへ',
+            '移せる無料の品は、',
+            'そのアカウントが',
+            '無料で回していない日の、',
+            '1日1個までです。',
+            'この端末の',
+            `${left}個は`,
+            '引き継げませんでした。',
+          ]}
+        />
       ) : (
         <>
           {children}
