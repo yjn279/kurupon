@@ -186,3 +186,9 @@ export async function insertMakes(setId: string, count: number, { done = false, 
       done ? at : null,
     )
 }
+
+/** 回された収益を、count 回分まとめて記録する */
+export async function earn(set: PlacedSet, count: number) {
+  for (let i = 0; i < count; i++)
+    await sql('INSERT INTO capsules (id, item_id, creator_yen) VALUES (?, ?, 40)', randomUUID(), set.items[0].id)
+}

@@ -199,7 +199,7 @@ eas submit --platform ios
 
 ## Cloudflare のサーバー
 
-`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、Apple でサインイン、匿名の持ち物の引き継ぎ、退会、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロック、コインの購入と返金、機械を作って審査に出す操作、AI の品作り、収益の申請、交換、呼び名と友だちを持つ。アプリがつながるのは Supabase のサーバー。
+`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、Apple でサインイン、匿名の持ち物の引き継ぎ、退会、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロック、コインの購入と返金、機械を作って審査に出す操作、AI の品作り、収益の申請、交換、呼び名と友だち、運営の入口と日ごとの数字を持つ。アプリがつながるのは Supabase のサーバー。
 
 手元では Docker も Cloudflare のサインインも要らない。
 
@@ -213,6 +213,8 @@ npm run test:cf     # 試験。ファイルごとに自分のサーバーを起�
 購入の取引と通知は、`server/wrangler.json` の `APPLE_ROOT_CERTS`（信頼するルート。Apple Root CA - G3 の DER を base64 にした公開の値）につながる署名だけを受け付ける。アプリは `POST /purchases/confirm` に `{ transaction }` を送り、App Store の通知（本番と Sandbox）の送り先は `/apple/notifications`。検証できない物は 400、ほかの失敗は 500 で、Apple は 500 の通知を送り直す。
 
 AI の品作りは `POST /make/item` と `POST /make/plan`。鍵は秘密の値 `ANTHROPIC_API_KEY`（同じく `wrangler secret put` で入れる）、送り先は `server/wrangler.json` の `ANTHROPIC_BASE_URL`。AI の答えが返らなかった回（残高切れ、混雑、打ち切りなど）は回数を減らさず、原因を `AI の答えが返らなかった` で始まる記録に残す。
+
+運営の入口は `GET /ops/pending`（審査待ちの機械と品を返す）だけで、秘密の値 `OPERATOR_KEY` を `Authorization: Bearer <鍵>` で受ける（「運営の手順」の「審査」）。鍵が無いか違えば 401、サーバーに鍵が設定されていなければ 500。ほかの運営の操作は Data Studio の SQL で行う。
 
 ### 費用
 
@@ -305,26 +307,59 @@ App Store Connect で次を入れ、ビルドを選んで審査に出す。
 
 ## 運営の手順
 
-専用の管理画面は無い。Supabase の管理画面の SQL Editor で行う。
+専用の管理画面は無い。Cloudflare の管理画面の [Durable Objects](https://dash.cloudflare.com/?to=/:account/workers/durable-objects) でこのサーバーの名前空間を選び、「Data Studio」を開いて、Object の名前に `main` を入れて SQL を流す。流した SQL は本番の表をそのまま書き換え、サーバーの決まりを通らない。
+
+- 1文ずつ流す。`<…>` は値に置き換える。
+- 書く文の前には、対象を見る文がある。先に流して、対象が合っていることを確かめる。書く文は書いた行を返すので、行が返らなければ何も変わっていない。
+- 日時は UTC で保存している。
 
 ### 審査
 
-審査待ちの全品を、アプリと同じ見た目で前と後ろから見る。`.env` の `EXPO_PUBLIC_SUPABASE_URL` を見たいサーバーの API URL にし、`SUPABASE_SECRET_KEY` にそのサーバーの Secret key を足してから、手元で起動する。Secret key は何でも読み書きできる鍵なので、`EXPO_PUBLIC_` の付く名前では置かない（アプリに入ってしまう）。
+審査待ちの全品（シークレットを含む）を、アプリと同じ見た目で前と後ろから見る。`.env` の `EXPO_PUBLIC_SERVER_URL` に見たいサーバーの番地、`OPERATOR_KEY` に運営の鍵を入れて、手元で起動する。
 
 ```sh
 npm run review   # http://127.0.0.1:8790
 ```
 
-見るのは、すでにあるキャラクターや商品に似ていないか、だれかを傷つけないか、個人の情報が無いか。ページに出るラベルが中身に合わなければ、「ラベル」の手順で直す。1台ずつ、ページに出ている機械の番号で次のどれかを行う。戻す理由は、作った人の画面にそのまま出る。
+運営の鍵は審査待ちを読むための物。初めての1回だけ、次のように作り、画面に出さずに `.env` とサーバーの両方へ入れる。`EXPO_PUBLIC_` の付く名前では置かない（アプリに入ってしまう）。
+
+```sh
+key=$(openssl rand -hex 32)
+printf '\nOPERATOR_KEY=%s\n' "$key" >> .env
+printf %s "$key" | npx wrangler secret put OPERATOR_KEY --config server/wrangler.json
+unset key
+```
+
+手元のサーバー（`npm run server:cf`）の番地は `http://127.0.0.1:8788`、鍵は `test-operator-key`。
+
+見るのは、すでにあるキャラクターや商品に似ていないか、だれかを傷つけないか、個人の情報が無いか。ページに出るラベルが中身に合わなければ、「ラベル」の手順で直す。1台ずつ、ページに出ている機械の番号で、まず対象を見る。
 
 ```sql
--- 承認して並べる
-update sets set status = 'live' where id = '<機械の番号>' and status = 'pending';
--- 理由を書いて戻す（作った人が直して送り直せる）。直せるように、作れる回数を5ふやす
+select id, name, status, note, make_limit from sets where id = '<機械の番号>';
+```
+
+次のどれかを行う。戻す理由は、作った人の画面にそのまま出る。
+
+承認して並べる。
+
+```sql
+update sets set status = 'live' where id = '<機械の番号>' and status = 'pending'
+returning id, name, status;
+```
+
+理由を書いて戻す（作った人が直して送り直せる）。直せるように、作れる回数を5ふやす。
+
+```sql
 update sets set status = 'returned', note = '<理由>', make_limit = make_limit + 5
-where id = '<機械の番号>' and status = 'pending';
--- 並んだ機械を下げる（回せず、交換できず、友だちの棚に出ない。持っている人の棚には残る）
-update sets set status = 'closed' where id = '<機械の番号>' and status = 'live';
+where id = '<機械の番号>' and status = 'pending'
+returning id, name, status, make_limit;
+```
+
+並んだ機械を下げる（回せず、交換できず、友だちの棚に出ない。持っている人の棚には残る）。
+
+```sql
+update sets set status = 'closed' where id = '<機械の番号>' and status = 'live'
+returning id, name, status;
 ```
 
 ### ラベル
@@ -334,7 +369,7 @@ update sets set status = 'closed' where id = '<機械の番号>' and status = 'l
 ラベルの一覧と、付いている機械の数。`parent` が空の行は大分類。
 
 ```sql
-select l.id, p.name as parent, l.name, count(x.set_id)::int as machines
+select l.id, p.name as parent, l.name, count(x.set_id) as machines
 from labels l
 left join labels p on p.id = l.parent_id
 left join set_labels x on x.label_id = l.id
@@ -345,28 +380,41 @@ order by coalesce(p.position, l.position), coalesce(p.id, l.id), p.id is not nul
 機械ごとの付き方と、審査待ちか並んでいるのにラベルが無い機械。
 
 ```sql
-select s.id, s.name, s.status, string_agg(l.name, '、' order by l.id) as labels
+select s.id, s.name, s.status, group_concat(l.name, '、' order by l.id) as labels
 from sets s join set_labels x on x.set_id = s.id join labels l on l.id = x.label_id
 group by s.id
 order by s.created_at desc;
+```
+
+```sql
 select s.id, s.name, s.status from sets s
-where s.status in ('pending', 'live') and not exists (select from set_labels x where x.set_id = s.id)
+where s.status in ('pending', 'live') and not exists (select 1 from set_labels x where x.set_id = s.id)
 order by s.created_at desc;
 ```
 
 機械に付ける、外す。付けるのは小分類だけ。
 
 ```sql
-insert into set_labels (set_id, label_id) values ('<機械の番号>', <小分類の番号>);
-delete from set_labels where set_id = '<機械の番号>' and label_id = <小分類の番号>;
+insert into set_labels (set_id, label_id) values ('<機械の番号>', <小分類の番号>)
+returning set_id, label_id;
+```
+
+```sql
+delete from set_labels where set_id = '<機械の番号>' and label_id = <小分類の番号>
+returning set_id, label_id;
 ```
 
 小分類を足す、名前を変える。名前は20字以内で、ほかのラベルと重ねない。足した小分類は、次に作る品から AI が選ぶ。
 
 ```sql
 insert into labels (parent_id, name, position)
-select <大分類の番号>, '<名前>', coalesce(max(position), 0) + 1 from labels where parent_id = <大分類の番号>;
-update labels set name = '<名前>' where id = <ラベルの番号>;
+select <大分類の番号>, '<名前>', coalesce(max(position), 0) + 1 from labels where parent_id = <大分類の番号>
+returning id, parent_id, name;
+```
+
+```sql
+update labels set name = '<名前>' where id = <ラベルの番号>
+returning id, name;
 ```
 
 ### 通報
@@ -380,16 +428,10 @@ order by latest desc;
 
 ### 振り込み
 
-まだ振り込んでいない申請を読み、振り込みは手で行う。
+まだ振り込んでいない申請を読む。
 
 ```sql
 select id, user_id, yen, email, created_at from payouts where paid_at is null order by created_at;
-```
-
-振り込んだら印を付ける。
-
-```sql
-update payouts set paid_at = now() where id = '<申請の番号>' and paid_at is null;
 ```
 
 振り込みの前に、返金された購入を持つ人が、申請者の機械を回していないかを確かめる。返金されても作った人の収益は残る。申請した人、回した人、買った人の番号は、退会しても残る。
@@ -400,22 +442,67 @@ from capsules c
 join items i on i.id = c.item_id
 join sets s on s.id = i.set_id
 where s.creator_id = '<申請者の user_id>' and c.creator_yen > 0
-  and exists (select from purchases p where p.user_id = c.pulled_by and p.refunded_at is not null)
+  and exists (select 1 from purchases p where p.user_id = c.pulled_by and p.refunded_at is not null)
 group by c.pulled_by;
 ```
 
-振り込み後、法令で定められた保存期間が過ぎたら、手元の口座の情報を消し、申請の記録からメールアドレスを消す。
+振り込みは手で行う。振り込んだら、対象を見てから印を付ける。
 
 ```sql
-update payouts set email = null where id = '<申請の番号>' and paid_at is not null;
+select id, yen, email, created_at, paid_at from payouts where id = '<申請の番号>';
+```
+
+```sql
+update payouts set paid_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = '<申請の番号>' and paid_at is null
+returning id, yen, paid_at;
+```
+
+振り込み後、法令で定められた保存期間が過ぎたら、手元の口座の情報を消し、対象を見てから、申請の記録のメールアドレスを消す。
+
+```sql
+select id, yen, paid_at from payouts where id = '<申請の番号>';
+```
+
+```sql
+update payouts set email = null where id = '<申請の番号>' and paid_at is not null
+returning id, yen, paid_at;
 ```
 
 申請の記録の行は消さない。未申請の額は、収益の合計から申請の記録の額を引いて出すので、行を消すと、振り込んだ分をもう一度申請できる。
 
-### 数字
+### コインを渡す
+
+運営が渡したコインは残高に足す。購入の記録には入らない。受けた利用者は、その後も作り手の収益を生まず、日ごとの数字の回転と未使用コインに数えない（自分で買った分も同じ）。取り消す手順は無い。
+
+渡せるのは本登録の利用者だけ。匿名に渡した分はサインインの引き継ぎで移らないので、表が断る。相手にアプリで Apple でサインインしてもらい、「こうかん」の「友だち」に出る呼び名（例 `ねぼすけラッコ 30`）を聞く。呼び名から利用者を探す。1行だけが返る。
 
 ```sql
-select * from daily_numbers order by day desc;
+select p.user_id, u.apple_sub is not null as registered, u.created_at
+from profiles p join users u on u.id = p.user_id
+where json_extract('["ねぼすけ","のんびり","くいしんぼ","はりきり","ふんわり","まんまる","ぴかぴか","ころころ","うっかり","にこにこ","すやすや","わくわく","てくてく","もぐもぐ","しっかり","のびのび","ほかほか","そよそよ","きらきら","ゆらゆら","ぽかぽか","はらぺこ","ごきげん","ひなたの"]', '$[' || p.word1 || ']')
+  || json_extract('["ラッコ","カエル","タコ","ペンギン","ハリネズミ","フクロウ","アザラシ","リス","カメ","クジラ","ヤギ","モグラ","プリン","だんご","おにぎり","どんぐり","ポスト","ふうせん","こけし","だるま","ヨーヨー","やかん","じょうろ","こま"]', '$[' || p.word2 || ']')
+  || ' ' || p.number = '<呼び名>';
+```
+
+すでに渡していないかを見る。流し直すと、その分だけ増える。
+
+```sql
+select id, coins, reason, created_at from grants where user_id = '<利用者の番号>' order by id;
+```
+
+渡す。
+
+```sql
+insert into grants (user_id, coins, reason) values ('<利用者の番号>', <枚数>, '<理由>')
+returning id, user_id, coins, reason, created_at;
+```
+
+### 数字
+
+直近の30日。
+
+```sql
+select * from daily_numbers where day > date('now', '+9 hours', '-30 days') order by day desc;
 ```
 
 | 列 | 数える物 |
@@ -427,3 +514,6 @@ select * from daily_numbers order by day desc;
 | `sets_created` | その日に作り始め、審査に出したことのあるセット |
 | `trades_completed` | 成立した交換 |
 | `unused_coins` | その日の終わりの未使用コイン（退会した人の分は含めない） |
+
+`rollers`、`returned`、`payers`、`paid_rolls`、`unused_coins` は、Sandbox の購入者と、コインを渡した利用者を数えない。
+
