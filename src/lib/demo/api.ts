@@ -174,9 +174,9 @@ export function createApi(platform: Platform) {
   const stored = localStorage.getItem(KEY)
   let state: State = stored ? JSON.parse(stored) : initial()
   const save = () => localStorage.setItem(KEY, JSON.stringify(state))
-  // 端末に残ったセットに無い項目を足す。払った枚数は1台目が0枚、ほかが1枚。カプセルは機械の色、形は box
-  state.sets.forEach((set, i) => {
-    set.paidCoins ??= i ? 1 : 0
+  // 端末に残ったセットに無い項目を足す。カプセルは機械の色、形は box
+  state.sets.forEach((set) => {
+    set.paidCoins ??= 0
     set.capsuleColor ??= set.color
     set.shape ??= 'box'
   })
