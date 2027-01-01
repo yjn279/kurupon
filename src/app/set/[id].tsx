@@ -4,7 +4,8 @@ import { Image, StyleSheet, Text, View } from 'react-native'
 import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Look, type Machine, type SetDraft } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
-import { Button, Name, Screen, Sheet, words } from '@/ui/Controls'
+import { Button, Name, Screen, words } from '@/ui/Controls'
+import { Confirm, Sheet } from '@/ui/Sheet'
 import { percent } from '@/ui/format'
 import { toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
@@ -468,16 +469,29 @@ export default function SetScreen() {
         </Sheet>
       )}
       {doomed && (
-        <Sheet title="はずしますか？" busy={busy} close={() => setRemoving(undefined)}>
+        <Confirm
+          erase
+          title="はずしますか？"
+          action="はずす"
+          busy={busy}
+          onAction={() => remove(doomed)}
+          close={() => setRemoving(undefined)}
+        >
           <Text style={words.body}>
             「{doomed.name}」は、もどせません。{'\n'}つくった1回も、もどりません。
             {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
           </Text>
-          <Button primary erase label="はずす" busy={busy} onPress={() => remove(doomed)} />
-        </Sheet>
+        </Confirm>
       )}
       {sheet === 'submit' && (
-        <Sheet title="これで、いい？" busy={busy} close={() => setSheet(undefined)}>
+        <Confirm
+          title="審査に出しますか？"
+          action={refusal?.unsure ? '確かめる' : '審査に出す'}
+          unsure={refusal?.unsure}
+          busy={busy}
+          onAction={submit}
+          close={() => setSheet(undefined)}
+        >
           <Text style={words.body}>
             「{machine.name}」{'\n'}定番{standard}種{secret > 0 && `と、シークレット${secret}種`}
             {missed > 0 && `\nできなかった${missed}席は、入りません`}
@@ -493,8 +507,7 @@ export default function SetScreen() {
                     ? 'まだ中で動いている品があるようです。\n2分ほどおいて、もう一度どうぞ。'
                     : messages[refusal.code] + '\nまだ、出していません。'}
           </Text>
-          <Button primary label={refusal?.unsure ? '確かめる' : '審査に出す'} busy={busy} onPress={submit} />
-        </Sheet>
+        </Confirm>
       )}
     </Screen>
   )
