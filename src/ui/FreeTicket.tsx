@@ -6,7 +6,7 @@ import { color, motion, size, space } from './theme'
 
 const coin = require('./images/coin.png')
 
-/** 無料の札。「無料」の印の右のコインがきょうのあと回数、右の7つの印がたまった日数で、7つ目がたまると1回ふえる */
+/** 無料の札。「無料」の印の右の「コイン×数」がきょうのあと回数、右の7つの印がたまった日数で、7つ目がたまると1回ふえる */
 export function FreeTicket() {
   const { freeRolls, stamps } = useSession().me
   const still = useReduceMotion()
@@ -25,11 +25,10 @@ export function FreeTicket() {
         </Text>
       </View>
       <Pop on={freeRolls} still={still} style={styles.coins}>
-        {freeRolls ? (
-          Array.from({ length: freeRolls }, (_, i) => <Image key={i} source={coin} style={styles.coin} />)
-        ) : (
-          <View style={styles.none} />
-        )}
+        <Image source={coin} style={[styles.coin, !freeRolls && styles.waiting]} />
+        <Text maxFontSizeMultiplier={1.4} style={[styles.count, !freeRolls && styles.used]}>
+          ×{freeRolls}
+        </Text>
       </Pop>
       <View style={styles.cut} />
       <View style={styles.days}>
@@ -80,9 +79,9 @@ const styles = StyleSheet.create({
   free: { color: color.ink, fontSize: size.odds, fontWeight: '700' },
   used: { color: color.quiet },
   // 枚数が変わっても、札の大きさは変えない
-  coins: { flexDirection: 'row', justifyContent: 'center', gap: 2, width: 88 },
+  coins: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, width: 72 },
   coin: { width: 28, height: 28 },
-  none: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: color.line },
+  count: { color: color.ink, fontSize: size.odds, fontWeight: '900', fontVariant: ['tabular-nums'] },
   cut: { width: 1.5, height: 24, backgroundColor: color.line },
   days: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   day: { width: 11, height: 11, borderRadius: 6, backgroundColor: color.line },
