@@ -199,7 +199,7 @@ eas submit --platform ios
 
 ## Cloudflare のサーバー
 
-`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、Apple でサインイン、匿名の持ち物の引き継ぎ、退会、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロック、コインの購入と返金、機械を作って審査に出す操作、AI の品作り、収益の申請を持つ。アプリがつながるのは Supabase のサーバー。
+`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、Apple でサインイン、匿名の持ち物の引き継ぎ、退会、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロック、コインの購入と返金、機械を作って審査に出す操作、AI の品作り、収益の申請、交換、呼び名と友だちを持つ。アプリがつながるのは Supabase のサーバー。
 
 手元では Docker も Cloudflare のサインインも要らない。
 

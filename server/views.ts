@@ -56,10 +56,22 @@ export function machineItems(sql: SqlStorage, viewer: string, setId: string) {
   })
 }
 
-export function itemJson(sql: SqlStorage, viewer: string, itemId: string) {
-  const { set_id } = sql.exec<{ set_id: string }>('SELECT set_id FROM items WHERE id = ?', itemId).one()
-  return machineItems(sql, viewer, set_id).find(({ id }) => id === itemId)!
+/** 品を1つずつ読む。同じ機械は、1つの依頼の中で1回だけ読む */
+export function itemReader(sql: SqlStorage, viewer: string) {
+  const machines = new Map<string, ReturnType<typeof machineItems>>()
+  const ofMachine = (setId: string) => {
+    const items = machines.get(setId) ?? machineItems(sql, viewer, setId)
+    machines.set(setId, items)
+    return items
+  }
+  const item = (itemId: string) => {
+    const { set_id } = sql.exec<{ set_id: string }>('SELECT set_id FROM items WHERE id = ?', itemId).one()
+    return ofMachine(set_id).find(({ id }) => id === itemId)!
+  }
+  return { ofMachine, item }
 }
+
+export const itemJson = (sql: SqlStorage, viewer: string, itemId: string) => itemReader(sql, viewer).item(itemId)
 
 /** 中身の分からない、開ける前の姿 */
 export function capsules(sql: SqlStorage, where: string, ...values: string[]) {

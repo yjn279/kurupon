@@ -1,6 +1,6 @@
 // 機械を作り始めて、直して、審査に出す。作った機械の収益を申請する
 import { invalid, uuid } from '../args.ts'
-import type { User } from '../auth.ts'
+import { registered } from '../auth.ts'
 import { ApiError } from '../errors.ts'
 import { coinBalance, payableYen } from '../money.ts'
 import { isMaking, lockEditableSet } from '../sets.ts'
@@ -9,10 +9,6 @@ import type { Rpc } from './index.ts'
 /** 機械を作る費用。1台目から毎回かかる */
 const SET_COST = 3
 const SHAPES = ['box', 'dome', 'gable', 'ears']
-
-const registered = (user: User) => {
-  if (user.anonymous) throw new ApiError('sign_in_required')
-}
 
 const invalidSet = () => new ApiError('invalid_set')
 

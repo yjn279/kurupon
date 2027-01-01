@@ -2,6 +2,11 @@ import { ApiError } from './errors.ts'
 
 export type User = { id: string; anonymous: boolean }
 
+/** 本登録が要る操作 */
+export function registered(user: User) {
+  if (user.anonymous) throw new ApiError('sign_in_required')
+}
+
 const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 
 const hash = async (token: string) =>
