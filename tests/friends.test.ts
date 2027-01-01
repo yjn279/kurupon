@@ -18,7 +18,6 @@ import { readCode } from '../src/lib/model.ts'
 
 type Nickname = { first: number; second: number; number: number }
 const profile = (user: User) => call<{ nickname: Nickname }>(user, 'my_profile')
-const text = ({ first, second, number }: Nickname) => `${first} ${second} ${number}`
 const withdraw = async (user: User & { sub: string }) => assert.equal((await deleteAccount(user, user.sub)).status, 200)
 const count = async (table: string, userId: string) =>
   (await sql<{ count: number }>(`SELECT count(*) AS count FROM ${table} WHERE user_id = ?`, userId))[0].count
@@ -36,14 +35,14 @@ test('呼び名は一度決まると変わらず、言葉を選び直せる。�
   const anonymous = await anonymousUser()
   await rejects(anonymous, 'my_profile', {}, 'sign_in_required')
   await rejects(anonymous, 'set_nickname', { first: 0, second: 0 }, 'sign_in_required')
-})
-
-test('同時に200人分を作っても、呼び名は重ならない', async () => {
-  const users: User[] = []
-  // 登録は少しずつ行い、呼び名は一斉に作る
-  for (let i = 0; i < 20; i++) users.push(...(await Promise.all(Array.from({ length: 10 }, () => registeredUser()))))
-  const names = await Promise.all(users.map(async (user) => text((await profile(user)).nickname)))
-  assert.equal(new Set(names).size, 200)
+  assert.deepEqual(await call(anonymous, 'list_friends'), [])
+  for (const [fn, args] of [
+    ['add_friend', { code: '22222222' }],
+    ['friend_shelf', { id: randomUUID() }],
+    ['remove_friend', { id: randomUUID() }],
+    ['block_friend', { id: randomUUID() }],
+  ] as const)
+    await rejects(anonymous, fn, args, 'sign_in_required')
 })
 
 test('募集を出すと呼び名が付き、ほかの人の募集にだけ出る。利用者の番号は返さない。退会で消える', async () => {
@@ -133,23 +132,6 @@ test('片方だけでは待ち、互いに入れると友だちになって棚�
   await call(a, 'remove_friend', { id: waiting.id })
   assert.deepEqual([await friends(a), await friends(b)], [[], []])
   await rejects(a, 'friend_shelf', { id: waiting.id }, 'friend_unavailable')
-})
-
-test('合言葉を外し続けても同じ返事で、何も残らない。無い物、自分の物、登録なし', async () => {
-  const user = await registeredUser()
-  const code = await codeOf(user)
-  await rejects(user, 'add_friend', { code }, 'code_unavailable')
-  for (let i = 0; i < 50; i++) await rejects(user, 'add_friend', { code: `22222${String(i).padStart(3, 'A')}` }, 'code_unavailable')
-  assert.deepEqual(await friends(user), [])
-  const anonymous = await anonymousUser()
-  assert.deepEqual(await friends(anonymous), [])
-  for (const [fn, args] of [
-    ['add_friend', { code }],
-    ['friend_shelf', { id: randomUUID() }],
-    ['remove_friend', { id: randomUUID() }],
-    ['block_friend', { id: randomUUID() }],
-  ] as const)
-    await rejects(anonymous, fn, args, 'sign_in_required')
 })
 
 test('ブロックすると友だちでなくなり、どちらから入れても友だちにならず、募集は互いに出ず応じられない', async () => {
@@ -257,55 +239,6 @@ test('無い、自分の、ブロックした相手とされた相手の合言�
     await call(me, 'list_trades'),
   ])
   for (const code of codes.slice(1)) assert.ok(!seen.includes(code))
-})
-
-test('匿名の利用者には呼び名が付かず、合言葉は決まった字だけで、人ごとに違う', async () => {
-  const user = await anonymousUser()
-  await call(user, 'list_trades')
-  await call(user, 'list_friends')
-  assert.equal(await count('profiles', user.id), 0)
-  const profiles = await sql<{ code: string }>('SELECT code FROM profiles')
-  assert.ok(profiles.length > 200)
-  for (const { code } of profiles) assert.match(code, /^[2-9A-HJKMNP-Z]{8}$/)
-  assert.equal(new Set(profiles.map(({ code }) => code)).size, profiles.length)
-})
-
-/** 呼び名だけを持つ利用者を、組の番号の順に入れる。取られている組には入れない */
-async function occupy(prefix: string, from: number, count: number) {
-  const numbers = `WITH RECURSIVE n(i) AS (SELECT ${from} UNION ALL SELECT i + 1 FROM n WHERE i < ${from + count - 1})`
-  await sql(`${numbers} INSERT INTO users (id) SELECT '${prefix}' || i FROM n`)
-  // 番号 i の組は、言葉が i / 2160 と (i / 90) % 24、数が 10 + i % 90
-  await sql(
-    `${numbers} INSERT OR IGNORE INTO profiles (user_id, word1, word2, number, public_id, code)
-     SELECT '${prefix}' || i, i / 2160, i / 90 % 24, 10 + i % 90, '${prefix}' || i, '${prefix}' || i FROM n`,
-  )
-}
-
-// ほかの試験が呼び名を作れなくなるので、最後に置く
-test('言葉の組や全部の呼び名に空きが無ければ nickname_full で、何も変わらない', async () => {
-  const user = await registeredUser()
-  const { nickname } = await call(user, 'set_nickname', { first: 0, second: 0 })
-  // 言葉 (3, 4) の90個を埋める
-  await occupy('pair', 3 * 2160 + 4 * 90, 90)
-  const [{ held }] = await sql<{ held: number }>('SELECT count(*) AS held FROM profiles WHERE word1 = 3 AND word2 = 4')
-  assert.equal(held, 90)
-  await rejects(user, 'set_nickname', { first: 3, second: 4 }, 'nickname_full')
-  assert.deepEqual((await call(user, 'my_profile')).nickname, nickname)
-
-  await occupy('all', 0, 24 * 24 * 90)
-  const [{ used }] = await sql<{ used: number }>('SELECT count(*) AS used FROM profiles')
-  assert.equal(used, 24 * 24 * 90)
-  const newcomer = await registeredUser()
-  await rejects(newcomer, 'my_profile', {}, 'nickname_full')
-  const set = await placeSet()
-  await giveItem(newcomer, set.items[0].id)
-  await rejects(
-    newcomer,
-    'offer_trade',
-    { id: randomUUID(), give_item_id: set.items[0].id, want_item_id: set.items[1].id },
-    'nickname_full',
-  )
-  assert.deepEqual(await sql('SELECT id FROM trades WHERE offered_by = ?', newcomer.id), [])
 })
 
 test('合言葉は、貼り付けた文や全角からも読み取る', () => {

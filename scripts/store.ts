@@ -306,7 +306,7 @@ const asked: unknown[] = []
  * 題材決めの答え。個数は指示のとおりで、おまかせの定番は「7つ道具」のような数か6個、シークレットは1個。
  * テーマの印で、指定や決まりに合わない答えと、作れない1席を起こせる
  */
-export function planFor(theme: string, system: string) {
+function planFor(theme: string, system: string) {
   const marked = (mark: string) => theme.match(new RegExp(`\\[${mark}(\\d+)\\]`))?.[1]
   const subject = [...theme.replace(/\[[^\]]*\]/g, '').trim()].slice(0, 40).join('')
   const standard = Number(

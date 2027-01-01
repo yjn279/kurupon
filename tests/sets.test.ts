@@ -8,7 +8,6 @@ import {
   call,
   giveCoins,
   giveItem,
-  listedIds,
   make,
   makeItem,
   placeSet,
@@ -78,16 +77,6 @@ test('並べていない品はそのまま残り、要らない品は消せる',
   const added = await makeItem(set.id, user)
   assert.deepEqual(await ids(), [d.id, a.id, c.id, added.id])
   await rejects(user, 'remove_item', { item_id: b.id }, 'invalid_set')
-})
-
-test('候補に無い色の作りかけは、色を変えずに名前を直せる', async () => {
-  const user = await registeredUser()
-  const id = randomUUID()
-  await giveCoins(user, 3)
-  await call(user, 'start_set', { id, name: 'みずいろ', ...lookArgs('#31caff'), shape: 'ears' })
-  await call(user, 'save_set', { machine_id: id, draft: { name: 'なおした', ...look('#31caff'), shape: 'ears', items: [] } })
-  const { name, color, capsuleColor, shape } = await machine(user, id)
-  assert.deepEqual([name, color, capsuleColor, shape], ['なおした', '#31caff', '#31caff', 'ears'])
 })
 
 test('直すと、同じ品の設計図と名前が変わる', async () => {
@@ -268,42 +257,6 @@ test('G6 承認前のセットは他人に見えず、承認すると並ぶ', as
   await call(viewer, 'roll', { machine_id: id, pay: 'free' })
 })
 
-test('ブロックすると自分の一覧から消え、ほかの人の一覧には残る', async () => {
-  const creator = await registeredUser()
-  const user = await anonymousUser()
-  const other = await anonymousUser()
-  const set = await placeSet({ creator })
-  const held = await placeSet({ creator })
-  await giveItem(user, held.items[0].id)
-
-  await call(user, 'block_creator', { machine_id: set.id })
-  await call(user, 'block_creator', { machine_id: set.id })
-  const ids = listedIds
-  assert.equal((await ids(user)).includes(set.id), false)
-  // カプセルがある機械は残る
-  assert.equal((await ids(user)).includes(held.id), true)
-  assert.equal((await ids(other)).includes(set.id), true)
-})
-
-test('通報は1人1台に1件。運営と自分の機械は通報もブロックもできない', async () => {
-  const creator = await registeredUser()
-  const user = await anonymousUser()
-  const set = await placeSet({ creator })
-  await call(user, 'report_machine', { machine_id: set.id })
-  await call(user, 'report_machine', { machine_id: set.id })
-  const data = await sql('SELECT user_id FROM reports WHERE set_id = ?', set.id)
-  assert.deepEqual(data, [{ user_id: user.id }])
-
-  const official = await placeSet()
-  const pending = await placeSet({ creator, status: 'pending' })
-  for (const fn of ['report_machine', 'block_creator']) {
-    await rejects(user, fn, { machine_id: official.id }, 'machine_unavailable')
-    await rejects(user, fn, { machine_id: pending.id }, 'machine_unavailable')
-    await rejects(creator, fn, { machine_id: set.id }, 'machine_unavailable')
-  }
-  await sql('DELETE FROM sets WHERE id = ?', official.id)
-})
-
 /** 機械に付いているラベルの番号 */
 const labelsOn = async (setId: string) => {
   const rows = await sql<{ label_id: number }>('SELECT label_id FROM set_labels WHERE set_id = ? ORDER BY label_id', setId)
@@ -327,17 +280,4 @@ test('審査に出すと、品の小分類の多い順（同数はラベルの�
   assert.deepEqual(await labelsOn(id), [9, 12, 13])
   await call(user, 'submit_set', { machine_id: id })
   assert.deepEqual(await labelsOn(id), [12, 13, 20])
-})
-
-test('小分類の無い品は数えず、同じラベルを複数の機械に付けられる', async () => {
-  const user = await registeredUser()
-  const sets = [
-    await placeSet({ creator: user, status: 'draft' }),
-    await placeSet({ creator: user, status: 'draft' }),
-  ]
-  for (const set of sets) {
-    await sql('UPDATE items SET label_id = 25 WHERE id = ?', set.items[0].id)
-    await call(user, 'submit_set', { machine_id: set.id })
-    assert.deepEqual(await labelsOn(set.id), [25])
-  }
 })

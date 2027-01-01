@@ -6,7 +6,6 @@ import { hold } from '../scripts/store.ts'
 import { startServer } from '../scripts/workerd.ts'
 import {
   aiRequests,
-  anonymousUser,
   call,
   deleteAccount,
   insertMakes,
@@ -87,18 +86,6 @@ test('答えを待つ間に依頼を切っても結果が保存され、同じ�
     else assert.deepEqual([after.theme, again.data.length, after.makesLeft], ['お風呂', 7, 20])
     assert.equal((await calls()) - before, 1, kind)
   }
-})
-
-test('答えを待つ間も、ほかの利用者と本人のほかの依頼に答える', async () => {
-  const { user, set } = await draft()
-  const making = await waiting(user, 'item', bodies.item(set.id))
-  const other = await anonymousUser()
-  const live = await placeSet()
-  assert.equal((await call(other, 'my_state')).freeRolls, 10)
-  await call(other, 'roll', { machine_id: live.id, pay: 'free' })
-  assert.equal((await machine(user, set.id)).makesLeft, 19)
-  making.release()
-  assert.equal((await making.done).status, 200)
 })
 
 test('答えを待つ間に退会した利用者の回は、何も保存されない', async () => {

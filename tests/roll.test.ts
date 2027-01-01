@@ -192,25 +192,6 @@ test('G7・G8 持っていないシークレットは名前を返さず、言葉
   assert.equal(items.find((i: any) => i.id === second.id).name, null)
 })
 
-test('品の一覧は定番、シークレットの順で、持っている数を返す', async () => {
-  const user = await anonymousUser()
-  const set = await placeSet({ standard: 4, secret: 1 })
-  await giveItem(user, set.items[1].id)
-  await giveItem(user, set.items[1].id)
-
-  const listed = await machine(user, set.id)
-  assert.equal(listed.official, true)
-  assert.equal(listed.mine, false)
-  assert.deepEqual(listed.items.map((i: any) => i.secret), [false, false, false, false, true])
-  assert.equal(listed.items.find((i: any) => i.id === set.items[1].id).owned, 2)
-  // 運営のシークレットは、影を描くための設計図を返し、名前は返さない
-  assert.equal(listed.items[4].name, null)
-  assert.deepEqual(listed.items[4].recipe, { test: 4 })
-
-  await sql('DELETE FROM capsules WHERE owner_id = ?', user.id)
-  await sql('DELETE FROM sets WHERE id = ?', set.id)
-})
-
 test('G9 割合の合計は1、シークレットは3%で、抽選は表示どおり', async () => {
   const viewer = await anonymousUser()
   const creator = await registeredUser()

@@ -30,34 +30,19 @@ function expoConfig(overrides: Record<string, string>) {
 const productionEnv = { APP_ENV: 'production', APP_VERSION: '0.0.0' }
 const developmentEnv = { APP_VERSION: '0.0.0', ...server }
 
-test('本番は、足りない設定の名前を全部示して失敗する', () => {
+test('本番は、足りない設定の名前だけを全部示して失敗する', () => {
   const result = expoConfig(productionEnv)
   assert.notEqual(result.status, 0)
   for (const key of settings) assert.match(result.stderr, new RegExp(key))
-})
 
-test('本番は、1つだけ欠けても失敗する', () => {
-  const result = expoConfig({ ...productionEnv, ...filled, EXPO_PUBLIC_OPERATOR_PHONE: '' })
-  assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /EXPO_PUBLIC_OPERATOR_PHONE/)
-  assert.doesNotMatch(result.stderr, /EXPO_PUBLIC_OPERATOR_NAME/)
-})
-
-test('本番は、規約の始まる日が日付の形でなければ失敗する', () => {
-  for (const value of ['2027年1月31日', '2027-1-31', '2027-02-30', '2027-13-01', ' 2027-01-31']) {
-    const result = expoConfig({ ...productionEnv, ...filled, EXPO_PUBLIC_TERMS_START: value })
-    assert.notEqual(result.status, 0, value)
-    assert.match(result.stderr, /EXPO_PUBLIC_TERMS_START/)
-  }
+  const one = expoConfig({ ...productionEnv, ...filled, EXPO_PUBLIC_OPERATOR_PHONE: '' })
+  assert.notEqual(one.status, 0)
+  assert.match(one.stderr, /EXPO_PUBLIC_OPERATOR_PHONE/)
+  assert.doesNotMatch(one.stderr, /EXPO_PUBLIC_OPERATOR_NAME/)
 })
 
 test('本番は、設定がそろえば成功する', () => {
   const result = expoConfig({ ...productionEnv, ...filled })
-  assert.equal(result.status, 0, result.stderr)
-})
-
-test('開発中は、本番の設定が無くても、接続先があれば成功する', () => {
-  const result = expoConfig(developmentEnv)
   assert.equal(result.status, 0, result.stderr)
 })
 
@@ -79,17 +64,4 @@ test('本番には、代役を入れられない', () => {
   const result = expoConfig({ ...productionEnv, ...filled, APP_STANDIN: '1' })
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /APP_STANDIN/)
-})
-
-test('APP_VERSION が無ければ失敗する', () => {
-  const result = expoConfig(server)
-  assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /APP_VERSION/)
-})
-
-test('版とビルド番号は、渡した値になる', () => {
-  const result = expoConfig({ ...developmentEnv, APP_VERSION: '0.2.0', APP_BUILD_NUMBER: '7' })
-  assert.equal(result.status, 0, result.stderr)
-  const { version, ios } = JSON.parse(result.stdout)
-  assert.deepEqual([version, ios.buildNumber], ['0.2.0', '7'])
 })

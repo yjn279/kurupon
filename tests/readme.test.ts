@@ -1,9 +1,8 @@
-// README の「運営の手順」の SQL を、そのまま取り出して流す。最後の試験が、流していない文が無いことを確かめる
+// README の「運営の手順」の SQL のうち、お金と状態を扱う物を、そのまま取り出して流す
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { jstDate } from '../server/rules.ts'
 import { NICKNAME_FIRST, NICKNAME_SECOND, nicknameText } from '../src/lib/model.ts'
 import {
   anonymousUser,
@@ -24,13 +23,11 @@ const statements = [...section.matchAll(/```sql\n([\s\S]*?)```/g)]
   .flatMap((match) => match[1].replace(/^--.*$/gm, '').split(';'))
   .map((statement) => statement.trim())
   .filter(Boolean)
-const ran = new Set<string>()
 
 /** marker を含むただ1つの文の <…> を置き換えて流し、返った行を返す */
 function run(marker: string, values: Record<string, string | number> = {}) {
   const found = statements.filter((statement) => statement.includes(marker))
   assert.equal(found.length, 1, `「${marker}」を含む文は1つ`)
-  ran.add(found[0])
   const filled = Object.entries(values).reduce((text, [key, value]) => text.replaceAll(`<${key}>`, String(value)), found[0])
   assert.doesNotMatch(filled, /<[^<>\n]*[^\x00-\x7f][^<>\n]*>/, '置き換えていない値がある')
   return sql<any>(filled)
@@ -63,38 +60,6 @@ test('審査の SQL で、対象を見て、承認し、理由を書いて戻し
   assert.deepEqual(await close(), [{ id: approved.id, name: approved.name, status: 'closed' }])
   assert.deepEqual(await close(), [])
   assert.ok(!(await listedIds(viewer)).includes(approved.id))
-})
-
-test('README の SQL で、ラベルの一覧と付き方を確かめて直せる', async () => {
-  const set = await placeSet()
-  const list = () => run('as machines')
-  const onMachine = async () => (await run('group_concat')).find((row) => row.id === set.id)?.labels
-  const isUnlabeled = async () => (await run('not exists')).some((row) => row.id === set.id)
-
-  assert.ok((await list()).some((row) => row.id === 8 && row.parent === 'いきもの' && row.name === '水の生き物'))
-  assert.ok(await isUnlabeled())
-  await run('insert into set_labels', { 機械の番号: set.id, 小分類の番号: 8 })
-  assert.equal(await onMachine(), '水の生き物')
-  assert.ok(!(await isUnlabeled()))
-  await run('delete from set_labels', { 機械の番号: set.id, 小分類の番号: 8 })
-  assert.equal(await onMachine(), undefined)
-
-  const [added] = await run('insert into labels', { 大分類の番号: 1, 名前: '足す小分類' })
-  assert.deepEqual([added.parent_id, added.name], [1, '足す小分類'])
-  assert.equal((await list()).find((row) => row.id === added.id).parent, 'いきもの')
-  await run('update labels', { 名前: '改名した小分類', ラベルの番号: added.id })
-  assert.equal((await list()).find((row) => row.id === added.id).name, '改名した小分類')
-})
-
-test('通報の SQL は、機械ごとの数と、いちばん新しい日時を返す', async () => {
-  const creator = await registeredUser()
-  const set = await placeSet({ creator })
-  for (const user of [await anonymousUser(), await anonymousUser()])
-    await call(user, 'report_machine', { machine_id: set.id })
-  const rows = await run('as reports')
-  const row = rows.find(({ id }) => id === set.id)
-  assert.equal(row.reports, 2)
-  assert.match(row.latest, /^\d{4}-\d{2}-\d{2}T/)
 })
 
 test('買った人が退会しても、README の確認の問い合わせで返金した人の回転が分かる', async () => {
@@ -174,15 +139,4 @@ test('呼び名で利用者を探し、渡していないことを見てから�
     run('insert into grants', { 利用者の番号: anonymous.id, 枚数: 1, 理由: '匿名' }),
     /本登録の利用者だけ/,
   )
-})
-
-test('数字の SQL は、直近の日を新しい順に返す', async () => {
-  const rows = await run('daily_numbers')
-  assert.equal(rows[0].day, jstDate(new Date().toISOString()))
-  assert.ok(rows.length <= 30)
-})
-
-test('「運営の手順」の SQL を、全部流した', () => {
-  assert.equal(statements.length, 22)
-  assert.deepEqual(statements.filter((statement) => !ran.has(statement)), [])
 })

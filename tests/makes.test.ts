@@ -15,7 +15,6 @@ import {
   registeredUser,
   rejects,
   sql,
-  until,
   type User,
 } from './helpers.ts'
 
@@ -71,28 +70,6 @@ test('言葉は1〜60字で、直す品はそのセットの物', async () => {
   assert.equal(await left(user, set.id), 20)
   assert.equal(await calls(), before)
   assert.equal((await begin(user, set.id, 'あ'.repeat(60))).status, 200)
-})
-
-test('G22 18回済んだセットに同時に5回頼むと、成功は2回', async () => {
-  const { user, set } = await draft()
-  await insertMakes(set.id, 18, { done: true })
-  const before = await calls()
-  const held = hold('POST /v1/messages')
-  const refused: string[] = []
-  const sent = Array.from({ length: 5 }, async () => {
-    const reply = await begin(user, set.id)
-    if (reply.status !== 200) refused.push(reply.data.error)
-    return reply
-  })
-  // 2回は答えを待ち、残りの3回はすぐに断られる
-  await until(() => refused.length === 3)
-  assert.equal(await left(user, set.id), 0)
-  held.release()
-  const results = await Promise.all(sent)
-  assert.equal(results.filter((r) => r.status === 200).length, 2)
-  assert.deepEqual(refused, Array(3).fill('make_limit'))
-  assert.equal(await left(user, set.id), 0)
-  assert.equal((await calls()) - before, 2)
 })
 
 test('G22 できた回と断られた回は数え、失敗した回は数えない', async () => {

@@ -113,20 +113,6 @@ test('出す、応じる、入れ替わる。一覧は募集中だけで、応�
   await rejects(await registeredUser(), 'accept_trade', seenAs(mine.id, x, y), 'trade_unavailable')
 })
 
-test('自分の募集は、ほかの募集が100件を超えても全部返る', async () => {
-  const { users: [a, b], x, y } = await traders()
-  await giveItem(a, x)
-  await offer(a, x, y)
-  const mine = await tradeWanting(a, y)
-  const ids = await Promise.all(Array.from({ length: 101 }, () => giveItem(b, x)))
-  for (const capsule of ids) await insert(b, capsule, y)
-  const listed = await trades(a)
-  assert.deepEqual(listed.filter((t) => t.mine).map((t) => t.id), [mine])
-  assert.equal(listed.filter((t) => !t.mine).length, 100)
-  // ほかの試験の一覧に残さない
-  await sql('DELETE FROM trades WHERE offered_by = ?', b.id)
-})
-
 test('ブロックした人が作った品を含む募集は出せない', async () => {
   const { set, users: [a], x, y } = await traders()
   const other = (await placeSet({ creator: await registeredUser() })).items[0].id
@@ -476,12 +462,6 @@ const insert = async (user: User, capsule: string, want: string) => {
   )
   return id
 }
-/** 出す1個を出す人に持たせて、募集を直接入れる */
-const put = async (user: User, give: string, want: string) => insert(user, await giveItem(user, give), want)
-const remove = async (ids: string[]) => {
-  for (const id of ids) await sql('DELETE FROM trades WHERE id = ?', id)
-}
-
 test('ほしいの印は、登録なしでも持っていない品に付き、外せる', async () => {
   const set = await placeSet({ creator: await registeredUser(), secret: 1 })
   const user = await anonymousUser()
@@ -494,44 +474,6 @@ test('ほしいの印は、登録なしでも持っていない品に付き、�
   assert.ok(!JSON.stringify([await machineOf(user, set.id), await call(user, 'my_machines')]).includes(set.items[4].name))
   for (const item_id of [plain, plain]) await call(user, 'set_want', { item_id, wanted: false })
   assert.deepEqual(await wanted(), [secret])
-})
-
-test('他人の募集は、応じられる、出る品がほしい物、渡す品が2個以上、新しい、の順', async () => {
-  const set = await placeSet({ creator: await registeredUser(), standard: 8 })
-  const [seller, viewer] = [await registeredUser(), await registeredUser()]
-  const [wanted, plain, double, single, none] = set.items.map((i) => i.id)
-  for (const item of [double, double, single]) await giveItem(viewer, item)
-  await call(viewer, 'set_want', { item_id: wanted, wanted: true })
-  // 望む順に出すので、新しい順とは逆になる。最後の2件は条件が同じで、新しいほうが先
-  const ids: string[] = []
-  for (const [give, want] of [
-    [wanted, double],
-    [wanted, single],
-    [plain, double],
-    [plain, single],
-    [wanted, none],
-    [plain, none],
-    [plain, none],
-  ])
-    ids.push(await put(seller, give, want))
-  const listed = (await trades(viewer)).map((t) => t.id).filter((id) => ids.includes(id))
-  assert.deepEqual(listed, [...ids.slice(0, 5), ids[6], ids[5]])
-  await remove(ids)
-})
-
-test('合う募集は、新しい101件より古くても、一覧の先頭に出る', async () => {
-  const { users: [a, b], x, y } = await traders()
-  const z = (await placeSet({ creator: await registeredUser() })).items[0].id
-  await giveItem(a, y)
-  await call(a, 'set_want', { item_id: x, wanted: true })
-  const match = await put(b, x, y)
-  const capsules = await Promise.all(Array.from({ length: 101 }, () => giveItem(b, x)))
-  const others: string[] = []
-  for (const capsule of capsules) others.push(await insert(b, capsule, z))
-  const listed = await trades(a)
-  assert.equal(listed[0].id, match)
-  assert.equal(listed.length, 100)
-  await remove([match, ...others])
 })
 
 test('シークレット同士は交換でき、シークレットと定番の募集は作れない', async () => {

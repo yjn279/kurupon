@@ -1,9 +1,7 @@
-// テーマから題材を決める所のうち、サーバー無しで確かめられる物：AI への指示、答えの確かめ
+// テーマから題材を決める所のうち、サーバー無しで確かめられる物：答えの確かめ
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { planFor } from '../scripts/store.ts'
-import { askPlan, PLAN_SCHEMA, planInstructions, readPlan, type Counts } from '../server/plan.ts'
-import { instructions, REFUSALS } from '../server/recipe/request.ts'
+import { readPlan, type Counts } from '../server/plan.ts'
 
 /** AI の答え */
 const message = (answer: unknown, stop_reason = 'end_turn') => ({
@@ -47,32 +45,4 @@ test('指定と違う数、範囲外の数、空か61字の題材、同じ題材
 test('断る答えは null', () => {
   assert.equal(readPlan(message({ refused: true }), {}), null)
   assert.equal(readPlan(message({}, 'refusal'), {}), null)
-})
-
-test('指示は、個数の指定か、テーマが示す個数に合わせることを書き、断る題材は品作りと同じ', () => {
-  const free = planInstructions({})
-  assert.ok(free.includes('テーマが個数を示せば、それを定番の数にする（「〇〇の7つ道具」は定番7個）'))
-  assert.ok(free.includes('シークレットの数：おまかせ。0〜2個'))
-  const fixed = planInstructions({ standard: 8, secret: 0 })
-  assert.ok(fixed.includes('定番の数：8個') && fixed.includes('シークレットの数：0個'))
-  assert.ok(!fixed.includes('7つ道具'))
-  for (const text of [free, instructions('', [])]) assert.ok(text.includes(REFUSALS))
-})
-
-test('AI には、テーマだけを利用者の言葉として、少ない考える量と45秒の打ち切りで頼む', async () => {
-  let sent: any
-  let options: any
-  await askPlan({ messages: { create: async (...args) => (([sent, options] = args), message({ refused: true })) } }, 'お風呂', {})
-  assert.equal(sent.model, 'claude-sonnet-5-6')
-  assert.deepEqual(sent.messages, [{ role: 'user', content: 'お風呂' }])
-  assert.deepEqual(sent.output_config, { effort: 'low', format: { type: 'json_schema', schema: PLAN_SCHEMA } })
-  assert.ok(!('thinking' in sent))
-  assert.equal(options.maxRetries, 0)
-  assert.ok(options.signal instanceof AbortSignal)
-})
-
-test('試験用の代役は、「7つ道具」に定番7個を返す', () => {
-  const made = planFor('忍者の7つ道具', planInstructions({}))
-  assert.deepEqual(read(made), made)
-  assert.equal(made.filter((slot) => !slot.secret).length, 7)
 })

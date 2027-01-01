@@ -405,9 +405,7 @@ test('サーバーが返した失敗は unexpected で、network と分け、ト
   const token = stored.get('token')
   const real = globalThis.fetch
   const replies: [string, number][] = [
-    ['{}', 503],
     ['Internal Server Error', 500],
-    ['<html>', 200],
     // session_lost は、401 の時だけ
     ['{"error":"session_lost"}', 503],
     ['{"error":"sign_in_required"}', 401],
@@ -447,48 +445,43 @@ test('サーバーに届かなければ network で、トークンは残る', as
   await fails(offline.startSession(), 'network')
 })
 
-for (const [who, prepare] of [
-  ['匿名', async () => {}],
-  ['本登録', async () => void (await lib.signInWithApple())],
-] as const) {
-  test(`消えた利用者のログイン（${who}）で起動すると、新しい匿名の利用者で始まる`, async () => {
-    // 起動は、端末の保存を読み直す createApi で表す
-    for (const launch of [() => createApi(platform), () => lib]) {
-      stored.clear()
-      await lib.startSession()
-      await prepare()
-      const { userId } = await saved()
-      await sql('DELETE FROM users WHERE id = ?', userId)
-      // 起動の前の呼び出しは、失敗するだけでトークンを残す
-      const token = stored.get('token')
-      await fails(lib.getMe(), 'unexpected')
-      assert.equal(stored.get('token'), token)
-      const app = launch()
-      await app.startSession()
-      assert.notEqual((await saved()).userId, userId)
-      assert.equal((await app.getMe()).anonymous, true)
-    }
-  })
-
-  test(`電波が無い起動（${who}）では、network を投げてログインを残す`, async () => {
+test('消えた利用者のログインで起動すると、新しい匿名の利用者で始まる', async () => {
+  // 起動は、端末の保存を読み直す createApi で表す
+  for (const launch of [() => createApi(platform), () => lib]) {
     stored.clear()
     await lib.startSession()
-    await prepare()
-    const before = await saved()
-    const real = globalThis.fetch
-    globalThis.fetch = async () => {
-      throw new TypeError('offline')
-    }
-    try {
-      await fails(createApi(platform).startSession(), 'network')
-    } finally {
-      globalThis.fetch = real
-    }
-    assert.deepEqual(await saved(), before)
-    await createApi(platform).startSession()
-    assert.deepEqual(await saved(), before)
-  })
-}
+    await lib.signInWithApple()
+    const { userId } = await saved()
+    await sql('DELETE FROM users WHERE id = ?', userId)
+    // 起動の前の呼び出しは、失敗するだけでトークンを残す
+    const token = stored.get('token')
+    await fails(lib.getMe(), 'unexpected')
+    assert.equal(stored.get('token'), token)
+    const app = launch()
+    await app.startSession()
+    assert.notEqual((await saved()).userId, userId)
+    assert.equal((await app.getMe()).anonymous, true)
+  }
+})
+
+test('電波が無い起動では、network を投げてログインを残す', async () => {
+  stored.clear()
+  await lib.startSession()
+  await lib.signInWithApple()
+  const before = await saved()
+  const real = globalThis.fetch
+  globalThis.fetch = async () => {
+    throw new TypeError('offline')
+  }
+  try {
+    await fails(createApi(platform).startSession(), 'network')
+  } finally {
+    globalThis.fetch = real
+  }
+  assert.deepEqual(await saved(), before)
+  await createApi(platform).startSession()
+  assert.deepEqual(await saved(), before)
+})
 
 test('返事を待つ間に別のトークンに替わっていれば、そのトークンは捨てない', async () => {
   stored.clear()

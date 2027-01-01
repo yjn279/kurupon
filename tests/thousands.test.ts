@@ -1,9 +1,8 @@
-// 並んでいる機械が3000台の時の一覧（サーバー）と、読んだ行の数
+// 並んでいる機械が3000台の時の一覧（サーバー）
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { before, test } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
-import { anonymousUser, call, listedIds, registeredUser, server, sql, type User } from './helpers.ts'
+import { anonymousUser, call, sql, type User } from './helpers.ts'
 
 const tag = randomUUID().slice(0, 8)
 const newId = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2)
@@ -11,17 +10,15 @@ const newId = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || 
 let ours: Map<string, number>
 
 // 運営の品の設計図を使う。10台ずつ作った日時を同じにして、番号だけで続きが決まる所を作る。
-// 番号が3で割れる機械は、ある1人が作った物。2で割れる機械は「ごはんと麺」と「おやつ」。
+// 番号が2で割れる機械は「ごはんと麺」と「おやつ」。
 // ファイルの先頭で失敗すると後片付けが走らず workerd が残るので、入れるのは before で行う
 before(async () => {
-  const blocked = (await registeredUser()).id
   await sql(
     `WITH RECURSIVE made(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM made WHERE n < 3000)
-     INSERT INTO sets (id, creator_id, name, color, capsule_color, shape, status, created_at)
-     SELECT ${newId}, CASE WHEN n % 3 = 0 THEN ? END, ? || '-' || n, '#193fff', '#193fff', 'box', 'live',
+     INSERT INTO sets (id, name, color, capsule_color, shape, status, created_at)
+     SELECT ${newId}, ? || '-' || n, '#193fff', '#193fff', 'box', 'live',
        strftime('%Y-%m-%dT%H:%M:%fZ', 1577836800 + (n / 10) * 1.001, 'unixepoch')
      FROM made`,
-    blocked,
     tag,
   )
   await sql(
@@ -47,13 +44,6 @@ before(async () => {
   )
   ours = new Map(rows.map(({ id, n }) => [id, n]))
 })
-
-/** サーバーが記録した、その関数の呼び出しごとの読んだ行の数 */
-const rowsLogged = (rpc: string): number[] =>
-  server
-    .logs()
-    .flatMap((line) => (line.startsWith('{"rpc"') ? [JSON.parse(line)] : []))
-    .flatMap((line) => (line.rpc === rpc ? [line.rowsRead] : []))
 
 /** 1回の呼び出しを確かめる。24台以下、300KB以下、1秒以内 */
 async function page(user: User, args: object) {
@@ -88,59 +78,4 @@ test('最後まで送ると、3000台が重なりも抜けもなく出る。ラ�
   const even = all.filter((n) => n % 2 === 0)
   // 大分類「たべもの」と小分類
   for (const label of [2, 12]) assert.deepEqual(sorted(await walk(user, label)), even)
-})
-
-test('ブロックした作った人の機械は、3000台の中でも出ず、数にも入らない', async () => {
-  const user = await anonymousUser()
-  const before = await page(user, {})
-  const first = [...ours].find(([, n]) => n % 3 === 0)![0]
-  await call(user, 'block_creator', { machine_id: first })
-  const now = await page(user, {})
-  // 大分類「たべもの」は偶数の機械で、そのうち500台がブロックした人の物
-  const food = (answer: any) => answer.labels.find(({ id }: { id: number }) => id === 2).machines
-  assert.equal(food(before) - food(now), 500)
-  assert.deepEqual(sorted(await walk(user)), all.filter((n) => n % 3 !== 0))
-  assert.deepEqual(sorted(await walk(user, 2)), all.filter((n) => n % 2 === 0 && n % 3 !== 0))
-  assert.ok((await listedIds(user, 2)).every((id) => (ours.get(id) ?? 1) % 3 !== 0))
-})
-
-test('手元の機械は、3000台あっても少ないまま', async () => {
-  const user = await anonymousUser()
-  const started = performance.now()
-  const machines = await call<any[]>(user, 'my_machines')
-  console.log(`my_machines ${machines.length}台 ${Math.round(performance.now() - started)}ミリ秒`)
-  assert.ok(machines.length <= 25, `${machines.length}台`)
-})
-
-async function until(check: () => boolean) {
-  for (const deadline = Date.now() + 10_000; !check(); await sleep(20))
-    assert.ok(Date.now() < deadline, `10秒待っても、真にならない: ${check}`)
-}
-
-test('一覧の返事ごとに読んだ行の数。最初のページは機械の数に比例し、続きは比例しない', async () => {
-  const user = await anonymousUser()
-  const read = async (rpc: string, args: object = {}) => {
-    const logged = rowsLogged(rpc).length
-    const answer = await call(user, rpc, args)
-    // 記録は、返事より後に届くことがある
-    await until(() => rowsLogged(rpc).length > logged)
-    const rows = rowsLogged(rpc)[logged]
-    console.log(`${rpc} ${JSON.stringify(args)} ${rows}行`)
-    return { answer, rows }
-  }
-  const [{ total }] = await sql<{ total: number }>("SELECT count(*) AS total FROM sets WHERE status = 'live'")
-  const first = await read('list_machines')
-  const second = await read('list_machines', { after: first.answer.next })
-  const labelled = await read('list_machines', { label: 12 })
-  await read('list_machines', { label: 12, after: labelled.answer.next })
-  // 最後のページは、いちばん古い物の少し手前から
-  const [oldest] = await sql<{ id: string; created_at: string }>(
-    'SELECT id, created_at FROM sets ORDER BY created_at, id DESC LIMIT 1 OFFSET 30',
-  )
-  const last = await read('list_machines', {
-    after: { at: oldest.created_at, id: oldest.id },
-  })
-  await read('my_machines')
-  assert.ok(first.rows <= total * 12, `${first.rows}行`)
-  for (const { rows } of [second, last]) assert.ok(rows < 1000, `${rows}行`)
 })

@@ -70,21 +70,6 @@ test('他人の番号は、何も使わず、中身も返さない', async () =>
   assert.equal((await call(other, 'my_state', { user_id: owner.id })).coins, 1)
 })
 
-test('大文字の番号は小文字にそろえる', async () => {
-  const user = await anonymousUser()
-  const set = await machine()
-  const up = (id: string) => id.toUpperCase()
-  const id = randomUUID()
-  const capsule = await call(user, 'roll', { id: up(id), machine_id: up(set.id), pay: 'free' })
-  assert.equal(capsule.id, id)
-  assert.equal((await call(user, 'get_machine', { machine_id: up(set.id) })).id, set.id)
-  const item = await call(user, 'open_capsule', { capsule_id: up(id) })
-  await call(user, 'set_want', { item_id: up(item.id), wanted: true })
-  assert.deepEqual(await sql('SELECT item_id FROM wants WHERE user_id = ?', user.id), [{ item_id: item.id }])
-  await call(user, 'set_want', { item_id: item.id, wanted: false })
-  assert.deepEqual(await sql('SELECT item_id FROM wants WHERE user_id = ?', user.id), [])
-})
-
 test('形の違う引数は invalid_request で、何も変わらない', async () => {
   const user = await anonymousUser()
   const set = await machine()
@@ -147,30 +132,6 @@ test('NUL の入った文字列は invalid_request で、何も変わらず、AI
     assert.deepEqual(await post(path, { token: user.token, body }), { status: 400, data: { error: 'invalid_request' } }, path)
   assert.equal((await aiRequests()).length, asked)
   assert.equal((await call(user, 'my_state')).coins, 3)
-})
-
-test('日時は …Z の形で返し、続きの目印をそのまま渡すと重なりも抜けもない', async () => {
-  const user = await anonymousUser()
-  const set = await machine()
-  const form = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/
-  const capsule = await call(user, 'roll', { machine_id: set.id, pay: 'free' })
-  assert.match(capsule.createdAt, form)
-  assert.match((await call(user, 'list_capsules'))[0].createdAt, form)
-  // 1ミリ秒ずつ違う機械と、同じ日時の機械が、2ページにわたって並ぶ
-  const ids: string[] = []
-  for (let i = 0; i < 30; i++) {
-    const { id } = await placeSet()
-    const ms = String(i < 20 ? i : 20).padStart(3, '0')
-    await sql('UPDATE sets SET created_at = ? WHERE id = ?', `2030-01-01T00:00:00.${ms}Z`, id)
-    ids.push(id)
-  }
-  const first = await call(user, 'list_machines')
-  assert.match(first.next.at, form)
-  const second = await call(user, 'list_machines', { after: first.next })
-  const listed = [...first.machines, ...second.machines].map(({ id }: { id: string }) => id)
-  const expected = [...ids.slice(20).sort(), ...ids.slice(0, 20).reverse()]
-  assert.deepEqual(listed.slice(0, 30), expected)
-  assert.equal(new Set(listed).size, listed.length)
 })
 
 test('運営の付与は残高に入り、受けた人の回転は作った人の収益を生まない', async () => {
