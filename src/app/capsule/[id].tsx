@@ -5,7 +5,6 @@ import { ApiError, listCapsules, type Capsule } from '@/lib'
 import ItemStage from '@/scenes/ItemStage'
 import { Screen } from '@/ui/Controls'
 import { useWaiting } from '@/ui/loaded'
-import { openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
 import { useScene } from '@/ui/scene'
 import { Tilted } from '@/ui/tilt'
@@ -59,7 +58,7 @@ export default function CapsuleScreen() {
           )
         )}
       </View>
-      {notice && <Notice say={openingMessage(notice)} onClose={() => setNotice(undefined)} />}
+      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </Screen>
   )
 }

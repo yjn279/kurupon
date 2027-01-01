@@ -1,8 +1,6 @@
 import type { ApiError } from '@/lib'
 
 export const capsuleNote = 'カプセルは「たな」にもあります'
-export const openingMessage = (error: ApiError) =>
-  error.code === 'network' ? `電波が切れました。\n${capsuleNote}` : messages[error.code]
 
 /** ブロックを確かめる文。語の区切りで分ける */
 export const blockParts = [

@@ -8,7 +8,6 @@ import { Screen } from '@/ui/Controls'
 import { percent } from '@/ui/format'
 import { useWaiting } from '@/ui/loaded'
 import { MachineMenu } from '@/ui/MachineMenu'
-import { messages, openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
 import { network, untilReply } from '@/ui/reply'
 import { useScene } from '@/ui/scene'
@@ -171,9 +170,7 @@ export default function MachineScreen() {
         )}
       </View>
       {shop && <Shop close={() => setShop(false)} />}
-      {notice && (
-        <Notice say={taken ? openingMessage(notice) : messages[notice.code]} onClose={() => setNotice(undefined)} />
-      )}
+      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </Screen>
   )
 }
