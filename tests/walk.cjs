@@ -1316,5 +1316,26 @@ async function thousands(browser, shoot, errors) {
   await choose('たべもの', ['すべて'])
   await choose('あそび', ['あそび'])
   await choose('すべて', ['すべて'])
+  // 先に押した札の読み込みが後から終わっても、後で押した札の並びのまま
+  let release
+  await page.route(
+    '**/my_state',
+    async (route) => {
+      await new Promise((resolve) => (release = resolve))
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  const held = page.waitForRequest('**/my_state')
+  const answered = page.waitForResponse((response) => response.url().endsWith('/list_machines'))
+  await tap(page, 'たべもの')
+  await held
+  await (await answered).finished()
+  const play = await choose('あそび', ['あそび'])
+  const late = page.waitForResponse((response) => response.url().endsWith('/my_state'))
+  release()
+  await (await late).finished()
+  await page.waitForTimeout(1000)
+  assert.deepEqual([await chosen(), await rows.allTextContents()], [['あそび'], play])
   console.log('thousands')
 }

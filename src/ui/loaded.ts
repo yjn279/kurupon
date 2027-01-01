@@ -12,14 +12,19 @@ export function useLoaded<Data>(read: () => Promise<Data>) {
   const [broken, setBroken] = useState<ApiError>()
   const latest = useRef(read)
   latest.current = read
+  /** 何番目の読み込みか。後から始めた読み込みがあれば、先の返事は出さない */
+  const turn = useRef(0)
+  /** 読んだ物を返す。読めなければ undefined。後の読み込みに追い越されて読めなかった時は null */
   const load = useCallback(async () => {
+    const mine = ++turn.current
     setBroken(undefined)
     setNotice(undefined)
     try {
       const next = await latest.current()
-      setData(next)
+      if (mine === turn.current) setData(next)
       return next
     } catch (e) {
+      if (mine !== turn.current) return null
       setNotice(e as ApiError)
     }
   }, [])

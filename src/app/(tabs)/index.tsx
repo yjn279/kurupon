@@ -42,19 +42,11 @@ export default function Machines() {
   const [label, setLabel] = useState<number>()
   const wanted = useRef(label)
   const { data, load, scene, trouble, notice, setNotice } = useLoaded(async () => {
-    const [page] = await Promise.all([readFirst(), refreshMe()])
-    return page
-  })
-  /** 最初のページ。読む間に選び直したら読み直して、遅れて届いた前のラベルの返事は出さない */
-  async function readFirst() {
-    let of, epoch, page
-    do {
-      of = wanted.current
-      epoch = `${listEpoch()}:${of}`
-      page = await listMachines(of)
-    } while (of !== wanted.current)
+    const of = wanted.current
+    const epoch = `${listEpoch()}:${of}`
+    const [page] = await Promise.all([listMachines(of), refreshMe()])
     return { ...page, label: of, epoch }
-  }
+  })
   const choose = (next: number | undefined) => {
     wanted.current = next
     setLabel(next)
@@ -62,7 +54,7 @@ export default function Machines() {
   async function pick(next: number | undefined) {
     choose(next)
     // 読めなければ、出ている並びのラベルに戻す
-    if (!(await load()) && wanted.current === next) choose(data!.label)
+    if ((await load()) === undefined && wanted.current === next) choose(data!.label)
   }
   /** 続きのページ。読めなければ知らせて null を返し、次に端まで送った時にまた頼む */
   const more = (after: Cursor) =>
