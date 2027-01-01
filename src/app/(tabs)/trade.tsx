@@ -19,7 +19,6 @@ const ask = {
   title: 'とりかえますか？',
   note: 'その場で入れ替わります。\n元には戻せません。',
   action: 'とりかえる',
-  back: 'やめておく',
 }
 const words = {
   ask,
@@ -149,7 +148,7 @@ export default function Trades() {
                 done: false,
               },
               onSwap: () => accept(picked!),
-              onBack: async () => setPicked(undefined),
+              onBack: step === 'ask' ? async () => setPicked(undefined) : undefined,
             })}
           />
         )}

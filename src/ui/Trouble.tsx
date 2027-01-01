@@ -44,8 +44,8 @@ export function post(words: string, close?: () => void) {
 }
 
 /** 画面はそのままで、うまくいかなかったことを下で伝える。画面が見えている間だけ出す */
-export function Notice({ onClose, ...news }: { onClose: () => void } & ({ error: ApiError } | { say: string })) {
-  const say = 'say' in news ? news.say : messages[news.error.code]
+export function Notice({ error, onClose }: { error: ApiError; onClose: () => void }) {
+  const say = messages[error.code]
   const close = useRef(onClose)
   close.current = onClose
   useFocusEffect(useCallback(() => post(say, () => close.current()), [say]))

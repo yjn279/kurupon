@@ -22,7 +22,7 @@ type Props = Common & {
   onCancel: (tradeId: string) => Promise<void>
   onShelf: () => Promise<void>
   onSwap: () => Promise<void>
-  onBack: () => Promise<void>
+  onBack?: () => Promise<void>
 }
 
 const css =
@@ -79,7 +79,7 @@ export default function TradesStage(props: Props) {
             reduceMotion={props.reduceMotion}
             feel={feel}
             onAction={() => run(props.onSwap())}
-            onBack={() => run(props.onBack())}
+            onBack={props.onBack && (() => run(props.onBack!()))}
           />
         )}
         <div className="play" style={{ height: '100%' }} inert={!!swap}>
