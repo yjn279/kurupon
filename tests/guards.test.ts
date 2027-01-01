@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import {
+  aiRequests,
   anonymousUser,
   call,
+  earn,
   giveCoins,
   giveItem,
   placeSet,
@@ -121,6 +123,30 @@ test('形の違う引数は invalid_request で、何も変わらない', async 
   assert.deepEqual(await pulls(user), [])
   // null の絞り込みと続きは、省いた時と同じ
   assert.deepEqual(await call(user, 'list_machines', { label: null, after: null }), await call(user, 'list_machines'))
+})
+
+// SQLite の length と LIKE は NUL で止まるので、表の決まりに反する前に断る
+test('NUL の入った文字列は invalid_request で、何も変わらず、AI を呼ばない', async () => {
+  const user = await registeredUser()
+  const set = await placeSet({ creator: user, status: 'draft' })
+  await earn(await placeSet({ creator: user }), 75)
+  const empty = await placeSet({ creator: user, status: 'draft', standard: 0 })
+  await giveCoins(user, 3)
+  const look = { name: '\0', color: '#ff6644', capsuleColor: '#ff6644', shape: 'box' }
+  const draft = { ...look, name: '屋台', items: [{ id: set.items[0].id, name: '\0', secret: false }] }
+  const wrong: [string, object][] = [
+    ['/rpc/start_set', { id: randomUUID(), name: '\0', color: '#ff6644', capsule_color: '#ff6644', shape: 'box' }],
+    ['/rpc/save_set', { machine_id: set.id, draft: { ...look, items: [] } }],
+    ['/rpc/save_set', { machine_id: set.id, draft }],
+    ['/rpc/request_payout', { id: randomUUID(), email: 'a\0@example.com' }],
+    ['/make/item', { id: randomUUID(), machineId: set.id, words: '\0a' }],
+    ['/make/plan', { id: randomUUID(), machineId: empty.id, theme: '\0a' }],
+  ]
+  const asked = (await aiRequests()).length
+  for (const [path, body] of wrong)
+    assert.deepEqual(await post(path, { token: user.token, body }), { status: 400, data: { error: 'invalid_request' } }, path)
+  assert.equal((await aiRequests()).length, asked)
+  assert.equal((await call(user, 'my_state')).coins, 3)
 })
 
 test('日時は +00:00 の形で返し、続きの目印をそのまま渡すと重なりも抜けもない', async () => {

@@ -177,9 +177,10 @@ export const machineRpc: Record<string, Rpc> = {
   // 登録なしでも付けられる。送り直しても同じ結果になる
   set_want: ({ sql, user }, args) => {
     const itemId = uuid(args.item_id)
-    if (boolean(args.wanted))
-      sql.exec('INSERT INTO wants (user_id, item_id) VALUES (?, ?) ON CONFLICT DO NOTHING', user.id, itemId)
-    else sql.exec('DELETE FROM wants WHERE user_id = ? AND item_id = ?', user.id, itemId)
+    if (!boolean(args.wanted))
+      return void sql.exec('DELETE FROM wants WHERE user_id = ? AND item_id = ?', user.id, itemId)
+    if (!sql.exec('SELECT 1 FROM items WHERE id = ?', itemId).toArray().length) throw new ApiError('machine_unavailable')
+    sql.exec('INSERT INTO wants (user_id, item_id) VALUES (?, ?) ON CONFLICT DO NOTHING', user.id, itemId)
   },
 
   report_machine: ({ sql, user }, args) => {

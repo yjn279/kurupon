@@ -139,6 +139,8 @@ export const creator: Record<string, Rpc> = {
     const { email } = args
     if (email === undefined || email === null) throw new ApiError('invalid_email')
     if (typeof email !== 'string') throw invalid()
+    // 表の決まり（_%@_%）に通り、宛先にできる長さ
+    if (!/.@./su.test(email) || email.length > 254) throw new ApiError('invalid_email')
     const amount = payableYen(sql, user.id)
     if (amount < 3000) throw new ApiError('payout_too_small')
     sql.exec('INSERT INTO payouts (id, user_id, yen, email, created_at) VALUES (?, ?, ?, ?, ?)', id, user.id, amount, email, now)

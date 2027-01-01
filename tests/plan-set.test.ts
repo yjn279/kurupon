@@ -147,6 +147,16 @@ test('同時に2回頼んでも AI に届くのは1回で、作っている間�
   assert.equal((await asked(theme)).length, 1)
 })
 
+test('ほかの機械の回の番号で題材は決められず、AI を呼ばない', async () => {
+  const [mine, theirs] = [await draft(), await draft()]
+  const id = randomUUID()
+  await sql('INSERT INTO makes (id, set_id) VALUES (?, ?)', id, theirs.set.id)
+  const theme = themed()
+  const reply = await send(mine.user, 'plan-set', { id, machineId: mine.set.id, theme })
+  assert.deepEqual([reply.status, reply.body], [400, { error: 'invalid_set' }])
+  assert.deepEqual(await asked(theme), [])
+})
+
 test('始められない依頼は、AI を呼ばない', async () => {
   const { user, set } = await draft()
   const theme = themed()

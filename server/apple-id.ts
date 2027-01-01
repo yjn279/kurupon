@@ -17,6 +17,10 @@ const REFUSED = [
   errors.JWSInvalid,
   errors.JWSSignatureVerificationFailed,
   errors.JWKSNoMatchingKey,
+  // 鍵の番号の無いトークン
+  errors.JWKSMultipleMatchingKeys,
+  // 知らない必須の項目（crit）があるトークン
+  errors.JOSENotSupported,
   errors.JOSEAlgNotAllowed,
 ]
 

@@ -66,6 +66,14 @@ test('G16 3,000円から申請でき、同時に5回申請しても記録は1件
   await rejects(await anonymousUser(), 'request_payout', args, 'sign_in_required')
 })
 
+test('宛先の形でないメールの申請は invalid_email で、記録は残らない', async () => {
+  const creator = await registeredUser()
+  await earn(await placeSet({ creator }), 75)
+  for (const email of ['', 'creator', '@example.com', 'creator@', `a@${'b'.repeat(253)}`])
+    await rejects(creator, 'request_payout', { email }, 'invalid_email')
+  assert.deepEqual(await sql('SELECT id FROM payouts WHERE user_id = ?', creator.id), [])
+})
+
 test('退会の後は、残っているログインで申請も作り始めもできない', async () => {
   const creator = await registeredUser()
   await earn(await placeSet({ creator }), 75)

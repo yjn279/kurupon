@@ -135,10 +135,12 @@ export class Main extends DurableObject<Env> {
 
     const claims = (data ?? {}) as Record<string, unknown>
     checkApp(this.env, claims)
+    // 通知の順番は、署名の日時で決める
+    if (typeof signedDate !== 'number') throw refuse('signedDate が無い')
     const verified = await verifyTransaction(this.env, claims.signedTransactionInfo)
     const notice = {
       refunded: notificationType === 'REFUND',
-      signedAt: new Date(signedDate as number).toISOString(),
+      signedAt: new Date(signedDate).toISOString(),
     }
     this.ctx.storage.transactionSync(() =>
       refundPurchase(this.ctx.storage.sql, verified, notice, new Date().toISOString()),
@@ -180,11 +182,16 @@ async function signedBody(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-/** 依頼の本文。空なら引数なし */
+/** 依頼の本文。空なら引数なし。NUL の入った文字列は受けない（SQLite の length と LIKE は NUL で止まる） */
 function parse(body: string): unknown {
   try {
-    return body ? JSON.parse(body) : {}
+    return body ? JSON.parse(body, rejectNul) : {}
   } catch {
     throw invalid()
   }
+}
+
+function rejectNul(_: string, value: unknown) {
+  if (typeof value === 'string' && value.includes('\0')) throw invalid()
+  return value
 }

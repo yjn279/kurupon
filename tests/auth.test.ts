@@ -1,6 +1,8 @@
 // Apple でサインイン、匿名の持ち物の引き継ぎ、退会。identity token と認可コードは代役が扱う
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { after, test, type TestContext } from 'node:test'
 import { jstDate } from '../server/rules.ts'
 import { hold, identityToken } from '../scripts/store.ts'
@@ -199,6 +201,24 @@ test('公開鍵が取れなければ、通さずに失敗する', async (t) => {
     const token = identityToken({ sub: randomUUID(), nonce: await nonceFor(other.user, other.url) })
     assert.equal((await apple(other.user, token, other.url)).status, 500)
     assert.deepEqual(await other.sql('SELECT apple_sub FROM users'), [{ apple_sub: null }])
+  }
+})
+
+test('鍵の番号の無いトークンと、知らない必須の項目があるトークンは apple_invalid', async (t) => {
+  // Apple は公開鍵を複数並べる
+  const { keys } = (await (await fetch(`${store.url}/auth/keys`)).json()) as { keys: object[] }
+  const apple = createServer((_, response) =>
+    response.setHeader('Content-Type', 'application/json').end(JSON.stringify({ keys: [...keys, { ...keys[0], kid: 'next' }] })),
+  )
+  await new Promise<void>((listening) => apple.listen(0, '127.0.0.1', listening))
+  t.after(() => void apple.close())
+  const other = await otherServer(t, { ...store.vars, APPLE_ID_URL: `http://127.0.0.1:${(apple.address() as AddressInfo).port}` })
+
+  const [, claims, signature] = identityToken({ sub: 'subject', nonce: 'n' }).split('.')
+  for (const header of [{ alg: 'RS256' }, { alg: 'RS256', kid: 'next', crit: ['x'], x: 1 }]) {
+    const token = `${Buffer.from(JSON.stringify(header)).toString('base64url')}.${claims}.${signature}`
+    const reply = await post('/auth/apple', { token: other.user.token, body: { identityToken: token }, url: other.url })
+    assert.deepEqual(reply, { status: 400, data: { error: 'apple_invalid' } }, JSON.stringify(header))
   }
 })
 

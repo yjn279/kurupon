@@ -17,6 +17,7 @@ export function confirmPurchase(
       `UPDATE purchases SET transaction_id = ?, paid_at = coalesce(paid_at, ?), sandbox = ?,
          refunded_at = CASE WHEN ? AND refund_notified_at IS NULL THEN coalesce(refunded_at, ?) ELSE refunded_at END
        WHERE id = ? AND coins = ? AND (transaction_id IS NULL OR transaction_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM purchases WHERE transaction_id = ? AND id <> ?)
        RETURNING id`,
       transactionId,
       now,
@@ -26,6 +27,8 @@ export function confirmPurchase(
       purchaseId,
       coins,
       transactionId,
+      transactionId,
+      purchaseId,
     )
     .toArray()
   if (updated.length === 0) throw refuse('購入の行と合わない')

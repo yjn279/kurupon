@@ -418,12 +418,14 @@ test('大文字の appAccountToken の取引と返金が、その購入に入る
   assert.equal(await coins(user), 0)
 })
 
-test('別の購入で使われた取引番号は 500 で、残高は変わらない', async () => {
+test('別の購入で使われた取引番号は、確認も返金の通知も断り、残高は変わらない', async () => {
   const user = await registeredUser()
   const first = await start(user)
   const second = await start(user)
   assert.deepEqual(await confirm(transaction(first, { transactionId: 'same' })), ok)
-  assert.equal((await confirm(transaction(second, { transactionId: 'same' }))).status, 500)
+  const reused = transaction(second, { transactionId: 'same' })
+  assert.deepEqual(await confirm(reused), invalid)
+  assert.deepEqual(await notify(notification('REFUND', reused)), invalid)
   assert.equal((await row(second)).paid_at, null)
   assert.equal(await coins(user), 1)
 })
@@ -536,4 +538,11 @@ test('署名の日時が反映済みと同じ通知は反映しない', async ()
   assert.deepEqual(await notify(at('REFUND')), ok)
   assert.deepEqual(await notify(at('REFUND_REVERSED')), ok)
   assert.equal(await coins(user), 0)
+})
+
+test('署名の日時の無い返金の通知は断り、コインは変わらない', async () => {
+  const { user, jws } = await bought()
+  const unsigned = signJws({ ...notificationPayload('REFUND', jws), signedDate: undefined })
+  assert.deepEqual(await notify(unsigned), invalid)
+  assert.equal(await coins(user), 1)
 })

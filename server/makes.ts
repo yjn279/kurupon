@@ -231,6 +231,9 @@ export const beginPlan: Begin = (sql, user, now, args) => {
   if (set?.slots) return { saved: JSON.parse(set.slots) as unknown }
 
   lockEditableSet(sql, user.id, machineId)
+  // ほかの機械の回の番号は使えない
+  if (sql.exec('SELECT 1 FROM makes WHERE id = ? AND set_id <> ?', id, machineId).toArray().length)
+    throw refuse('invalid_set')
   // 答えが返って決まらなかった回の番号は、同じエラーにして、送り直しを2回に数えない
   const [answered] = sql
     .exec<{ error: string | null }>(
