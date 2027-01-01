@@ -59,13 +59,16 @@ const css =
 .cabinet .outlet { left:15%; top:74%; width:39%; height:18% }
 .play .status { position:absolute; bottom:0; left:50%; translate:-50%; width:max-content; max-width:calc(100% - ${space.side * 2}px); padding:${space.small}px ${space.medium}px; border-radius:${space.large}px; background:${color.white}; box-shadow:0 2px 12px ${color.shade}; white-space:pre-line }
 .play .status button.main { display:block; width:auto; margin:${space.small}px auto 0; padding:0 ${space.large * 2}px }
-.play .panel { width:calc(100% - ${space.medium * 2}px); padding:${space.small}px 0; margin-top:${space.small}px; border-radius:${space.large}px; background:${color.white} }
+.play .panel { position:relative; width:calc(100% - ${space.medium * 2}px); padding:${space.small}px 0; margin-top:${space.small}px; border-radius:${space.large}px; background:${color.white} }
 .play .odds { display:flex; flex-wrap:wrap; justify-content:center; gap:0 1.4em; width:100%; padding:${space.small}px ${space.medium}px }
 .play .prizes { display:flex; width:100%; justify-content:center; flex-wrap:wrap; gap:6px 0; padding:0 ${space.small}px; line-height:1.24; letter-spacing:-.05em }
 .play .prizes button { display:flex; flex-direction:column; width:25%; padding:0 2px; color:inherit; font:inherit; letter-spacing:inherit }
 .prizes .photo { width:min(74px,100%) }
 .play .prizes.wide button { width:33.33% }
 .play .gone { opacity:0; visibility:hidden; transition:opacity ${motion.quick}ms, visibility 0s ${motion.quick}ms }
+/* 品ぞろえが現れて、視点が引くまでは、覆って触れないようにする。続けて2回タップしても、「ほしい」が付かない */
+.play section:not(.gone) .panel::after { content:''; position:absolute; inset:0; animation:cover ${motion.view}ms forwards }
+@keyframes cover { to { visibility:hidden } }
 `
 const circle = 2 * Math.PI
 const teeth = 12
