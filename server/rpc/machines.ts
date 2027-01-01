@@ -84,8 +84,8 @@ function otherCreator(sql: SqlStorage, viewer: string, machineId: string) {
 }
 
 export const machineRpc: Record<string, Rpc> = {
-  // 一覧に並ぶのは、並んでいる機械。ブロックした人の機械は、カプセルを持つ物だけが残り、ラベルの絞り込みと台数には出ない。
-  // 最初の返事には、台数と、機械が1台以上あるラベルも入れる
+  // 一覧に並ぶのは、並んでいる機械。ブロックした人の機械は、カプセルを持つ物だけが残り、ラベルの絞り込みには出ない。
+  // 最初の返事には、機械が1台以上あるラベルも入れる
   list_machines: ({ sql, user }, args) => {
     const label = labelId(args.label)
     const after = cursor(args.after)
@@ -131,9 +131,6 @@ export const machineRpc: Record<string, Rpc> = {
 
     return {
       ...answer,
-      total: sql
-        .exec<{ total: number }>(`SELECT count(*) AS total FROM sets s WHERE s.status = 'live' AND ${UNBLOCKED}`, user.id)
-        .one().total,
       labels: sql
         .exec(
           `SELECT l.id, l.parent_id AS parent, l.name, count(DISTINCT s.id) AS machines

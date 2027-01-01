@@ -96,7 +96,9 @@ test('ブロックした作った人の機械は、3000台の中でも出ず、�
   const first = [...ours].find(([, n]) => n % 3 === 0)![0]
   await call(user, 'block_creator', { machine_id: first })
   const now = await page(user, {})
-  assert.equal(before.total - now.total, 1000)
+  // 大分類「たべもの」は偶数の機械で、そのうち500台がブロックした人の物
+  const food = (answer: any) => answer.labels.find(({ id }: { id: number }) => id === 2).machines
+  assert.equal(food(before) - food(now), 500)
   assert.deepEqual(sorted(await walk(user)), all.filter((n) => n % 3 !== 0))
   assert.deepEqual(sorted(await walk(user, 2)), all.filter((n) => n % 2 === 0 && n % 3 !== 0))
   assert.ok((await listedIds(user, 2)).every((id) => (ours.get(id) ?? 1) % 3 !== 0))

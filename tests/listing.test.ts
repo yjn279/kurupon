@@ -46,8 +46,7 @@ test('一覧の1台は、名前、色、形、窓の見本の品だけを持つ'
     if (!listed) assert.ok(next.next)
   }
   assert.deepEqual(listed, { id: set.id, name: set.name, color: '#ff6644', capsuleColor: '#ff6644', shape: 'box', sample: { test: 0 } })
-  assert.equal(typeof page.total, 'number')
-  if (page.next) assert.ok(!('total' in (await call(user, 'list_machines', { after: page.next }))))
+  if (page.next) assert.ok(!('labels' in (await call(user, 'list_machines', { after: page.next }))))
 })
 
 test('大分類と小分類で絞れて、同じ大分類のラベルを2つ持つ機械は1回だけ出る。ブロックした人の機械は、どちらにも数にも出ない', async () => {

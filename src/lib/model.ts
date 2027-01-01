@@ -65,8 +65,8 @@ export type Label = { id: number; parent: number | null; name: string; machines:
 /** 一覧の続きの目印。中身は見ずに、次の呼び出しに渡す */
 export type Cursor = { at: string; id: string }
 
-/** 一覧の1ページ。total と labels は、最初のページにだけ入る */
-export type MachinePage = { machines: MachineCard[]; next: Cursor | null; total?: number; labels?: Label[] }
+/** 一覧の1ページ。labels は、最初のページにだけ入る */
+export type MachinePage = { machines: MachineCard[]; next: Cursor | null; labels?: Label[] }
 
 export type Capsule = { id: string; machineId: string; machineName: string; /** カプセルの色 */ color: string; createdAt: string }
 
