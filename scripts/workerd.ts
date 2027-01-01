@@ -12,12 +12,12 @@ const root = join(import.meta.dirname, '../server')
  */
 export async function startServer({ vars, limit = 1_000_000 }: { vars: Record<string, string>; limit?: number }) {
   const config = JSON.parse(readFileSync(join(root, 'wrangler.json'), 'utf8'))
-  config.ratelimits[0].simple.limit = limit
-  config.vars = { ...config.vars, ...vars }
+  config.vars = { ...config.vars, ANONYMOUS_LIMIT: limit, ...vars }
   const server = createTestHarness({ root, workers: [{ config }] })
   const { url } = await server.listen()
-  const worker = server.getWorker()
-  const storage = await worker.getDurableObjectStorage('MAIN', { name: 'main' })
+  /** 起動し直すと取り直しになる */
+  const open = () => server.getWorker().getDurableObjectStorage('MAIN', { name: 'main' })
+  let storage = await open()
 
   return {
     url,
@@ -26,8 +26,11 @@ export async function startServer({ vars, limit = 1_000_000 }: { vars: Record<st
       storage.exec(query, ...values) as Promise<Row[]>,
     /** サーバーが console.log に書いた行 */
     logs: () => server.getLogs().map(({ message }) => message),
-    /** 保存した中身を残して、Durable Object を起動し直す */
-    restart: () => worker.evictDurableObject('MAIN', { name: 'main' }),
+    /** 保存した中身を残して、起動し直す。タイマーが残る Object は追い出せないので、実行環境ごと読み直す */
+    restart: async () => {
+      await server.update((options) => options)
+      storage = await open()
+    },
     close: () => server.close(),
   }
 }

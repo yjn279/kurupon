@@ -6,6 +6,7 @@ import { invalid, object } from './args.ts'
 import { newToken, sessionUser, startAnonymous, tokenHash, type User } from './auth.ts'
 import { migrate } from './db.ts'
 import { ApiError } from './errors.ts'
+import { countStart } from './limit.ts'
 import { aiClient, answer, beginItem, beginPlan, type Begin } from './makes.ts'
 import { pendingSets, requireOperator } from './ops.ts'
 import { confirmPurchase, refundPurchase } from './purchases.ts'
@@ -14,6 +15,8 @@ import { rpc } from './rpc/index.ts'
 /** データと処理の全部を持つ、1個だけの Durable Object */
 export class Main extends DurableObject<Env> {
   private keys?: ReturnType<typeof appleKeys>
+  /** 回線ごとの、直近の匿名の開始の数 */
+  private readonly starts = new Map<string, number>()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -37,7 +40,7 @@ export class Main extends DurableObject<Env> {
       return pendingSets(this.ctx.storage.sql)
     }
     if (request.method === 'POST') {
-      if (pathname === '/auth/anonymous') return startAnonymous(this.ctx.storage)
+      if (pathname === '/auth/anonymous') return this.anonymous(request)
       if (pathname === '/auth/nonce') return this.nonce(request)
       if (pathname === '/auth/apple') return this.signInWithApple(request)
       if (pathname === '/account/delete') return this.deleteAccount(request)
@@ -54,6 +57,14 @@ export class Main extends DurableObject<Env> {
   private asUser<Result>(hashed: string, run: (user: User, sql: SqlStorage, now: string) => Result): Result {
     const { sql } = this.ctx.storage
     return this.ctx.storage.transactionSync(() => run(sessionUser(sql, hashed), sql, new Date().toISOString()))
+  }
+
+  /** 数えるのは、何も await せず、表に書く前 */
+  private anonymous(request: Request) {
+    const ip = request.headers.get('CF-Connecting-IP')
+    if (!ip) throw new Error('CF-Connecting-IP がありません')
+    countStart(this.starts, ip, this.env.ANONYMOUS_LIMIT)
+    return startAnonymous(this.ctx.storage)
   }
 
   private async nonce(request: Request) {
