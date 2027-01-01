@@ -1038,7 +1038,7 @@ async function moderation(page, shoot) {
   await reading(page, '通報を受け取りました')
   await shoot('reported')
   await tap(page, '作った人をブロック')
-  await reading(page, '取り消せません')
+  await reading(page, 'もとに戻せません')
   await shoot('block')
   await tap(page, 'ブロックする')
   await wait(page, 'いろいろなカエル')
