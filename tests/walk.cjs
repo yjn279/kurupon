@@ -361,7 +361,8 @@ async function walk(page, shoot) {
   await answered(page, '/start_set', () => tap(page, 'コイン3枚ではじめる'))
   assert.equal(await coins(page), 7)
   const [{ id: machine }] = await sql('SELECT id FROM sets WHERE creator_id = ?', me)
-  // テーマを書く画面を閉じて、1品ずつ作る
+  // テーマを書く画面が開いてから閉じて、1品ずつ作る
+  await page.locator('textarea').waitFor()
   await back(page)
   await tap(page, '空いた席')
   await page.locator('textarea').fill('雨やどりするポスト')
@@ -442,9 +443,14 @@ async function main() {
     page.on('pageerror', note)
     page.on('console', (message) => message.type() === 'error' && note(message.text()))
     const started = Date.now()
-    await walk(page, async (name) => {
+    const shoot = async (name) => {
       await page.screenshot({ path: join(shots, `${name}.png`) })
       console.log(name, `${Math.round((Date.now() - started) / 1000)}秒`)
+    }
+    await walk(page, shoot).catch(async (error) => {
+      // 止まった時の画面を、手がかりに残す
+      await shoot('failed')
+      throw error
     })
     assert.deepEqual(errors, [])
   } finally {
