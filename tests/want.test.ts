@@ -32,7 +32,7 @@ function setup() {
   return { want, answer, state, errors }
 }
 
-test('2回押して届かなければ、画面もサーバーも印なし', async () => {
+test('2回押して送れなければ、画面もサーバーも印なし', async () => {
   const { want, answer, state, errors } = setup()
   void want('a', true)
   void want('a', false)
@@ -41,7 +41,7 @@ test('2回押して届かなければ、画面もサーバーも印なし', asyn
   assert.equal(errors.length, 1)
 })
 
-test('何回押して、どの返事が届かなくても、画面とサーバーは同じになる', async () => {
+test('何回押して、どこで送れなくても、画面とサーバーは同じになる', async () => {
   for (let presses = 1; presses <= 5; presses++) {
     for (let lost = 0; lost < 8; lost++) {
       const { want, answer, state } = setup()
@@ -54,7 +54,7 @@ test('何回押して、どの返事が届かなくても、画面とサーバ�
   }
 })
 
-test('届かなかった後に押し直すと届き、品ごとに別々', async () => {
+test('送れなかった後に押し直すと送れ、品ごとに別々', async () => {
   const { want, answer, state } = setup()
   void want('a', true)
   await answer(false)

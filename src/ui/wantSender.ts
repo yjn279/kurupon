@@ -1,6 +1,6 @@
 /**
  * 「ほしい」を押した所をすぐ変え、品ごとに1つずつ、最後に押した値まで届ける。
- * 終わったら、画面をサーバーが受け取った値にそろえる
+ * 送れなければ、画面を最後に送れた値へ戻す
  */
 export function wantSender<Failure>(
   send: (itemId: string, wanted: boolean) => Promise<unknown>,
