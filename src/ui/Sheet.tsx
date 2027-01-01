@@ -10,8 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
-import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { GestureDetector, GestureHandlerRootView, useNativeGesture, usePanGesture } from 'react-native-gesture-handler'
 import { Button, words } from './Controls'
 import { Glass } from './Glass'
 import { useReduceMotion } from './scene'
@@ -29,7 +28,6 @@ export function Sheet({
   close: () => void
   busy?: boolean
 }) {
-  const { bottom } = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const still = useReduceMotion()
   /** 定位置から下へずれている長さ */
@@ -45,8 +43,10 @@ export function Sheet({
   }
   /** 中を先頭より下へ送っている間は、下へのなぞりは中の送りに使う */
   const [scrolled, setScrolled] = useState(false)
-  // ボタンの上から始めても、動き出せば、ボタンは押されない
+  const scroll = useNativeGesture({})
+  // ボタンの上から始めても、動き出せば、ボタンは押されない。中の送りは、下へのなぞりでないと分かってから始める
   const drag = usePanGesture({
+    block: scroll,
     runOnJS: true,
     enabled: !busy && !scrolled,
     activeOffsetY: 8,
@@ -68,17 +68,19 @@ export function Sheet({
                 {/* 文字が読めるように、ガラスに白を重ねる */}
                 <View style={styles.veil}>
                   <View style={styles.grip} />
-                  <ScrollView
-                    style={styles.scroll}
-                    contentContainerStyle={[styles.page, { paddingBottom: Math.max(space.medium, bottom) }]}
-                    bounces={false}
-                    keyboardShouldPersistTaps="handled"
-                    scrollEventThrottle={16}
-                    onScroll={(e) => setScrolled(e.nativeEvent.contentOffset.y > 0)}
-                  >
-                    <Text style={words.title}>{title}</Text>
-                    {children}
-                  </ScrollView>
+                  <GestureDetector gesture={scroll}>
+                    <ScrollView
+                      style={styles.scroll}
+                      contentContainerStyle={styles.page}
+                      bounces={false}
+                      keyboardShouldPersistTaps="handled"
+                      scrollEventThrottle={16}
+                      onScroll={(e) => setScrolled(e.nativeEvent.contentOffset.y > 0)}
+                    >
+                      <Text style={words.title}>{title}</Text>
+                      {children}
+                    </ScrollView>
+                  </GestureDetector>
                 </View>
               </Glass>
             </Animated.View>
