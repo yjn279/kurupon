@@ -115,8 +115,11 @@ final class KuruponUITests: AppTestCase {
         launch("起動 → 機械の一覧（作っている途中）")
         let machine = button(containing: "雨やどり商店")
         tap(tab("つくる"), then: machine, "つくるのタブ → うちの機械")
-        tap(machine, then: text("あと7品"), "機械を開く → 品を作る画面")
-        shot("2-06-making")
+        // 作っている画面は数秒で終わるので、開いた時にできそろっていてもよい
+        let opened = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label MATCHES %@", "(?s).*(あと[1-7]品|そろいました).*")).firstMatch
+        tap(machine, then: opened, "機械を開く → 作っている画面か、そろった画面")
+        if !text("そろいました").exists { shot("2-06-making") }
         // 作っている間に離れて戻る
         tap(button("もどる"), then: text("うちの機械"), "もどる → うちの機械（作っている途中）")
         shot("2-07-away")
