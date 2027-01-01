@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { after } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { startStore } from '../../scripts/store.ts'
 import { startServer } from '../../scripts/workerd.ts'
 
@@ -144,4 +145,44 @@ export async function race(user: User, calls: [fn: string, args: object][]) {
     succeeded: results.filter(({ status }) => status === 200).length,
     errors: results.flatMap(({ status, data }) => (status === 200 ? [] : [data.error as string])),
   }
+}
+
+/** check が真になるまで待つ。30秒たっても真にならなければ失敗する */
+export async function until(check: () => boolean | Promise<boolean>) {
+  const deadline = Date.now() + 30_000
+  while (!(await check())) {
+    assert.ok(Date.now() < deadline, `30秒待っても、真にならない: ${check}`)
+    await sleep(50)
+  }
+}
+
+/** 代役の Claude API に届いた依頼の本文 */
+export const aiRequests = async (): Promise<any[]> => (await fetch(`${store.url}/v1/messages`)).json() as Promise<any[]>
+
+/** AI に頼む入口。id を指定しなければ、毎回新しい番号で送る。鍵は返事に出ない */
+export async function make(user: User, kind: 'item' | 'plan', body: object) {
+  const reply = await post(`/make/${kind}`, { token: user.token, body: { id: randomUUID(), ...body } })
+  assert.ok(!JSON.stringify(reply.data).includes(store.vars.ANTHROPIC_API_KEY), '鍵が応答に出ない')
+  return reply
+}
+
+/** 言葉からの作成1回を成功させる。label は、代役に選ばせる小分類 */
+export async function makeItem(setId: string, user: User, { itemId, label }: { itemId?: string; label?: number } = {}) {
+  const words = label ? `ねるカエル[ラベル${label}]` : 'ねるカエル'
+  const { status, data } = await make(user, 'item', { machineId: setId, words, itemId })
+  assert.equal(status, 200, data?.error)
+  return data as { id: string; name: string; recipe: any; words: string; secret: boolean }
+}
+
+/** 済んだ回か、途中の回を入れる。minutesAgo は始めてからの分 */
+export async function insertMakes(setId: string, count: number, { done = false, minutesAgo = 0 } = {}) {
+  const at = new Date(Date.now() - minutesAgo * 60_000).toISOString()
+  for (let i = 0; i < count; i++)
+    await sql(
+      'INSERT INTO makes (id, set_id, created_at, done_at) VALUES (?, ?, ?, ?)',
+      randomUUID(),
+      setId,
+      at,
+      done ? at : null,
+    )
 }

@@ -4,6 +4,7 @@ declare global {
     APPLE_TEAM_ID?: string
     APPLE_KEY_ID?: string
     APPLE_PRIVATE_KEY?: string
+    ANTHROPIC_API_KEY?: string
   }
 }
 

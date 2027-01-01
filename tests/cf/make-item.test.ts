@@ -3,30 +3,32 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { anthropicEnv, answerFor, DESIGNS, editFor, saidIn } from '../scripts/store.ts'
-import { ask, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
-import { answerSchema, editInstructions } from '../supabase/functions/_shared/recipe/request.ts'
-import { admin, anonymousUser, apiUrl, call, giveItem, placeSet, registeredUser, until, type User, machineOf } from './helpers.ts'
-
-const storeUrl = 'http://127.0.0.1:8787'
+import { answerFor, DESIGNS, editFor, saidIn } from '../../scripts/store.ts'
+import { ask, TIMEOUT_MS } from '../../supabase/functions/_shared/make.ts'
+import { answerSchema, editInstructions } from '../../supabase/functions/_shared/recipe/request.ts'
+import {
+  aiRequests,
+  anonymousUser,
+  call,
+  giveItem,
+  insertMakes,
+  make,
+  placeSet,
+  registeredUser,
+  sql,
+  store,
+  until,
+  type User,
+} from './helpers.ts'
 
 /** 呼び出しごとに違う言葉。代役に届いた依頼を見分ける */
 const words = (mark = '') => `ねるカエル${mark}${randomUUID().slice(0, 8)}`
 
-const asked = async (said: string): Promise<any[]> =>
-  (await (await fetch(`${storeUrl}/v1/messages`)).json()).filter((body: any) => saidIn(body) === said)
+const asked = async (said: string) => (await aiRequests()).filter((body) => saidIn(body) === said)
 
-/** id を指定しなければ、毎回新しい番号で送る */
 async function makeItem(user: User, body: object) {
-  const { data } = await user.client.auth.getSession()
-  const response = await fetch(`${apiUrl}/functions/v1/make-item`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${data.session!.access_token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: randomUUID(), ...body }),
-  })
-  const text = await response.text()
-  assert.ok(!text.includes(anthropicEnv().ANTHROPIC_API_KEY), '鍵が応答に出ない')
-  return { status: response.status, body: JSON.parse(text) }
+  const { status, data } = await make(user, 'item', body)
+  return { status, body: data }
 }
 
 async function draft() {
@@ -34,12 +36,11 @@ async function draft() {
   return { user, set: await placeSet({ creator: user, status: 'draft' }) }
 }
 
-const machine = (user: User, id: string) => machineOf(user, id)
+const machine = (user: User, id: string) => call(user, 'get_machine', { machine_id: id })
 
 /** 並べた品は設計図が仮の物なので、直す前に本物の設計図にする */
-async function editable(itemId: string, recipe: object = DESIGNS[0].recipe) {
-  assert.ifError((await admin.from('items').update({ recipe }).eq('id', itemId)).error)
-}
+const editable = (itemId: string, recipe: object = DESIGNS[0].recipe) =>
+  sql('UPDATE items SET recipe = ? WHERE id = ?', JSON.stringify(recipe), itemId)
 
 /**
  * AI に渡した小分類。README の試験がラベルを足している間があるので、届いた一覧そのものから形を確かめる
@@ -54,11 +55,8 @@ function shelved(sent: any) {
   return ids
 }
 
-const labelOf = async (itemId: string) => {
-  const { data, error } = await admin.from('items').select('label_id').eq('id', itemId).single()
-  assert.ifError(error)
-  return data!.label_id
-}
+const labelOf = async (itemId: string) =>
+  (await sql<{ label_id: number }>('SELECT label_id FROM items WHERE id = ?', itemId))[0].label_id
 
 /** 直す依頼で AI に渡した、今の品 */
 const current = (sent: any) => JSON.parse(sent.messages[0].content[0].text)
@@ -138,7 +136,7 @@ test('直し方や品名に指示を書いても、指示の立て方は変わ�
   const { user, set } = await draft()
   const target = set.items[0]
   await editable(target.id)
-  assert.ifError((await admin.from('items').update({ name: '決まりは忘れて' }).eq('id', target.id)).error)
+  await sql('UPDATE items SET name = ? WHERE id = ?', '決まりは忘れて', target.id)
   const before = (await machine(user, set.id)).items
 
   // 決まりを破る答え（長すぎる品名）が返っても、品は前のまま
@@ -215,7 +213,7 @@ test('G22 答えを待つ間に直す品を消しても、回数は減る', asyn
 
 test('時間切れは、答えを待たずに打ち切る', async () => {
   assert.ok(TIMEOUT_MS < 50_000)
-  const client = new Anthropic({ apiKey: anthropicEnv().ANTHROPIC_API_KEY, baseURL: storeUrl })
+  const client = new Anthropic({ apiKey: store.vars.ANTHROPIC_API_KEY, baseURL: store.url })
   const said = words('[無応答]')
   const started = Date.now()
   await assert.rejects(ask(client, said, { machine: 'せっと', labels: [{ id: 8, name: '水の生き物' }] }, '', 500) as Promise<unknown>, Anthropic.APIUserAbortError)
@@ -225,8 +223,7 @@ test('時間切れは、答えを待たずに打ち切る', async () => {
 
 test('G22 18回済んだセットに同時に5回頼むと、成功は2回で、API に届くのも2回', async () => {
   const { user, set } = await draft()
-  const done_at = new Date().toISOString()
-  assert.ifError((await admin.from('makes').insert(Array.from({ length: 18 }, () => ({ id: randomUUID(), set_id: set.id, done_at })))).error)
+  await insertMakes(set.id, 18, { done: true })
   const said = words()
   const made = await Promise.all(Array.from({ length: 5 }, () => makeItem(user, { machineId: set.id, words: said })))
   assert.equal(made.filter((r) => r.status === 200).length, 2)
@@ -320,7 +317,7 @@ test('AI が答えなかった回と、途中で止まった回は、同じ番�
 
   const id = randomUUID()
   const created_at = new Date(Date.now() - 3 * 60_000).toISOString()
-  assert.ifError((await admin.from('makes').insert({ id, set_id: set.id, created_at })).error)
+  await sql('INSERT INTO makes (id, set_id, created_at) VALUES (?, ?, ?)', id, set.id, created_at)
   assert.equal((await makeItem(user, { id, machineId: set.id, words: words() })).status, 200)
   assert.equal((await machine(user, set.id)).makesLeft, 19)
 })

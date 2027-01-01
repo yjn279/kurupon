@@ -208,7 +208,7 @@ export function identityToken(
 const held = new Map<string, () => Promise<void>>()
 
 /** 次に release するまで、その受け口の返事を止める。arrived は依頼が届くと終わる */
-export function hold(route: 'GET /auth/keys' | 'POST /auth/token' | 'POST /auth/revoke') {
+export function hold(route: 'GET /auth/keys' | 'POST /auth/token' | 'POST /auth/revoke' | 'POST /v1/messages') {
   const arrived = Promise.withResolvers<void>()
   const released = Promise.withResolvers<void>()
   held.set(route, () => {
@@ -368,6 +368,7 @@ async function messages(body: string, request: IncomingMessage) {
   const { content } = sent.messages.at(-1)
   const has = (mark: string) => words.includes(mark)
   if (has('[混雑]')) throw new Refused('overloaded_error', 529)
+  if (has('[残高切れ]')) throw new Refused('Your credit balance is too low to access the Anthropic API.')
   // 同じ言葉の1回目だけ答えない
   const first = () => asked.filter((body: any) => saidIn(body) === words).length === 1
   if (has('[一度混雑]') && first()) throw new Refused('overloaded_error', 529)
@@ -384,7 +385,7 @@ async function messages(body: string, request: IncomingMessage) {
     return {
       refused: false,
       name: has('[長い名前]') ? 'あ'.repeat(21) : made.name,
-      label: has('[ラベルなし]') ? undefined : has('[ラベル外]') ? 0 : properties.label.enum[0],
+      label: has('[ラベルなし]') ? undefined : has('[ラベル外]') ? 0 : Number(words.match(/\[ラベル(\d+)\]/)?.[1] ?? properties.label.enum[0]),
       recipe: has('[形式]')
         ? { ...made.recipe, parts: [] }
         : has('[仕掛けなし]')
@@ -419,8 +420,8 @@ async function messages(body: string, request: IncomingMessage) {
 // /auth/token の id_token の sub は、認可コードの # より前
 // GET /auth/revoked → 取り消したトークン
 // POST /v1/messages は Claude API と同じ形。直す依頼には、受け取った品名のまま、設計図の色を替えて返す。言葉に [断る] があれば AI が断る印、[形式] があれば決まりに合わない設計図、[仕掛けなし] があれば仕掛けの無い設計図、
-// [長い名前] があれば長すぎる品名、[ラベルなし] があれば小分類の無い答え、[ラベル外] があれば一覧の外の小分類、[一度混雑] は同じ言葉の1回目だけ 529。題材決めの依頼には席の一覧を答え、[定番N]、[シークレットN] はその個数、
-// [重なり]、[空の題材]、[長い題材] は決まりに合わない題材、[一席混雑] は2席目の題材に [一度混雑] を付ける。STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
+// [長い名前] があれば長すぎる品名、[ラベルなし] があれば小分類の無い答え、[ラベル外] があれば一覧の外の小分類、[ラベルN] はその小分類、[一度混雑] は同じ言葉の1回目だけ 529。題材決めの依頼には席の一覧を答え、[定番N]、[シークレットN] はその個数、
+// [重なり]、[空の題材]、[長い題材] は決まりに合わない題材、[一席混雑] は2席目の題材に [一度混雑] を付ける。STOP_REASONS の印があればその stop_reason、[混雑] は 529、[残高切れ] は 400、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
 // GET /v1/messages → 受け取った依頼の本文
 const routes: Record<string, (body: string, request: IncomingMessage) => object | Promise<object>> = {
   'GET /auth/keys': () => {
@@ -479,7 +480,7 @@ const createStore = () =>
     }
   })
 
-/** 代役を空いている番地で起動する。vars は、手元の workerd のサーバーが代役を Apple として使う設定 */
+/** 代役を空いている番地で起動する。vars は、手元の workerd のサーバーが代役を Apple と Claude API として使う設定 */
 export async function startStore() {
   generated = await generateTestPki()
   const { APPLE_ROOT_CERTS, APPLE_BUNDLE_ID } = appleEnv()
@@ -495,6 +496,8 @@ export async function startStore() {
       APPLE_TEAM_ID: TEAM_ID,
       APPLE_KEY_ID: KEY_ID,
       APPLE_PRIVATE_KEY: generated.signInKey,
+      ANTHROPIC_API_KEY: ANTHROPIC_KEY,
+      ANTHROPIC_BASE_URL: url,
     },
     close: () => {
       server.closeAllConnections()

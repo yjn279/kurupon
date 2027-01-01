@@ -6,6 +6,7 @@ import { invalid, object } from './args.ts'
 import { newToken, sessionUser, startAnonymous, tokenHash, type User } from './auth.ts'
 import { migrate } from './db.ts'
 import { ApiError } from './errors.ts'
+import { aiClient, answer, beginItem, beginPlan, type Begin } from './makes.ts'
 import { confirmPurchase, refundPurchase } from './purchases.ts'
 import { rpc } from './rpc/index.ts'
 
@@ -36,6 +37,8 @@ export class Main extends DurableObject<Env> {
       if (pathname === '/account/delete') return this.deleteAccount(request)
       if (pathname === '/purchases/confirm') return this.confirmTransaction(request)
       if (pathname === '/apple/notifications') return this.appleNotification(request)
+      if (pathname === '/make/item') return this.make(request, beginItem)
+      if (pathname === '/make/plan') return this.make(request, beginPlan)
       if (pathname.startsWith('/rpc/')) return this.call(request, pathname.slice('/rpc/'.length))
     }
     throw new ApiError('not_found', 404)
@@ -82,6 +85,19 @@ export class Main extends DurableObject<Env> {
       this.asUser(hashed, (user, sql) => deleteUser(sql, user.id))
     }
     return {}
+  }
+
+  /** AI を待つ処理は取引の外で行い、端末が離れても結果を保存し終えるまで続ける */
+  private async make(request: Request, begin: Begin) {
+    const hashed = await tokenHash(request)
+    const body = await request.text()
+    // 設定が足りなければ、1回分を押さえる前に失敗する
+    const client = aiClient(this.env)
+    const begun = this.asUser(hashed, (user, sql, now) => begin(sql, user, now, object(parse(body))))
+    if ('saved' in begun) return begun.saved
+    const work = answer(client, (run) => this.asUser(hashed, (_, sql, now) => run(sql, now)), begun)
+    this.ctx.waitUntil(work)
+    return work
   }
 
   /** ログインは要らない。取引は、署名と購入の番号で購入の行に結びつく */
