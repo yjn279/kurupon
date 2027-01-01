@@ -34,7 +34,7 @@ type Props = Common & {
   onAdd?: () => Promise<void>
   /** 並びの上と下に重なる物の高さ。その分を空けて、最初と最後の機械が隠れないようにする */
   over?: number
-  under?: number
+  under: number
   /** machines は最初のページで、続きは next を onMore に渡して読む */
   next?: Cursor | null
   /** 変わると、読んだ続きを捨てて、先頭に戻る */
@@ -161,7 +161,14 @@ export default function MachinesStage(props: Props) {
   return (
     <Pictures drawing={drawing} onError={onError}>
       <style>{css}</style>
-      <div ref={root} className="list" style={{ height }} onScroll={retry} {...touched}>
+      {/* 下の移動の後ろは淡くする。暗い物が来ると、iOS 26 は下の移動のまわりを灰色にする */}
+      <div
+        ref={root}
+        className="list"
+        style={{ height, maskImage: `linear-gradient(#000 calc(100% - ${under}px), #0004 calc(100% - ${under / 2}px))` }}
+        onScroll={retry}
+        {...touched}
+      >
         <ul className="machines" style={{ fontSize: size.body * fontScale, paddingTop: over, paddingBottom: under }}>
           {listed.machines.map((machine) => (
             <Row key={machine.id} root={root} machine={machine} pick={pick} />
