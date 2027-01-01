@@ -17,87 +17,22 @@ Expo（iPhone）と Cloudflare Workers でできている。画面は `src/lib` 
 
 画面の端から右へなぞると、前の画面に戻る。読み上げ（VoiceOver）では「ひねってあける」「回して見る」「さわる」「もうひとつ、さわる」のボタンで同じ操作ができる。「視差効果を減らす」では傾きで動かず、仕掛けの動きは控えめになる。
 
-品は言葉から作る。できた品は「ここを変える」に直し方を書くと、今の姿をもとに直る。どちらも Claude API を使う。送るのは、書いたテーマや言葉、品を入れる機械の名前と、直す時はその品の品名と設計図。機械の名前、品名、設計図は、サーバーがデータベースから読む。見本版は AI が無く、直すと、いちばん大きい色だけが替わる。
+品は言葉から作る。できた品は「ここを変える」に直し方を書くと、今の姿をもとに直る。どちらも Claude API を使う。送るのは、書いたテーマや言葉、品を入れる機械の名前と、直す時はその品の品名と設計図。機械の名前、品名、設計図は、サーバーがデータベースから読む。
 
-機械には、探すためのラベルが自動で付く。ラベルは大分類と小分類の2階層で、機械に付くのは小分類。AI が品ごとに小分類を1つ選び、審査に出す時に、品の小分類の多い順に3つまでが機械に付く。見本版は、機械の名前、品名、作る時の言葉に含まれる言葉で決め、当たる言葉が無ければ付かない。
+機械には、探すためのラベルが自動で付く。ラベルは大分類と小分類の2階層で、機械に付くのは小分類。AI が品ごとに小分類を1つ選び、審査に出す時に、品の小分類の多い順に3つまでが機械に付く。
 
 見える機械が24台より多いと、「まわす」の上にラベルの列が出て、大分類、小分類の順にたどって絞れる。機械が無いラベルは出ない。
 
-## 2つの版
+## 手元で動かす
 
-1つのコードから、本番用と見本版を作る。画面は同じ。
+Node 22.18 以上が要る。はじめに `npm install` を実行する。Docker も Cloudflare のサインインも要らない。
 
-| `APP_VARIANT` | 中身 |
-|---|---|
-| `live` | 本番用。`EXPO_PUBLIC_SERVER_URL` のサーバーにつながる。この値が無いか形が違えば、ビルドが失敗する |
-| `demo` | 見本版。サーバー無しで、端末の中だけで動く。Apple でのサインインはすぐ済み、コインを買ってもお金はかからない。iPhone だけ |
-
-どちらを作るかは環境変数 `APP_VARIANT`、アプリの版の番号は `APP_VERSION` で指定する。どちらもいつも必須で、配らないビルドの版は `0.0.0` にする。見本版では、`src/lib` のうちサーバーと端末の機能を呼ぶファイルが、`src/lib/demo` の同じ名前のファイルに差し替わる（`metro.config.js`）。
-
-Node 22.18 以上が要る。はじめに `npm install` を実行する。
-
-## 見本版
-
-Mac と Xcode（iPhone 17 のシミュレーターを含む）、CocoaPods が要る。
-
-「まわす」には40台が並ぶ。運営の5台、その色違いの34台、ほかの人の1台。
-
-サインインすると、シークレットの未開封カプセルが1つ届く。開けると、「こうかん」でシークレット同士の交換を試せる。
-
-「こうかん」の「友だち」には、初めから友だちが1人いて、その棚を見られる。友だちの合言葉は `KAERU234` で、やめた後に入れると、また友だちになる。
-
-### 起動
-
-```sh
-APP_VARIANT=demo APP_VERSION=0.0.0 npx expo run:ios
-```
-
-### 確かめる
-
-```sh
-npm run typecheck
-node --test tests/bundle.test.ts   # 2つの版のまとめに、相手の版の処理が入らないこと
-e2e/run.sh                         # シミュレーターで全部の流れを操作する
-e2e/run.sh test1Roll               # 指定した流れだけ
-```
-
-`e2e/run.sh` は、専用のシミュレーター「Kurupon iPhone 17」を（無ければ作って）使い、ビルド、導入、操作の確認まで行う。コミットしていない変更も含める。アプリの中身が変わらなければ、ビルドは飛ばす。画像、流れ全体の動画、ログの場所は、終わりに表示される。どれも次の実行で消えるので、残す物は別の場所へ写す。表示される時間はシミュレーターでの値で、iPhone の値ではない。傾き、音、振動、VoiceOver は、シミュレーターでは確かめられないので実機で確かめる。
-
-### TestFlight へ送る
-
-初めての1回だけ、Apple の側を用意する。
-
-1. [Identifiers](https://developer.apple.com/account/resources/identifiers) に `com.yjn279.kurupon` を「Sign in with Apple」を付けて登録する
-2. [App Store Connect](https://appstoreconnect.apple.com/apps) で、そのバンドル ID の App を新しく作る
-3. App Store Connect の API キー（`.p8` のファイル）を作る
-
-次の環境変数を設定して、版を `0.<minor>.<patch>` の形で指定して実行する。`0.0.0` は送れない。
-
-| 名前 | 中身 |
-|---|---|
-| `ASC_KEY_ID` | API キーの ID |
-| `ASC_ISSUER_ID` | API キーの Issuer ID |
-| `ASC_KEY_PATH` | `.p8` のファイルの場所 |
-| `EXPO_APPLE_TEAM_ID` | 開発チームの ID |
-
-```sh
-scripts/release.sh 0.1.0
-```
-
-送るのは、いまの HEAD のコミット済みの中身。ビルド番号は自動で次の番号になり、App Store Connect の処理が終わるまで待つ。
-
-## 本番用
-
-### 起動
-
-手元では Docker も Cloudflare のサインインも要らない。
+アプリの版の番号は環境変数 `APP_VERSION`、サーバーの接続先は `EXPO_PUBLIC_SERVER_URL` で指定する。どちらも必須で、配らないビルドの版は `0.0.0` にする。
 
 ```sh
 npm run server   # 手元のサーバー（http://127.0.0.1:8788。PORT で変える）と、Apple と Claude API の代役。起動のたびに空の状態から始まる
 npm run demo     # 手元のサーバーに、確認用の機械1台、審査待ち1つ、交換2件を入れる
 ```
-
-`npm run demo` は手元のサーバーに確認用のデータを入れる命令で、見本版（`APP_VARIANT=demo`）とは別の物。
 
 `.env.example` を `.env` に写し、`EXPO_PUBLIC_SERVER_URL` に `http://127.0.0.1:8788` を入れてから、確認用の Web 版を開く。
 
@@ -111,7 +46,7 @@ npx expo start --web
 
 ```sh
 npm run typecheck
-npm test   # 試験。ファイルごとに自分のサーバーを起動するので、npm run server は要らない。本番用と見本版の iPhone 向けのまとめも確かめる
+npm test   # 試験。ファイルごとに自分のサーバーを起動するので、npm run server は要らない。iPhone 向けのまとめも確かめる
 ```
 
 画面は、Web 版をスマホの大きさで操作して確かめる。操作できない所か、ブラウザーのエラーが1件でもあれば失敗する。まわす側は、初めて開いて、無料の回、本登録、コインの購入、回す、棚、交換、友だち、通報とブロックの順に進む。作る側は、無料の回、本登録、コインの購入の後、言葉から作る、審査、収益の申請、テーマから作る、規約、退会の順に進む。どちらも途中で通信を落とす。機械が多い時の確認は、機械を3000台足して、一覧を送り、ラベルをたどり、機械へ入って戻る。
@@ -155,42 +90,52 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 | `[重なり]`、`[空の題材]`、`[長い題材]` | `make_unusable` | 減る |
 | `[一席混雑]` | 2席目の品だけ、1回目が `make_failed` | その回は減らない |
 
-### ビルドと提出
+### シミュレーターで確かめる
 
-Expo の口座と、Apple Developer Program への加入が要る。ビルドは Expo のサーバー（EAS）で行い、送ったビルドは、処理が終わると TestFlight に出る。
-
-`eas` の命令は手元でも `app.config.ts` を読むので、先に版の種類と番号を指定する。
+Mac と Xcode（iPhone 17 のシミュレーターを含む）、CocoaPods が要る。
 
 ```sh
-export APP_VARIANT=live APP_VERSION=<版>
-npm install --global eas-cli
-eas login
-eas init   # EAS にアプリを登録する
+e2e/run.sh             # シミュレーターで全部の流れを操作する
+e2e/run.sh test1Roll   # 指定した流れだけ
 ```
 
-`app.config.ts` は自動で書き換わらないので、`eas init` が示すプロジェクトの ID を `extra` に `eas: { projectId: '<ID>' }` として書き足し、コミットする。
+`e2e/run.sh` は、専用のシミュレーター「Kurupon iPhone 17」を（無ければ作って）使い、ビルド、導入、操作の確認まで行う。コミットしていない変更も含める。アプリの中身が変わらなければ、ビルドは飛ばす。画像、流れ全体の動画、ログの場所は、終わりに表示される。どれも次の実行で消えるので、残す物は別の場所へ写す。表示される時間はシミュレーターでの値で、iPhone の値ではない。傾き、音、振動、VoiceOver は、シミュレーターでは確かめられないので実機で確かめる。
 
-次の値を `eas env:set` で1つずつビルドの環境に入れる。`APP_VARIANT` と `APP_ENV=production` は `eas.json` の production が指定する。`APP_ENV=production` では、値が欠けているとビルドが失敗する。
+## TestFlight へ送る
 
-| 名前 | 値 |
+初めての1回だけ、Apple の側を用意する。
+
+1. [Identifiers](https://developer.apple.com/account/resources/identifiers) に `com.yjn279.kurupon` を「Sign in with Apple」を付けて登録する
+2. [App Store Connect](https://appstoreconnect.apple.com/apps) で、そのバンドル ID の App を新しく作る
+3. App Store Connect の API キー（`.p8` のファイル）を作る
+
+`.env.example` を `.env` に写し、次の本番の値を入れる。
+
+| `.env` の名前 | 値 |
 |---|---|
-| `APP_VERSION` | アプリの版。`0.1.0` の形 |
 | `EXPO_PUBLIC_SERVER_URL` | サーバーの接続先。本番は `https://kurupon.yjn279.workers.dev`（末尾の `/` なし） |
 | `EXPO_PUBLIC_OPERATOR_NAME` | 運営者の氏名 |
 | `EXPO_PUBLIC_OPERATOR_ADDRESS` | 運営者の住所 |
 | `EXPO_PUBLIC_OPERATOR_PHONE` | 運営者の電話番号 |
 | `EXPO_PUBLIC_OPERATOR_EMAIL` | 問い合わせ先のメール |
-| `EXPO_PUBLIC_TERMS_START` | 利用規約が始まる日。`2027-01-31` の形。日付でなければビルドが失敗する |
+| `EXPO_PUBLIC_TERMS_START` | 利用規約が始まる日。`2027-01-31` の形 |
 
-値を入れたら、ビルドして App Store Connect へ送る。
+次の環境変数も設定する。
+
+| 環境変数 | 中身 |
+|---|---|
+| `ASC_KEY_ID` | API キーの ID |
+| `ASC_ISSUER_ID` | API キーの Issuer ID |
+| `ASC_KEY_PATH` | `.p8` のファイルの場所 |
+| `EXPO_APPLE_TEAM_ID` | 開発チームの ID |
+
+版を `0.<minor>.<patch>` の形で指定して実行する。`0.0.0` は送れない。
 
 ```sh
-eas env:set --environment production --visibility plaintext --name <名前> --value '<値>'
-eas build --platform ios --profile production   # Apple の口座でのサインインを求められる
-eas submit --platform ios
+scripts/release.sh 0.9.0
 ```
 
-`eas submit` は、App Store Connect にアプリが無ければ作る。
+送るのは本番用のアプリで、中身はいまの HEAD のコミット済みの物。本番の値が欠けるか形が違うと、ビルドの前に失敗する。ビルド番号は自動で次の番号になり、App Store Connect の処理が終わるまで待つ。
 
 ## Cloudflare のサーバー
 
@@ -206,7 +151,7 @@ AI の品作りは `POST /make/item` と `POST /make/plan`。鍵は秘密の値 
 
 ### 費用
 
-開発と TestFlight は無料の枠で動かし、App Store の審査に出す前に有料（月5ドル）にする。無料の枠を超えると、請求ではなく停止になる。最初に当たる上限は、読んだ行の1日500万。
+サーバーは Cloudflare の無料プランで動かし、無料の枠が足りなくなったら有料（月5ドル）へ切り替える。無料の枠は Cloudflare のアカウント全体で数える。枠を超えると、請求ではなく停止になる。最初に当たる上限は、読んだ行の1日500万。
 
 サーバーは呼び出しごとに、読んだ行と書いた行の数を記録する。並んでいる機械が3000台の時に読む行は次のとおり（`tests/thousands.test.ts`）。
 
