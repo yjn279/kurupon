@@ -2,7 +2,7 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Text } from 'react-native'
 import { ApiError, blockCreator, reportMachine } from '@/lib'
-import { Button, Phrases, Sheet, words } from './Controls'
+import { Button, More, Phrases, Sheet, words } from './Controls'
 import { relist } from './listing'
 import { blockParts, messages } from './messages'
 
@@ -32,8 +32,7 @@ export function MachineMenu({ id }: { id: string }) {
   const block = <Button label="作った人をブロック" disabled={busy} onPress={() => setMode('block')} />
   return (
     <>
-      <Button
-        label="その他"
+      <More
         onPress={() => {
           setMode('menu')
           setError(undefined)

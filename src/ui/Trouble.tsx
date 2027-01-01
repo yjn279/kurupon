@@ -52,7 +52,7 @@ export function Notice({ onClose, ...news }: { onClose: () => void } & ({ error:
   return null
 }
 
-/** 知らせの置き場。主ボタンのすぐ上に1つだけ出し、押すと消えて次を出す */
+/** 知らせの置き場。画面の下に1つだけ出し、押すと消えて次を出す */
 export function Notices() {
   const { bottom } = useSafeAreaInsets()
   const first = useSyncExternalStore(
@@ -72,7 +72,7 @@ export function Notices() {
     <Pressable
       accessibilityRole="alert"
       onPress={next}
-      style={[styles.place, { bottom: Math.max(space.side, bottom) + size.button + 10 }]}
+      style={[styles.place, { bottom: Math.max(space.side, bottom) }]}
     >
       <Glass style={styles.notice}>
         <Text style={styles.noticeWords}>{first.words}</Text>
