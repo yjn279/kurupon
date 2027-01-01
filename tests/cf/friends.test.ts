@@ -2,12 +2,25 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { admin, anonymousUser, call, giveItem, placeSet, registeredUser, rejects, type User } from './helpers.ts'
+import {
+  anonymousUser,
+  call,
+  deleteAccount,
+  giveItem,
+  placeSet,
+  post,
+  registeredUser,
+  rejects,
+  sql,
+  type User,
+} from './helpers.ts'
 
 type Nickname = { first: number; second: number; number: number }
 const profile = (user: User) => call<{ nickname: Nickname }>(user, 'my_profile')
 const text = ({ first, second, number }: Nickname) => `${first} ${second} ${number}`
-const withdraw = async (user: User) => assert.ifError((await admin.rpc('delete_account_data', { user_id: user.id })).error)
+const withdraw = async (user: User & { sub: string }) => assert.equal((await deleteAccount(user, user.sub)).status, 200)
+const count = async (table: string, userId: string) =>
+  (await sql<{ count: number }>(`SELECT count(*) AS count FROM ${table} WHERE user_id = ?`, userId))[0].count
 
 test('呼び名は一度決まると変わらず、言葉を選び直せる。登録なしでは持てない', async () => {
   const user = await registeredUser()
@@ -17,7 +30,7 @@ test('呼び名は一度決まると変わらず、言葉を選び直せる。�
   const chosen = (await call(user, 'set_nickname', { first: 3, second: 4 })).nickname
   assert.deepEqual([chosen.first, chosen.second], [3, 4])
   assert.deepEqual((await call(user, 'set_nickname', { first: 3, second: 4 })).nickname, chosen)
-  assert.ok((await user.client.rpc('set_nickname', { first: 24, second: 0 })).error)
+  await rejects(user, 'set_nickname', { first: 24, second: 0 }, 'invalid_request')
 
   const anonymous = await anonymousUser()
   await rejects(anonymous, 'my_profile', {}, 'sign_in_required')
@@ -47,9 +60,8 @@ test('募集を出すと呼び名が付き、ほかの人の募集にだけ出�
     for (const user of [seller, viewer]) assert.ok(!JSON.stringify(answer).includes(user.id))
 
   await withdraw(seller)
-  const { count } = await admin.from('profiles').select('*', { count: 'exact', head: true }).eq('user_id', seller.id)
-  assert.equal(count, 0)
-  await rejects(seller, 'my_profile', {}, 'sign_in_required')
+  assert.equal(await count('profiles', seller.id), 0)
+  await rejects(seller, 'my_profile', {}, 'session_lost')
 })
 
 const codeOf = async (user: User) => (await call<{ code: string }>(user, 'my_profile')).code
@@ -65,11 +77,16 @@ async function befriend(a: User, b: User) {
 const noneShown = (answer: unknown, ...users: User[]) => {
   for (const user of users) assert.ok(!JSON.stringify(answer).includes(user.id), 'ログインの番号は返さない')
 }
-const rows = async (a: User, b: User) => {
-  const { data, error } = await admin.from('friendships').select('*').in('user_id', [a.id, b.id]).in('friend_id', [a.id, b.id])
-  assert.ifError(error)
-  return data!.length
-}
+const rows = async (a: User, b: User) =>
+  (
+    await sql(
+      'SELECT 1 FROM friendships WHERE user_id IN (?, ?) AND friend_id IN (?, ?)',
+      a.id,
+      b.id,
+      a.id,
+      b.id,
+    )
+  ).length
 
 test('片方だけでは待ち、互いに入れると友だちになって棚が見える。ほかの人には見えない', async () => {
   const set = await placeSet({ creator: await registeredUser(), secret: 2 })
@@ -102,7 +119,7 @@ test('片方だけでは待ち、互いに入れると友だちになって棚�
   noneShown([seen, await friends(a), await friends(b), await call(a, 'my_profile')], a, b)
 
   // 下げた機械の品は、友だちに見せない
-  assert.ifError((await admin.from('sets').update({ status: 'closed' }).eq('id', set.id)).error)
+  await sql("UPDATE sets SET status = 'closed' WHERE id = ?", set.id)
   assert.deepEqual((await shelf(a, waiting.id)).machines, [])
 
   // 番号を知っていても、友だちでない人は読めず、やめさせることもできない
@@ -187,9 +204,8 @@ test('退会すると、呼び名、合言葉、友だち、ほしいの印が�
   await rejects(a, 'friend_shelf', { id: bId }, 'friend_unavailable')
   await rejects(a, 'block_friend', { id: bId }, 'friend_unavailable')
   await rejects(a, 'add_friend', { code }, 'code_unavailable')
-  for (const table of ['profiles', 'wants', 'friendships'])
-    assert.equal((await admin.from(table).select('*', { count: 'exact', head: true }).eq('user_id', b.id)).count, 0)
-  await rejects(b, 'add_friend', { code: await codeOf(a) }, 'sign_in_required')
+  for (const table of ['profiles', 'wants', 'friendships']) assert.equal(await count(table, b.id), 0)
+  await rejects(b, 'add_friend', { code: await codeOf(a) }, 'session_lost')
 })
 
 test('追加とブロックが重なっても、片向きの関係は残らない', async () => {
@@ -198,9 +214,95 @@ test('追加とブロックが重なっても、片向きの関係は残らな�
     const [bId] = await befriend(a, b)
     const code = await codeOf(a)
     await Promise.all([
-      a.client.rpc('block_friend', { id: bId }),
-      b.client.rpc('add_friend', { code }),
+      post('/rpc/block_friend', { token: a.token, body: { id: bId } }),
+      post('/rpc/add_friend', { token: b.token, body: { code } }),
     ])
     assert.equal(await rows(a, b), 0)
   }
+})
+
+test('無い、自分の、ブロックした相手とされた相手の合言葉は、返事が同じで、何も残らない', async () => {
+  const [me, blockedByMe, blockingMe, stranger] = [
+    await registeredUser(),
+    await registeredUser(),
+    await registeredUser(),
+    await registeredUser(),
+  ]
+  const codes = [await codeOf(me), await codeOf(blockedByMe), await codeOf(blockingMe), await codeOf(stranger)]
+  for (const [user, creator] of [
+    [me, blockedByMe],
+    [blockingMe, me],
+  ])
+    await sql('INSERT INTO blocks (user_id, creator_id) VALUES (?, ?)', user.id, creator.id)
+  const answers = []
+  for (const code of ['22222222', codes[0], codes[1], codes[2]])
+    answers.push(await post('/rpc/add_friend', { token: me.token, body: { code } }))
+  for (const answer of answers) assert.deepEqual(answer, { status: 400, data: { error: 'code_unavailable' } })
+  assert.equal(await count('friendships', me.id), 0)
+
+  // 呼び名の無い人が外しても、呼び名は残らない
+  const newcomer = await registeredUser()
+  await rejects(newcomer, 'add_friend', { code: '22222222' }, 'code_unavailable')
+  assert.equal(await count('profiles', newcomer.id), 0)
+
+  // 他人の合言葉は、どの返事にも出ない
+  await enter(stranger, me)
+  await enter(me, stranger)
+  const [friend] = await friends(me)
+  const seen = JSON.stringify([
+    await call(me, 'my_profile'),
+    await friends(me),
+    await shelf(me, friend.id),
+    await call(me, 'list_trades'),
+  ])
+  for (const code of codes.slice(1)) assert.ok(!seen.includes(code))
+})
+
+test('匿名の利用者には呼び名が付かず、合言葉は決まった字だけで、人ごとに違う', async () => {
+  const user = await anonymousUser()
+  await call(user, 'list_trades')
+  await call(user, 'list_friends')
+  assert.equal(await count('profiles', user.id), 0)
+  const profiles = await sql<{ code: string }>('SELECT code FROM profiles')
+  assert.ok(profiles.length > 200)
+  for (const { code } of profiles) assert.match(code, /^[2-9A-HJKMNP-Z]{8}$/)
+  assert.equal(new Set(profiles.map(({ code }) => code)).size, profiles.length)
+})
+
+/** 呼び名だけを持つ利用者を、組の番号の順に入れる。取られている組には入れない */
+async function occupy(prefix: string, from: number, count: number) {
+  const numbers = `WITH RECURSIVE n(i) AS (SELECT ${from} UNION ALL SELECT i + 1 FROM n WHERE i < ${from + count - 1})`
+  await sql(`${numbers} INSERT INTO users (id) SELECT '${prefix}' || i FROM n`)
+  // 番号 i の組は、言葉が i / 2160 と (i / 90) % 24、数が 10 + i % 90
+  await sql(
+    `${numbers} INSERT OR IGNORE INTO profiles (user_id, word1, word2, number, public_id, code)
+     SELECT '${prefix}' || i, i / 2160, i / 90 % 24, 10 + i % 90, '${prefix}' || i, '${prefix}' || i FROM n`,
+  )
+}
+
+// ほかの試験が呼び名を作れなくなるので、最後に置く
+test('言葉の組や全部の呼び名に空きが無ければ nickname_full で、何も変わらない', async () => {
+  const user = await registeredUser()
+  const { nickname } = await call(user, 'set_nickname', { first: 0, second: 0 })
+  // 言葉 (3, 4) の90個を埋める
+  await occupy('pair', 3 * 2160 + 4 * 90, 90)
+  const [{ held }] = await sql<{ held: number }>('SELECT count(*) AS held FROM profiles WHERE word1 = 3 AND word2 = 4')
+  assert.equal(held, 90)
+  await rejects(user, 'set_nickname', { first: 3, second: 4 }, 'nickname_full')
+  assert.deepEqual((await call(user, 'my_profile')).nickname, nickname)
+
+  await occupy('all', 0, 24 * 24 * 90)
+  const [{ used }] = await sql<{ used: number }>('SELECT count(*) AS used FROM profiles')
+  assert.equal(used, 24 * 24 * 90)
+  const newcomer = await registeredUser()
+  await rejects(newcomer, 'my_profile', {}, 'nickname_full')
+  const set = await placeSet()
+  await giveItem(newcomer, set.items[0].id)
+  await rejects(
+    newcomer,
+    'offer_trade',
+    { id: randomUUID(), give_item_id: set.items[0].id, want_item_id: set.items[1].id },
+    'nickname_full',
+  )
+  assert.deepEqual(await sql('SELECT id FROM trades WHERE offered_by = ?', newcomer.id), [])
 })
