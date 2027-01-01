@@ -593,15 +593,18 @@ export function createApi(platform: Platform) {
     state.trades.push({ id, by: 'me', capsuleId: capsule.id, wantItemId, createdAt: now(), acceptedBy: null, seen: false })
   }
 
-  function acceptTrade(id: string) {
+  /** 受け取った品を返す */
+  function acceptTrade(id: string): Item {
     signedIn()
-    if (state.trades.some((t) => t.id === id && t.acceptedBy === 'me')) return
+    const done = state.trades.find((t) => t.id === id && t.acceptedBy === 'me')
+    if (done) return itemJson(tradeItems(done)[0])
     const trade = state.trades.find((t) => t.id === id && !t.acceptedBy && t.by !== 'me') ?? fail('trade_unavailable')
     if (state.blocked || !tradeItems(trade).every(tradable)) fail('trade_unavailable')
     const capsule = spare(trade.wantItemId) ?? fail('not_owned')
     state.capsules.find((c) => c.id === trade.capsuleId)!.owner = 'me'
     capsule.owner = trade.by
     trade.acceptedBy = 'me'
+    return itemJson(tradeItems(trade)[0])
   }
 
   function cancelTrade(id: string) {

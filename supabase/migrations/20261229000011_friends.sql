@@ -244,7 +244,9 @@ as $$
   ) l
 $$;
 
-create or replace function public.accept_trade(id uuid) returns void
+-- 受け取った品を返す。持っていなかったシークレットの名前は、手元に来て初めて読めるため
+drop function public.accept_trade(uuid);
+create function public.accept_trade(id uuid) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -257,26 +259,33 @@ begin
   end if;
   perform public.lock_trades();
 
-  if exists (select from public.trades t where t.id = accept_trade.id and t.accepted_by = uid) then
-    return;
-  end if;
-  select t.capsule_id, t.want_item_id, c.item_id as give_item_id, t.offered_by into offered
-  from public.trades t
-  join public.capsules c on c.id = t.capsule_id
-  where t.id = accept_trade.id and t.completed_at is null;
-  if not found or offered.offered_by = uid or public.blocked_between(uid, offered.offered_by)
-    or not public.tradable(offered.give_item_id) or not public.tradable(offered.want_item_id)
-  then
-    raise exception 'trade_unavailable';
-  end if;
-  capsule := public.spare_capsule(uid, offered.want_item_id);
-  if capsule is null then
-    raise exception 'not_owned';
-  end if;
+  if not exists (select from public.trades t where t.id = accept_trade.id and t.accepted_by = uid) then
+    select t.capsule_id, t.want_item_id, c.item_id as give_item_id, t.offered_by into offered
+    from public.trades t
+    join public.capsules c on c.id = t.capsule_id
+    where t.id = accept_trade.id and t.completed_at is null;
+    if not found or offered.offered_by = uid or public.blocked_between(uid, offered.offered_by)
+      or not public.tradable(offered.give_item_id) or not public.tradable(offered.want_item_id)
+    then
+      raise exception 'trade_unavailable';
+    end if;
+    capsule := public.spare_capsule(uid, offered.want_item_id);
+    if capsule is null then
+      raise exception 'not_owned';
+    end if;
 
-  update public.capsules c
-  set owner_id = case when c.id = capsule then offered.offered_by else uid end
-  where c.id in (capsule, offered.capsule_id);
-  update public.trades t set completed_at = now(), accepted_by = uid where t.id = accept_trade.id;
+    update public.capsules c
+    set owner_id = case when c.id = capsule then offered.offered_by else uid end
+    where c.id in (capsule, offered.capsule_id);
+    update public.trades t set completed_at = now(), accepted_by = uid where t.id = accept_trade.id;
+  end if;
+  return (
+    select public.item_json(c.item_id, uid)
+    from public.trades t
+    join public.capsules c on c.id = t.capsule_id
+    where t.id = accept_trade.id
+  );
 end
 $$;
+
+grant execute on function public.accept_trade(uuid) to authenticated;

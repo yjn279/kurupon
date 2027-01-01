@@ -123,9 +123,10 @@ test('サインインすると、シークレット同士の交換を試せる�
   // 用意した募集は、どれも同じ種類どうし
   assert.ok((await app.listTrades()).every((t) => t.give.secret === t.want.secret))
   await fails(app.offerTrade('mixed', mine.id, official(1, 1)), 'trade_unavailable')
-  await app.acceptTrade(trade.id)
-  const got = (await app.listMachines()).flatMap((m) => m.items).find((i) => i.id === trade.give.id)!
-  assert.deepEqual([got.owned, got.name !== null], [1, true])
+  // 受け取った品が、名前つきで返る。送り直しても同じ
+  const got = await app.acceptTrade(trade.id)
+  assert.deepEqual([got.id, got.owned, got.name !== null], [trade.give.id, 1, true])
+  assert.deepEqual(await app.acceptTrade(trade.id), got)
   await fails(app.offerTrade('mixed', got.id, official(1, 1)), 'trade_unavailable')
   await app.offerTrade('secrets', got.id, mine.id)
 })

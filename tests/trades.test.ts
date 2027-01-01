@@ -506,7 +506,10 @@ test('シークレット同士は交換でき、シークレットと定番の�
     await rejects(a, 'offer_trade', { id: randomUUID(), give_item_id: give, want_item_id: want }, 'trade_unavailable')
   const id = randomUUID()
   await offer(a, first, second, id)
-  await call(b, 'accept_trade', { id })
+  // 受け取った品が、名前つきで返る。送り直しても同じ
+  const got = await call(b, 'accept_trade', { id })
+  assert.deepEqual([got.id, got.owned, typeof got.name], [first, 1, 'string'])
+  assert.deepEqual(await call(b, 'accept_trade', { id }), got)
   assert.deepEqual(await holdings([a, b], set), [
     [1, 0, 0, 0, 0, 1],
     [0, 0, 0, 0, 1, 0],

@@ -2,17 +2,7 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import {
-  acceptTrade,
-  ApiError,
-  cancelTrade,
-  listMachines,
-  listTrades,
-  nicknameText,
-  replyLost,
-  type Item,
-  type Trade,
-} from '@/lib'
+import { acceptTrade, ApiError, cancelTrade, listTrades, nicknameText, replyLost, type Trade } from '@/lib'
 import TradesStage from '@/scenes/TradesStage'
 import { farewell, getting, giving, toScene, wished } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
@@ -55,9 +45,9 @@ export default function Trades() {
     if (me.anonymous) return setSignIn('accept')
     setStep('busy')
     try {
-      await acceptTrade(trade.id)
-      const { id, give, want } = trade
-      const mine = { ...trade, give: want, want: await received(give), done: true }
+      const got = await acceptTrade(trade.id)
+      const { id, want } = trade
+      const mine = { ...trade, give: want, want: got, done: true }
       setData((trades = []) => [mine, ...trades.filter((other) => other.id !== id)])
       setPicked(undefined)
     } catch (e) {
@@ -173,13 +163,6 @@ export default function Trades() {
       {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
   )
-}
-
-/** 手に入れた後の品。持っていなかったシークレットの名前は、手元に来てから読める */
-async function received(item: Item): Promise<Item> {
-  if (item.name !== null) return { ...item, owned: item.owned + 1 }
-  const machines = await listMachines()
-  return machines.flatMap(({ items }) => items).find(({ id }) => id === item.id)!
 }
 
 const from = ({ nickname }: Trade) => (nickname ? nicknameText(nickname) : undefined)
