@@ -519,3 +519,21 @@ test('信頼するルートの設定が無いか壊れていれば 500（Apple �
     })
   }
 })
+
+test('返金の後に届いた扱わない種類の通知では、コインは戻らない', async () => {
+  const { user, jws } = await bought()
+  assert.deepEqual(await notify(notification('REFUND', jws)), ok)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  for (const type of ['CONSUMPTION_REQUEST', 'REFUND_DECLINED'])
+    assert.deepEqual(await notify(notification(type, jws)), ok)
+  assert.equal(await coins(user), 0)
+})
+
+test('署名の日時が反映済みと同じ通知は反映しない', async () => {
+  const { user, jws } = await bought()
+  const signedDate = Date.now()
+  const at = (type: string) => signJws({ ...notificationPayload(type, jws), signedDate })
+  assert.deepEqual(await notify(at('REFUND')), ok)
+  assert.deepEqual(await notify(at('REFUND_REVERSED')), ok)
+  assert.equal(await coins(user), 0)
+})
