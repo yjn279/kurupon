@@ -21,16 +21,15 @@ type Props = Common & {
   onShelf: () => Promise<void>
   onSwap: () => Promise<void>
   onBack: () => Promise<void>
-  onFriends: () => Promise<void>
 }
 
 const css =
   stageCss +
   listCss +
   `
-.play .head { display:flex; align-items:center; justify-content:space-between; gap:${space.small}px }
-.play .head h1 { flex:1 1 0; min-width:0 }
-.play .head button { flex-shrink:0; white-space:nowrap }
+/* 右上の「友だち」の丸の分を空ける */
+.play .top h1 { padding-right:${44 + space.small}px }
+.why small { display:block; color:${color.quiet}; font-size:.88em }
 .play .from { margin:0; padding:${space.small}px 0 0; color:${color.quiet}; font-size:.88em; text-align:center }
 .trades li:has(.from) { padding-top:${space.small}px }
 .trades { width:100%; margin:0; padding:0; list-style:none }
@@ -82,12 +81,7 @@ export default function TradesStage(props: Props) {
         <div className="play column list" style={{ height: '100%', fontSize: size.machine * fontScale }} inert={!!swap}>
           <section className="scroll">
             <div className="top">
-              <div className="head">
-                <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
-                <button style={{ fontSize: size.body * fontScale }} onClick={() => run(props.onFriends())}>
-                  友だち
-                </button>
-              </div>
+              <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
               <p style={{ fontSize: size.note * fontScale }}>{lead}</p>
             </div>
             {none ? (
@@ -116,17 +110,23 @@ export default function TradesStage(props: Props) {
                 </li>
               ))}
             </ul>
-            {mine.length > 0 && <h2 className="why">お相手を待っています</h2>}
+            {mine.length > 0 && (
+              <h2 className="why">
+                お相手を待っています<small>押すと、取り消せます</small>
+              </h2>
+            )}
             <ul className="trades">
               {mine.map((pair) => (
                 <li key={pair.id}>
-                  <div className="pair">{inside(pair, false)}</div>
                   <button
-                    style={{ fontSize: size.machine * fontScale }}
+                    className="pair"
                     aria-label={`${pair.give.label}と${pair.get.label}の交換を取り消す`}
-                    onClick={() => run(props.onCancel(pair.id))}
+                    onClick={() => {
+                      feel('soft')
+                      run(props.onCancel(pair.id))
+                    }}
                   >
-                    取り消す
+                    {inside(pair, false)}
                   </button>
                 </li>
               ))}
