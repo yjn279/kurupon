@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Animated, Image, StyleSheet, Text, View } from 'react-native'
+import { Glass } from './Glass'
 import { useReduceMotion } from './scene'
 import { useSession } from './session'
 import { color, motion, size, space } from './theme'
@@ -11,38 +12,40 @@ export function FreeTicket() {
   const { freeRolls, stamps } = useSession().me
   const still = useReduceMotion()
   return (
-    <View
-      accessible
-      accessibilityLabel={`きょうの無料、あと${freeRolls}回。${
-        stamps === 7 ? 'きょうは1回ふえています' : `あと${7 - stamps}日で1回ふえます`
-      }`}
-      style={styles.ticket}
-    >
-      <View style={styles.mark}>
-        <View style={[styles.dot, !freeRolls && styles.usedDot]} />
-        <Text maxFontSizeMultiplier={1.4} style={[styles.free, !freeRolls && styles.used]}>
-          無料
-        </Text>
-      </View>
-      <Pop on={freeRolls} still={still} style={styles.coins}>
-        <Image source={coin} style={[styles.coin, !freeRolls && styles.waiting]} />
-        <Text maxFontSizeMultiplier={1.4} style={[styles.count, !freeRolls && styles.used]}>
-          ×{freeRolls}
-        </Text>
-      </Pop>
-      <View style={styles.cut} />
-      <View style={styles.days}>
-        {Array.from({ length: 6 }, (_, i) => (
-          <Pop key={i} on={i < stamps} still={still} style={[styles.day, i < stamps && styles.stamped]} />
-        ))}
-        <Pop on={stamps === 7} still={still} style={styles.bonus}>
-          <Image source={coin} style={[styles.prize, stamps < 7 && styles.waiting]} />
-          <Text maxFontSizeMultiplier={1.4} style={styles.more}>
-            ＋1
+    <Glass style={styles.ticket}>
+      <View
+        accessible
+        accessibilityLabel={`きょうの無料、あと${freeRolls}回。${
+          stamps === 7 ? 'きょうは1回ふえています' : `あと${7 - stamps}日で1回ふえます`
+        }`}
+        style={styles.row}
+      >
+        <View style={styles.mark}>
+          <View style={[styles.dot, !freeRolls && styles.usedDot]} />
+          <Text maxFontSizeMultiplier={1.4} style={[styles.free, !freeRolls && styles.used]}>
+            無料
+          </Text>
+        </View>
+        <Pop on={freeRolls} still={still} style={styles.coins}>
+          <Image source={coin} style={[styles.coin, !freeRolls && styles.waiting]} />
+          <Text maxFontSizeMultiplier={1.4} style={[styles.count, !freeRolls && styles.used]}>
+            ×{freeRolls}
           </Text>
         </Pop>
+        <View style={styles.cut} />
+        <View style={styles.days}>
+          {Array.from({ length: 6 }, (_, i) => (
+            <Pop key={i} on={i < stamps} still={still} style={[styles.day, i < stamps && styles.stamped]} />
+          ))}
+          <Pop on={stamps === 7} still={still} style={styles.bonus}>
+            <Image source={coin} style={[styles.prize, stamps < 7 && styles.waiting]} />
+            <Text maxFontSizeMultiplier={1.4} style={styles.more}>
+              ＋1
+            </Text>
+          </Pop>
+        </View>
       </View>
-    </View>
+    </Glass>
   )
 }
 
@@ -61,7 +64,8 @@ function Pop({ on, still, style, children }: { on: number | boolean; still: bool
 }
 
 const styles = StyleSheet.create({
-  ticket: {
+  ticket: { borderRadius: space.medium },
+  row: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
@@ -69,9 +73,6 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: space.small,
     paddingVertical: space.small,
-    borderRadius: space.medium,
-    borderWidth: 1.5,
-    borderColor: color.line,
   },
   mark: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: color.free },
