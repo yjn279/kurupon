@@ -44,7 +44,8 @@ const css =
   stageCss +
   `
 /* 空いた高さいっぱいに、幅390の絵を置く。左右の余白は画面の外へ出し、広い屋根が切れないように右へ寄せる */
-.play .bay { position:relative; flex:1 0 220px; width:100%; container-type:size; display:flex; align-items:center; justify-content:center }
+/* いちばん低くても、受け口の高さ（舞台の18%）が44px以上になる */
+.play .bay { position:relative; flex:1 0 250px; width:100%; container-type:size; display:flex; align-items:center; justify-content:center }
 .play .cabinet { position:relative; width:min(106cqw, 100cqh * 390 / 368); aspect-ratio:390/368; translate:1.5% }
 .cabinet .view { position:absolute; inset:0; transform-origin:0 0; transition:transform ${motion.view}ms ease-in-out }
 .cabinet .machine { left:-10.77%; width:94.36% }
@@ -78,6 +79,8 @@ const TAP = 5
 const CONFIRM = 3000
 const toSlot = 'M270 234Q240 258 204 242M218 240L203 241L206 256'
 const fromOutlet = 'M290 304Q240 334 188 316M203 311L187 315L193 330'
+/** 端末の文字の大きさに合わせる上限。これより大きくすると、機械が縮んで、言葉が重なる */
+const LARGEST = 1.4
 /** 硬貨を入れた後の、操作する所への寄り方。[倍率、幅390の絵の上で左上がずれる長さ] */
 const CLOSE = { handle: [1.15, 32, -30], outlet: [1.1, 39, -29] }
 /** しかくより屋根が高い形の寄り方。屋根が舞台の上端と左端に収まるように、浅く寄る */
@@ -160,7 +163,8 @@ function Odds({
 }
 
 export default function MachineStage(props: Props) {
-  const { look, coin, lineup, phase, fontScale, reduceMotion } = props
+  const { look, coin, lineup, phase, reduceMotion } = props
+  const fontScale = Math.min(props.fontScale, LARGEST)
   const { stop, animate, wait, feel, play, fail, touched } = useLive(props)
   const canvas = useRef<HTMLCanvasElement>(null)
   const token = useRef<HTMLCanvasElement>(null)
@@ -595,8 +599,6 @@ export default function MachineStage(props: Props) {
     void props.onTake().catch(fail)
   }
   const holding = !!coin && !inside
-  // 硬貨の横は幅が決まっているので、大きくする上限を置く
-  const beside = (value: number) => Math.min(value * fontScale, 22)
   const left = 1 - passed / teeth
   const status = !loaded
     ? '品ぞろえを確認中…'
@@ -608,7 +610,7 @@ export default function MachineStage(props: Props) {
           : '確認中…'
         : null
   const guide = dropped
-    ? { mark: fromOutlet, move: 'translate(-9px,-3px)', words: 'タップで\n取り出す', at: [80, 288] as const }
+    ? { mark: fromOutlet, move: 'translate(-9px,-3px)', words: 'タップで\n取り出す', at: [80, 276] as const }
     : turnable
       ? {
           mark: toTurn(left),
@@ -640,7 +642,7 @@ export default function MachineStage(props: Props) {
                   origin={guide.origin && [...guide.origin]}
                   words={guide.words}
                   at={[...guide.at]}
-                  fontSize={Math.min(size.note * fontScale, 18)}
+                  fontSize={size.note * fontScale}
                 />
               )}
               {!coin && !inside && (
@@ -666,7 +668,7 @@ export default function MachineStage(props: Props) {
               />
               {holding && loaded && !busy && <div className="grasp coin" onPointerDown={grab} />}
               {!inside && loaded && !busy && !dragging && (
-                <div className="price" style={{ fontSize: beside(size.odds) }}>
+                <div className="price" style={{ fontSize: size.odds * fontScale }}>
                   {coin === 'free' ? (
                     <>
                       <i className="dot" />
@@ -720,7 +722,7 @@ export default function MachineStage(props: Props) {
       </section>
       {drawn && (
         <ItemStage
-          fontScale={fontScale}
+          fontScale={props.fontScale}
           reduceMotion={reduceMotion}
           drawing={props.drawing}
           height={props.height}
