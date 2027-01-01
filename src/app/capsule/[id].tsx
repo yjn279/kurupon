@@ -7,6 +7,7 @@ import { Screen } from '@/ui/Controls'
 import { openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
 import { useScene } from '@/ui/scene'
+import { Tilted } from '@/ui/tilt'
 import { Notice, Trouble } from '@/ui/Trouble'
 
 /** 回したときに開けなかったカプセルを、あとから開ける */
@@ -39,15 +40,20 @@ export default function CapsuleScreen() {
         ) : (
           capsule &&
           height > 0 && (
-            <ItemStage
-              {...scene}
-              {...opening}
-              height={height}
-              capsuleColor={capsule.color}
-              making={false}
-              onAgain={async () => router.replace({ pathname: '/machine/[id]', params: { id: capsule.machineId } })}
-              onShelf={async () => router.dismissTo('/shelf')}
-            />
+            <Tilted>
+              {(ref) => (
+                <ItemStage
+                  ref={ref}
+                  {...scene}
+                  {...opening}
+                  height={height}
+                  capsuleColor={capsule.color}
+                  making={false}
+                  onAgain={async () => router.replace({ pathname: '/machine/[id]', params: { id: capsule.machineId } })}
+                  onShelf={async () => router.dismissTo('/shelf')}
+                />
+              )}
+            </Tilted>
           )
         )}
       </View>

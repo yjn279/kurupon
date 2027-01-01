@@ -84,6 +84,8 @@ export const LIMITS = {
   pitch: 85,
   /** 押し込む距離の上限 */
   stroke: 24,
+  /** 仕掛けの数 */
+  acts: [1, 2],
   /** 部品の寸法 d のうち長さを表す値 */
   length: [0.01, 150],
   /** 元を含む繰り返しの個数 */
@@ -95,16 +97,18 @@ export const LIMITS = {
   cutPoints: [3, 24],
   ballRoundness: [0.5, 1.4],
   hoopArc: [1, 360],
-  /** 全体の外接箱の最長辺 */
+  /** 休みの姿（alt の組を除く）の外接箱の最長辺 */
   size: [10, 160],
-  /** 外接箱の各座標の絶対値 */
+  /** 休みの姿の外接箱の各座標の絶対値 */
   extent: 160,
+  /** 仕掛けで動いた姿と alt の組が、休みの外接箱の中心から各軸で広がれる距離。休みの最長辺の何倍か */
+  reach: 1.5,
 } as const
 
 const string = { type: 'string' } as const
 const number = { type: 'number' } as const
 
-const list = <const I>(items: I) => ({ type: 'array', items }) as const
+export const list = <const I>(items: I) => ({ type: 'array', items }) as const
 
 const oneOf = <const V extends readonly (string | number)[]>(type: 'string' | 'integer', values: V) =>
   ({ type, enum: values }) as const
@@ -112,6 +116,14 @@ const oneOf = <const V extends readonly (string | number)[]>(type: 'string' | 'i
 /** required に挙げない項目は省ける */
 export const object = <const P extends object, const R extends readonly (keyof P)[]>(properties: P, required: R) =>
   ({ type: 'object', properties, required, additionalProperties: false }) as const
+
+/** 仕掛けの動き。r と p の姿へ行って戻る、行って止まる、回る、へこむ、入れ替わる、光る */
+export const MOTIONS = ['swing', 'open', 'spin', 'squish', 'swap', 'light'] as const
+
+/** 仕掛け1か所。g の組（省くと品全体）が、先頭の組の原点を支点に動く。alt は swap で代わりに現れる組 */
+const act = object({ do: oneOf('string', MOTIONS), g: list(string), alt: list(string), r: list(number), p: list(number) }, [
+  'do',
+])
 
 const transform = {
   p: list(number),
@@ -125,6 +137,7 @@ export const RECIPE_SCHEMA = object(
     v: oneOf('integer', [3]),
     touch: oneOf('string', ['rock', 'hop', 'press', 'flash']),
     stroke: number,
+    acts: list(act),
     yaw: number,
     pitch: number,
     paint: list(
@@ -153,7 +166,7 @@ export const RECIPE_SCHEMA = object(
       ),
     ),
   },
-  ['v', 'touch', 'paint', 'groups', 'parts'],
+  ['v', 'paint', 'groups', 'parts'],
 )
 
 type FromSchema<S> = S extends { enum: readonly (infer E)[] }
@@ -175,6 +188,7 @@ type FromSchema<S> = S extends { enum: readonly (infer E)[] }
 export type Recipe = FromSchema<typeof RECIPE_SCHEMA>
 export type Group = Recipe['groups'][number]
 export type Part = Recipe['parts'][number]
+export type Act = NonNullable<Recipe['acts']>[number]
 
 type Schema =
   | { readonly type: 'string' | 'integer' | 'number' | 'boolean'; readonly enum?: readonly (string | number)[] }

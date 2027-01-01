@@ -3,7 +3,6 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import {
   admin,
@@ -17,6 +16,7 @@ import {
   registeredUser,
   rejects,
   sql,
+  until,
   type PlacedSet,
   type User,
 } from './helpers.ts'
@@ -179,20 +179,21 @@ test('G19 匿名の利用者が回している最中に引き継いでも、互�
   const anonymous = await anonymousUser()
   const account = await registeredUser()
   const session_id = await sessionId(anonymous)
-  // roll と同じ順（利用者ごとのロック、利用者の行）に押さえ、間を空ける
+  // roll と同じ順（利用者ごとのロック、利用者の行）に押さえ、間を空ける。
+  // 間は、混んだ実行機で眠っている所を見つけられ、adopt_anonymous の制限時間（8秒）に収まる長さ
   const rolling = promisify(execFile)('node_modules/.bin/supabase', [
     'db',
     'query',
     `do $$ begin
       perform pg_advisory_xact_lock(hashtextextended('${anonymous.id}', 0));
-      perform pg_sleep(2);
+      perform pg_sleep(5);
       perform from auth.users where id = '${anonymous.id}' for key share;
     end $$`,
     '--agent',
     'no',
-  ])
+  ], { timeout: 60_000 })
   const sleeping = `select 1 from pg_stat_activity where wait_event = 'PgSleep' and query like '%${anonymous.id}%'`
-  while (sql(sleeping).length === 0) await sleep(50)
+  await until(() => sql(sleeping).length > 0)
 
   const [adopted] = await Promise.all([account.client.rpc('adopt_anonymous', { session_id }), rolling])
   assert.ifError(adopted.error)
@@ -304,8 +305,11 @@ test('退会と同時に交換に出し続けても、持ち主の無い募集�
       while (leaving) await user.client.rpc('offer_trade', { id: randomUUID(), give_item_id: item.id, want_item_id: wanted.items[0].id })
     })
     const code = `${user.id}#${randomUUID()}`
-    assert.equal((await deleteAccount(user, { authorizationCode: code })).status, 200)
-    leaving = false
+    try {
+      assert.equal((await deleteAccount(user, { authorizationCode: code })).status, 200)
+    } finally {
+      leaving = false
+    }
     await Promise.all(offering)
     assert.equal(
       sql(`select t.id from public.trades t join public.capsules c on c.id = t.capsule_id

@@ -115,7 +115,8 @@ ${photoCss}
 /* 返事や用意を待つ間 */
 .play button.wait { opacity:.76 }
 .play button.main.wait { opacity:1; color:${color.ink}; background:${color.line} }
-.stage { position:relative; overflow:hidden }
+/* DOM コンポーネントの #root は横並びなので、いちばん外の要素に幅が無いと、中の文字の幅まで縮む */
+.stage { position:relative; width:100%; overflow:hidden }
 /* 言葉とボタンを下に固定し、上だけを送る */
 .play.column { display:flex; flex-direction:column; overflow:hidden }
 .play .scroll { flex:1 1 0; width:100%; min-height:0; overflow:hidden auto; overscroll-behavior:contain }

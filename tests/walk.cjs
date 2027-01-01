@@ -13,8 +13,78 @@ const [, , shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
 /** この環境では立体を CPU で描くので、長く待つ */
 const DRAWING = 600_000
 
+/** ページが描画に使う文脈を、止めたり戻したりできるように控える。予約した次の描画も数える */
+function holdDrawing() {
+  const request = window.requestAnimationFrame.bind(window)
+  const cancel = window.cancelAnimationFrame.bind(window)
+  window.scheduled = new Set()
+  window.requestAnimationFrame = (run) => {
+    const id = request((time) => {
+      window.scheduled.delete(id)
+      run(time)
+    })
+    window.scheduled.add(id)
+    return id
+  }
+  window.cancelAnimationFrame = (id) => {
+    window.scheduled.delete(id)
+    cancel(id)
+  }
+  const get = HTMLCanvasElement.prototype.getContext
+  HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+    const context = get.call(this, type, ...args)
+    if (type === 'webgl2') {
+      window.drawing ??= { canvas: this, switch: context.getExtension('WEBGL_lose_context') }
+    }
+    return context
+  }
+}
+
+/**
+ * iOS が描画を止めて戻す時と同じことをする。止まっている間は、手元の1枚も消える。
+ * 見えている1枚のそれぞれが、触らなくても止まる前と同じ絵に戻る
+ */
+async function interrupt(page) {
+  // 手を離した後の動きは描画の予約で進むので、予約が無くなるまで待つ。確かめる側は時間の間隔で見て、予約を増やさない
+  await page.waitForFunction(
+    () => !window.scheduled.size && document.getAnimations().every(({ playState }) => playState === 'finished'),
+    undefined,
+    { timeout: DRAWING, polling: 100 },
+  )
+  const same = await page.evaluate(async () => {
+    const shown = [...document.querySelectorAll('canvas')].filter(
+      (canvas) => canvas.width && canvas.checkVisibility({ visibilityProperty: true }),
+    )
+    const before = shown.map((canvas) => canvas.toDataURL())
+    const next = (name) => new Promise((resolve) => window.drawing.canvas.addEventListener(name, resolve, { once: true }))
+    const lost = next('webglcontextlost')
+    window.drawing.switch.loseContext()
+    await lost
+    // 戻せるのは、止まった知らせの処理がすべて済んでから
+    await new Promise((resolve) => setTimeout(resolve))
+    // 幅を入れ直すと、中身が消える
+    for (const canvas of shown) canvas.width = canvas.width
+    const restored = next('webglcontextrestored')
+    window.drawing.switch.restoreContext()
+    await restored
+    return shown.map((canvas, i) => canvas.toDataURL() === before[i])
+  })
+  assert.ok(same.length > 0 && same.every(Boolean), `描画が戻った後の絵が違います: ${same}`)
+}
+
+/** 一覧の絵を描いている途中で描画が止まっても、白い絵は残らない */
+async function interruptList(page) {
+  await page.waitForFunction(() => window.drawing, undefined, { timeout: DRAWING })
+  await page.evaluate(async () => {
+    window.drawing.switch.loseContext()
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    window.drawing.switch.restoreContext()
+  })
+}
+
 async function machines(page, shoot) {
   await page.goto(URL)
+  await interruptList(page)
   const names = ['いろいろなカエル', 'ちいさな食品サンプル', '押したくなるボタン', 'なつかしの遊び', 'コップのお客さん']
   for (const name of ['まちかど雑貨', ...names]) await page.getByRole('button', { name }).waitFor()
   const drawn = () => {
@@ -22,6 +92,20 @@ async function machines(page, shoot) {
     return buttons.every((button) => button.querySelector('img')?.complete) && document.getAnimations().length === 0
   }
   await page.waitForFunction(drawn, undefined, { timeout: DRAWING })
+  const blank = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 32
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    let count = 0
+    for (const image of document.querySelectorAll('.machines img')) {
+      await image.decode()
+      context.clearRect(0, 0, 32, 32)
+      context.drawImage(image, 0, 0, 32, 32)
+      if (!context.getImageData(0, 0, 32, 32).data.some(Boolean)) count++
+    }
+    return count
+  })
+  assert.equal(blank, 0)
   await shoot('machines')
 }
 
@@ -34,6 +118,7 @@ async function visitor(browser, errors) {
     isMobile: true,
   })
   page.setDefaultTimeout(DRAWING)
+  await page.addInitScript(holdDrawing)
   // iPhone の画面の上下の余白
   const cdp = await page.context().newCDPSession(page)
   const insets = { top: 47, topMax: 47, bottom: 34, bottomMax: 34 }
@@ -96,6 +181,8 @@ const button = (page, name) => page.getByRole('button', { name, exact: true, dis
 const tap = (page, name) => button(page, name).tap({ timeout: DRAWING })
 const wait = (page, name) => button(page, name).waitFor({ timeout: DRAWING })
 const tab = (page, name) => page.getByRole('tab', { name }).tap()
+/** 読み上げにだけ出ているボタンを、読み上げから操作するように押す */
+const say = (page, name) => button(page, name).dispatchEvent('click', undefined, { timeout: DRAWING })
 /** 見えている品の絵がそろうまで待つ */
 const drawn = (page, places) =>
   page.waitForFunction(
@@ -152,11 +239,20 @@ async function byHand(page, shoot) {
   }
   await tap(page, 'いろいろなカエル')
   await wait(page, '無料コインを入れる')
+  // 描画が戻らないときは、失敗の画面にせず、画面の中身を読み込み直す
+  const reloaded = page.waitForEvent('load', { timeout: 60_000 })
+  await page.evaluate(() => window.drawing.switch.loseContext())
+  await reloaded
+  await wait(page, '無料コインを入れる')
+  await page.goto(URL)
+  await tap(page, 'いろいろなカエル')
+  await wait(page, '無料コインを入れる')
   assert.equal(await page.locator('.prizes img').count(), 7)
   await reading(page, '約16.17%')
   await reading(page, 'シークレット　3%')
   assert.doesNotMatch(await page.locator('body').innerText(), /おうさまの休日/)
   await shoot('machine')
+  await interrupt(page)
   const touch = finger('.cabinet .view')
   await touch('Start', 324, 216)
   await touch('Move', 250, 230)
@@ -188,6 +284,8 @@ async function byHand(page, shoot) {
   await arc(0, Math.PI)
   await wait(page, '取っ手をまわす')
   await shoot('half')
+  // 回している途中で止まっても、取っ手の角度と操作の段階はそのまま
+  await interrupt(page)
   assert.ok((await ticks()) >= 5)
   // 玉が落ちて取っ手が動かなくなるまで、持ったままでいる
   await arc(Math.PI, 4 * Math.PI, () => page.locator('.outlet').waitFor({ timeout: DRAWING }))
@@ -207,12 +305,13 @@ async function byHand(page, shoot) {
   await wait(page, 'さわる')
   await page.waitForFunction(() => document.getAnimations().length === 0, undefined, { timeout: DRAWING })
   await shoot('prize')
+  await interrupt(page)
   await twist('Start', 204, 190)
   await twist('Move', 278, 175)
   await twist('End')
   await page.waitForTimeout(650)
   await shoot('turned')
-  await tap(page, 'さわる')
+  await say(page, 'さわる')
   await wait(page, 'さわる')
   await cdp.detach()
 }
@@ -277,7 +376,7 @@ async function resume(page, shoot) {
   await shoot('unopened')
   await tap(page, 'いろいろなカエルのカプセルをあける')
   await lose(page, '/open_capsule', true)
-  await tap(page, 'ひねってあける')
+  await say(page, 'ひねってあける')
   await reading(page, '電波が')
   await wait(page, 'もう一度あける')
   await reading(page, '「たな」にも')
@@ -314,7 +413,10 @@ async function look(page, shoot) {
   const [before, turned] = [await picture(page), await swipe(page, 90).then(() => picture(page))]
   assert.notEqual(turned, before)
   await shoot('item-turned')
-  await tap(page, 'さわる')
+  await say(page, '回して見る')
+  await page.waitForTimeout(3000)
+  assert.notEqual(await picture(page), turned)
+  await say(page, 'さわる')
   await page.waitForTimeout(1500)
 }
 
@@ -352,7 +454,7 @@ async function trade(page, other, shoot, errors) {
   await tap(other, '無料コインを入れる')
   await tap(other, '取っ手をまわす')
   await tap(other, 'カプセルを取り出す')
-  await tap(other, 'ひねってあける')
+  await say(other, 'ひねってあける')
   await wait(other, 'さわる')
   const theirs = await named(other)
   await tap(other, 'たなへ')
@@ -580,6 +682,28 @@ async function review(page, shoot, machine) {
   assert.deepEqual(payouts, [{ yen: 3000 }])
   await tap(page, '閉じる')
   await wait(page, '収益　0円')
+
+  // 仕掛けが2か所の品「なると増し」を持たせて、2つ目も読み上げから押せることを確かめる
+  await database('capsules', (capsules) =>
+    capsules.insert({
+      item_id: '00000000-0000-4000-8000-000000002005',
+      owner_id: creator_id,
+      opened_at: new Date().toISOString(),
+    }),
+  )
+  await tab(page, 'たな')
+  // 読み直す前の棚には、同じ名前の影があり得る。影は機械へ行くので、持っている絵になってから押す
+  await page.getByRole('button', { name: /^なると増し 手元に/ }).tap()
+  await wait(page, 'もうひとつ、さわる')
+  // 出た時の知らせの動きが終わるまで待つ
+  await page.waitForTimeout(1500)
+  const rest = await picture(page)
+  await say(page, 'もうひとつ、さわる')
+  await page.locator('button[aria-pressed="true"]', { hasText: 'もうひとつ、さわる' }).waitFor()
+  await page.waitForTimeout(1500)
+  assert.notEqual(await picture(page), rest)
+  await tap(page, 'もどる')
+  await tab(page, 'つくる')
 }
 
 /** 2台目はコイン1枚。始まったか分からないまま戻り、もう一度始めても、1枚で1台 */
@@ -635,7 +759,7 @@ async function reduced(page, shoot) {
   await wait(page, 'カプセルを取り出す')
   await shoot('reduced-drop')
   await tap(page, 'カプセルを取り出す')
-  await tap(page, 'ひねってあける')
+  await say(page, 'ひねってあける')
   await wait(page, 'さわる')
   await shoot('reduced-open')
   await page.emulateMedia({ reducedMotion: 'no-preference' })

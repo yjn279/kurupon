@@ -1,8 +1,8 @@
 import type { DOMProps } from 'expo/dom'
 import { useEffect, useRef, type PointerEvent } from 'react'
 import type { Model, Toy } from '@/recipe/model'
-import { getStudio } from '@/recipe/photos'
-import type { View } from '@/recipe/studio'
+import { getStudio, stumbled } from '@/recipe/photos'
+import { watchDrawing, type View } from '@/recipe/studio'
 import type { Feedback } from '@/ui/scene'
 import { motion } from '@/ui/theme'
 import { play, unlock, type Sound } from './sound'
@@ -24,7 +24,8 @@ const MOVING = 420
 /** 撮影台を静止画と共用するので、いまの1枚を手元に残す。手に取って回す品は toy にも渡す */
 export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view: View, toy: Toy | null = null) {
   Object.assign(canvas.style, { inset: '', width: '', height: '' })
-  const frame = getStudio().frame(
+  const studio = getStudio()
+  const frame = studio.frame(
     model,
     Math.min(1000, Math.round(canvas.getBoundingClientRect().width * devicePixelRatio)),
     view,
@@ -42,6 +43,8 @@ export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view
   let timing = false
   let cover: HTMLCanvasElement | null = null
   function copy(image: HTMLCanvasElement, target: HTMLCanvasElement, pixels: number) {
+    // 描画が止まっている間の1枚は白いので、前の絵を残す
+    if (studio.lost()) return
     if (target.width !== pixels || target.height !== pixels) target.width = target.height = pixels
     const context = target.getContext('2d')!
     context.clearRect(0, 0, pixels, pixels)
@@ -66,28 +69,35 @@ export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view
       }),
     )
   }
+  /** quick が真なら動かしている間の1枚。画面の更新1回に1枚だけ描く */
+  function draw(quick = false) {
+    if (!quick) {
+      cancelAnimationFrame(next)
+      next = 0
+      paint(3, size)
+    } else {
+      next ||= requestAnimationFrame(() => {
+        next = 0
+        paint(1, moving)
+        time()
+      })
+    }
+  }
+  // 描画が止まると、手元の1枚も消えることがある。戻ったら描き直す
+  const unwatch = watchDrawing((failure) => {
+    if (!failure) draw()
+  })
   return {
     model,
-    /** moving が真なら動かしている間の1枚。画面の更新1回に1枚だけ描く */
-    draw(quick = false) {
-      if (!quick) {
-        cancelAnimationFrame(next)
-        next = 0
-        paint(3, size)
-      } else {
-        next ||= requestAnimationFrame(() => {
-          next = 0
-          paint(1, moving)
-          time()
-        })
-      }
-    },
+    draw,
     turn: frame.turn,
+    ray: frame.ray,
     /** 手前の側だけを、重ねて置く別の場所にも描く。間に挟んだ物は、中にあるように見える */
     wrap(front: HTMLCanvasElement | null) {
       cover = front
     },
     dispose() {
+      unwatch()
       cancelAnimationFrame(next)
       frame.dispose()
       model.dispose()
@@ -153,6 +163,13 @@ export function useLive(props: Common) {
     cancelAnimationFrame(request.current)
   }
   useEffect(
+    () =>
+      watchDrawing((failure) => {
+        if (failure) fail(failure)
+      }),
+    [],
+  )
+  useEffect(
     () => () => {
       stop()
       buzzes.current.forEach(clearTimeout)
@@ -160,6 +177,8 @@ export function useLive(props: Common) {
     [],
   )
   function fail(error: unknown) {
+    // 描画が止まっている間の失敗は、画面に出さない。戻れば読み込み直して続けられる
+    if (stumbled()) return console.error(error)
     void latest.current.onError(String(error))
   }
   /** 時計で進め、遅れた分のコマは飛ばす。done は終わるはずだった時刻を受け取り、続きの動きの from に渡せる */

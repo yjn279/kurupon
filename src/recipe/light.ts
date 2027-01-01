@@ -60,6 +60,10 @@ export function createStage(center: T.Vector3, reach: number) {
     room: { value: 1 },
     /** 床から離れた高さ。品の大きさを1とする */
     lift: { value: 0 },
+    /** へこみの中心と、広がりの半径 */
+    dent: { value: new T.Vector4(0, 0, 0, 1) },
+    /** へこむ所の面の向きと、深さ。負ならふくらむ */
+    push: { value: new T.Vector4() },
   }
 }
 export type Stage = ReturnType<typeof createStage>
@@ -128,7 +132,17 @@ vec3 develop(vec3 c){
   return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));
 }`
 
-const surfaceVertex = `
+/** 世界座標の w を、指の所だけ内側へ寄せる。面を描く処理と、高さを記録する処理で同じ形にする。
+    深く寄せると、面の細かさが違う部品どうしがずれて突き抜けるので、浅く寄せ、深さは光の当たり方で見せる */
+const PRESS = `
+uniform vec4 dent,push;
+vec3 pressed(vec3 w){
+  vec3 q=(w-dent.xyz)/dent.w;
+  float f=max(0.,1.-dot(q,q));
+  return w-push.xyz*push.w*f*f*.35;
+}`
+
+const surfaceVertex = `${PRESS}
 attribute vec3 tint;
 attribute vec4 coat;
 attribute float touch;
@@ -144,7 +158,10 @@ void main(){
   #endif
   P=(rest*vec4(position,1.)).xyz;N=mat3(rest)*normal;
   vec4 w=modelMatrix*vec4(position,1.);
-  W=w.xyz;M=mat3(modelMatrix)*normal;
+  // 影と光は、へこむ前の位置で調べる
+  // 縦横で違う拡大をしても、面の向きが傾かない
+  W=w.xyz;M=transpose(inverse(mat3(modelMatrix)))*normal;
+  w.xyz=pressed(w.xyz);
   gl_Position=projectionMatrix*viewMatrix*w;
 }`
 
@@ -152,6 +169,7 @@ const surfaceFragment = `${EXPOSE}
 uniform sampler2D label;
 uniform vec3 rads[${VIEWS}],lampU[${LAMPS.length}],lampV[${LAMPS.length}],aside;
 uniform float lampC[${LAMPS.length}],glow,spread;
+uniform vec4 dent,push;
 varying vec3 P,N,W,M,ink;
 varying vec4 film;
 varying vec2 place;
@@ -279,6 +297,14 @@ void main(){
     if(feel>.5&&feel<1.5)albedo*=1.+.35*(h-.1)*fine;
     if(feel>2.5&&feel<3.5)albedo*=1.-smoothstep(0.,-.2,h)*.22*fine;
   }
+  // へこみの内側へ傾いた面と、底にたまる薄い影
+  if(push.w!=0.){
+    vec3 off=(W-dent.xyz)/dent.w;
+    float hollow=max(0.,1.-dot(off,off));
+    vec3 slope=-4.*push.w/dent.w*hollow*off;
+    n=normalize(n+slope-n*dot(n,slope));
+    albedo*=1.-.45*hollow*hollow*max(0.,push.w/dent.w);
+  }
   // 焼きむら
   if(feel>2.5&&feel<3.5)albedo*=mix(vec3(1.),vec3(.93,.8,.62),smoothstep(.42,.78,cloud(P*.075+3.)*.75+cloud(P*.3)*.25));
   vec3 p=(P-center)/reach+m*.8/reach;
@@ -400,9 +426,11 @@ export function surfaceMaterial(uniforms: SurfaceUniforms, clear: boolean, prize
 export const heightMaterial = (stage: Stage) =>
   new T.ShaderMaterial({
     uniforms: stage,
-    vertexShader: `attribute vec4 coat;uniform vec3 center;uniform float span;varying float h;
+    vertexShader: `${PRESS}
+attribute vec4 coat;uniform vec3 center;uniform float span;varying float h;
 void main(){
   vec4 w=modelMatrix*vec4(position,1.);
+  w.xyz=pressed(w.xyz);
   h=.5+.25*(mat3(viewMatrix)*(w.xyz-center)).z/span;
   gl_Position=coat.x<.15||coat.w>900.?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*w;
 }`,

@@ -13,6 +13,7 @@ import { drawWords } from '@/ui/samples'
 import { buzz } from '@/ui/scene'
 import { canEdit, countOf, NAME_MAX, STANDARD, standing } from '@/ui/sets'
 import { color, size, space } from '@/ui/theme'
+import { Tilted } from '@/ui/tilt'
 import { Trouble } from '@/ui/Trouble'
 import {
   agree,
@@ -198,47 +199,52 @@ export default function SetScreen() {
     >
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
-          <MakeStage
-            {...scene}
-            height={height}
-            color={dress?.color ?? machine.color}
-            sample={sample}
-            painting={!!dress}
-            hand={
-              held && (job || item)
-                ? {
-                    id: held,
-                    // 書いている間にできた品は、書き終わってから見せる
-                    item: item && !(hatching && writing) ? toScene(item, item.words ? `「${item.words}」` : '') : null,
-                    secret: !!item?.secret,
-                    capsule: job && {
-                      color: machine.color,
-                      words: job.words,
-                      fresh: held === fresh,
-                      state: job.state,
-                      at: job.sent?.at,
-                      failure: job.failure && explain(job.failure),
-                    },
-                  }
-                : undefined
-            }
-            title={title}
-            lead={lead}
-            note={(machine.status === 'returned' && machine.note) || undefined}
-            odds={odds(machine)}
-            seats={seatsOf(machine, jobs)}
-            vacant={
-              editable && left > 0
-                ? Math.max(1, STANDARD.min - standard - jobs.filter((one) => !one.itemId && !one.made).length)
-                : 0
-            }
-            editable={editable}
-            onBorn={async () => setBorn(held)}
-            onPaint={async (color) => setDress((now) => now && { ...now, color })}
-            onDress={async () => setDress({ name: machine.name, color: machine.color })}
-            onPick={async (seat) => setHeld(seat)}
-            onAdd={left > 0 ? async () => write({ kind: 'words' }) : undefined}
-          />
+          <Tilted when={!!held}>
+            {(ref) => (
+              <MakeStage
+                ref={ref}
+                {...scene}
+                height={height}
+                color={dress?.color ?? machine.color}
+                sample={sample}
+                painting={!!dress}
+                hand={
+                  held && (job || item)
+                    ? {
+                        id: held,
+                        // 書いている間にできた品は、書き終わってから見せる
+                        item: item && !(hatching && writing) ? toScene(item, item.words ? `「${item.words}」` : '') : null,
+                        secret: !!item?.secret,
+                        capsule: job && {
+                          color: machine.color,
+                          words: job.words,
+                          fresh: held === fresh,
+                          state: job.state,
+                          at: job.sent?.at,
+                          failure: job.failure && explain(job.failure),
+                        },
+                      }
+                    : undefined
+                }
+                title={title}
+                lead={lead}
+                note={(machine.status === 'returned' && machine.note) || undefined}
+                odds={odds(machine)}
+                seats={seatsOf(machine, jobs)}
+                vacant={
+                  editable && left > 0
+                    ? Math.max(1, STANDARD.min - standard - jobs.filter((one) => !one.itemId && !one.made).length)
+                    : 0
+                }
+                editable={editable}
+                onBorn={async () => setBorn(held)}
+                onPaint={async (color) => setDress((now) => now && { ...now, color })}
+                onDress={async () => setDress({ name: machine.name, color: machine.color })}
+                onPick={async (seat) => setHeld(seat)}
+                onAdd={left > 0 ? async () => write({ kind: 'words' }) : undefined}
+              />
+            )}
+          </Tilted>
         )}
       </View>
 

@@ -11,6 +11,12 @@ final class KuruponUITests: AppTestCase {
         tap(apple, then: next, "サインイン → 次の表示")
     }
 
+    /// 画面の中ほどに出るカプセルや品を、画面に対する割合の位置でなぞる。
+    func stroke(from: CGVector, to: CGVector) {
+        app.coordinate(withNormalizedOffset: from)
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to))
+    }
+
     /// 名前に machine を含む機械を無料で 1 回まわして開け、品の画面まで。shots を渡すと各段を撮る。
     func rollFree(_ machine: String = "いろいろなカエル", shots: Bool) {
         let insert = button("無料コインを入れる")
@@ -25,7 +31,12 @@ final class KuruponUITests: AppTestCase {
         let twist = button("ひねってあける")
         tap(take, then: twist, "取り出す → ひねれる")
         if shots { shot("1-05-capsule") }
-        tap(twist, then: button("さわる"), "ひねってあける → 品が出る")
+        wait(twist)
+        Thread.sleep(forTimeInterval: 0.3)
+        // カプセルの上側を、左へひねる
+        timed("なぞってひねる → 品が出る", {
+            stroke(from: CGVector(dx: 0.65, dy: 0.5), to: CGVector(dx: 0.2, dy: 0.5))
+        }, until: button("さわる"))
     }
 
     func test1Roll() throws {
@@ -34,10 +45,12 @@ final class KuruponUITests: AppTestCase {
         shot("1-01-machines")
         rollFree(shots: true)
         shot("1-06-prize")
-        tap(button("回して見る"))
+        wait(button("回して見る"))
+        stroke(from: CGVector(dx: 0.3, dy: 0.55), to: CGVector(dx: 0.6, dy: 0.55))
         Thread.sleep(forTimeInterval: 0.5)
         shot("1-07-turning")
-        tap(button("さわる"))
+        wait(button("さわる"))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52)).tap()
         Thread.sleep(forTimeInterval: 0.3)
         shot("1-08-touched")
         tap(button("たなへ"), then: text("うちのみんな"), "たなへ → たなが出る")
@@ -70,7 +83,8 @@ final class KuruponUITests: AppTestCase {
         tap(start)
         let draw = button("言葉をまわす")
         signIn(then: draw)
-        tap(draw)
+        // 短い言葉ほど、画面の中身が縮むと大きく左へ寄る
+        app.typeText("ねこの傘")
         shot("2-03-words")
         let agree = button("同意して、つくる")
         tap(button("つくる"), then: agree, "つくる → 同意の画面")
@@ -79,6 +93,7 @@ final class KuruponUITests: AppTestCase {
         tap(agree, then: button("さわる"), "同意して、つくる → 品ができる")
         wait(put)
         shot("2-05-born")
+        XCTAssertEqual(element("見本の品1").frame.midX, app.frame.midX, accuracy: 2, "品の名前が画面の中心にありません")
         tap(put, then: button("つぎの品をつくる"), "機械に入れる → ならび")
         measurePictures("ならびが出た後、絵がそろう")
         shot("2-06-lineup")
@@ -213,5 +228,72 @@ final class KuruponUITests: AppTestCase {
             tap(button("もどる"))
             wait(button(title))
         }
+    }
+
+    /// たなの品を開き、出た時の仕掛けの一度の動きが終わるまで待つ。
+    func openItem(_ name: String) {
+        tap(button(containing: name), then: element("さわる"), "たなの品を押す → \(name)")
+        Thread.sleep(forTimeInterval: 1.5)
+    }
+
+    /// 品の仕掛けに触れて、前、途中、後を撮る。
+    func touch(_ x: CGFloat, _ y: CGFloat, _ name: String) {
+        shot(name + "-1-before")
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        shot(name + "-2-during")
+        Thread.sleep(forTimeInterval: 1.5)
+        shot(name + "-3-after")
+    }
+
+    /// 替わった姿のままか。読み上げには、押した状態で伝わる。
+    func isPressed(_ label: String) -> Bool { element(label).value as? String == "1" }
+
+    /// 2か所の仕掛けを持つ品の両方に触れ、仕掛けの上からなぞった時は、回るだけで仕掛けは動かないことを確かめる。
+    func test7Spots() throws {
+        try launchOwning(["00000000-0000-4000-8000-000000002001", "00000000-0000-4000-8000-000000002005"])
+        tap(tab("たな"))
+        openItem("追いケチャップ")
+        touch(0.52, 0.45, "7-01-flag")
+        XCTAssertFalse(isPressed("さわる"))
+        touch(0.5, 0.62, "7-02-ketchup")
+        XCTAssertTrue(isPressed("さわる"))
+        stroke(from: CGVector(dx: 0.45, dy: 0.62), to: CGVector(dx: 0.75, dy: 0.62))
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("7-03-turned")
+        XCTAssertTrue(isPressed("さわる"))
+        tap(button("もどる"))
+        openItem("なると増し")
+        touch(0.36, 0.59, "7-04-naruto")
+        XCTAssertFalse(isPressed("もうひとつ、さわる"))
+        touch(0.7, 0.56, "7-05-more")
+        XCTAssertTrue(isPressed("もうひとつ、さわる"))
+    }
+
+    /// 画面の写しが同じ絵か。描画が作り直されると、同じ姿でも1段ほどの明るさの差が出る。
+    func same(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).allSatisfy { abs(Int($0) - Int($1)) <= 8 } }
+
+    /// やわらかい品を押し続けると、へこみ、離すと元に戻る。指を置いている間の画像は、別の列から撮る。
+    func test8Squish() throws {
+        try launchOwning(["00000000-0000-4000-8000-000000002004"])
+        tap(tab("たな"))
+        openItem("喫茶店の固めプリン")
+        measurePictures("知らせの動きが止まる")
+        shot("8-01-before")
+        let before = pixels()
+        var pressed = before
+        let held = expectation(description: "押している間の画像")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) {
+            self.shot("8-02-held")
+            pressed = self.pixels()
+            held.fulfill()
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.61)).press(forDuration: 3)
+        shot("8-03-released")
+        wait(for: [held], timeout: 10)
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("8-04-after")
+        // シミュレーターは音の出力の開始が固まると、描画も十数秒止まる。それより長く待つ
+        XCTAssertFalse(same(pressed, before), "押している間の絵が変わりません。記録に「Start: RPC timeout」があれば、音の出力の固まりで描画が止まっています")
+        waitUntil("離した後、へこみが戻った絵（音の出力の固まりより長く待っても戻らないので、アプリの不具合）") { same(pixels(), before) }
     }
 }

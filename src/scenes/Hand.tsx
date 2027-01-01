@@ -259,9 +259,8 @@ export function Hand(props: Common & HandView & { onBorn: () => Promise<void> })
 
   const said = capsule && [...capsule.words]
   return (
-    <div
-      className={capsule && 'eater'}
-    >
+    // DOM コンポーネントの #root は横並びなので、幅が無いと中の文字の幅まで縮む
+    <div className={capsule && 'eater'} style={{ width: '100%' }}>
       <ItemStage
         {...props}
         dom={undefined}

@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { checkRecipe } from '../../supabase/functions/_shared/recipe/check.ts'
 import {
   INKS,
+  type Act,
   type FINISHES,
   type Group,
   type Part,
@@ -81,6 +82,11 @@ export function toPieces(recipe: Recipe): T.Group {
   checkRecipe(recipe)
   const paints = new Map(recipe.paint.map((paint) => [paint.id, paint]))
   const root = new T.Group()
+  const acts = recipe.acts ?? []
+  // 組を指定しない光は、品全体が光る
+  if (acts.some(({ do: motion, g }) => motion === 'light' && !g)) root.userData.light = true
+  // 指の所がへこむのは、へこむ仕掛けの組か、組を指定しなければ品全体
+  if (acts.some(({ do: motion, g }) => motion === 'squish' && !g)) root.userData.soft = true
 
   function place(parent: T.Object3D, { p, r, rep, go }: Group | Part, make: () => T.Object3D) {
     for (let i = 0; i < (rep ? rep[0] || 2 : 1); i++) {
@@ -105,9 +111,18 @@ export function toPieces(recipe: Recipe): T.Group {
   }
   placeParts(root)
   for (const group of recipe.groups) {
+    const act = acts.findIndex(({ g, alt }) => g?.includes(group.id) || alt?.includes(group.id))
+    const alt = act >= 0 && acts[act].alt?.includes(group.id) === true
+    let copy = 0
     place(root, group, () => {
       const node = new T.Group()
       placeParts(node, group.id)
+      if (act >= 0) {
+        node.userData.joint = { act, order: (alt ? acts[act].alt : acts[act].g)!.indexOf(group.id), copy: copy++, alt }
+        node.visible = !alt
+        if (acts[act].do === 'light') node.userData.light = true
+        if (acts[act].do === 'squish') node.userData.soft = true
+      }
       return node
     })
   }
@@ -151,6 +166,8 @@ export type Model = {
   glow: T.IUniform<number>
   /** 動く所を、名前ごとに */
   live: Record<string, T.Group[]>
+  /** 仕掛けの組ごとのまとまり。userData.act が何番目の仕掛けか */
+  joints: T.Group[]
   dispose: () => void
 }
 
@@ -159,30 +176,43 @@ type Host = {
   group: T.Group
   /** 動かす前の置き場所 */
   rest: T.Matrix4
-  batches: Map<string, { look: Look; lit: boolean; list: T.BufferGeometry[] }>
+  batches: Map<string, { look: Look; lit: boolean; soft: boolean; list: T.BufferGeometry[] }>
+}
+
+/** 見えている部分を囲む箱。alt の組は、休みの姿では隠れている */
+export function shownBox(object: T.Object3D) {
+  object.updateWorldMatrix(true, true)
+  const box = new T.Box3()
+  object.traverseVisible((part) => {
+    if ('geometry' in part) box.expandByObject(part, true)
+  })
+  return box
 }
 
 /** 部品の木を、描ける立体にまとめる */
 export function assemble(source: T.Group, { silhouette = false } = {}): Model {
-  const whole = new T.Box3().setFromObject(source, true)
+  const whole = shownBox(source)
   const middle = whole.getCenter(new T.Vector3())
   source.position.sub(new T.Vector3(middle.x, whole.min.y, middle.z))
   source.updateMatrixWorld(true)
 
-  const pieces: { piece: Piece; node: T.Object3D | null; lit: boolean; box: T.Box3 }[] = []
+  const pieces: { piece: Piece; node: T.Object3D | null; lit: boolean; soft: boolean; box: T.Box3 }[] = []
   source.traverse((piece) => {
     if (!(piece instanceof Piece)) return
     let node: T.Object3D | null = null
     let lit = false
+    let soft = false
     for (let parent: T.Object3D | null = piece; parent; parent = parent.parent) {
-      if (parent.userData.live) node ??= parent
+      if (parent.userData.live || parent.userData.joint) node ??= parent
       lit ||= parent.userData.light === true
+      soft ||= parent.userData.soft === true
     }
-    pieces.push({ piece, node, lit, box: new T.Box3().setFromObject(piece) })
+    pieces.push({ piece, node, lit, soft, box: new T.Box3().setFromObject(piece) })
   })
 
   const object = new T.Group()
   const live: Model['live'] = {}
+  const joints: T.Group[] = []
   const hosts = new Map<T.Object3D | null, Host>()
   function hostOf(node: T.Object3D | null): Host {
     const known = hosts.get(node)
@@ -195,7 +225,12 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
       group.userData.back = new T.Vector3(0, 0, -1).transformDirection(
         (node instanceof Piece ? node.parent! : node).matrixWorld,
       )
-      ;(live[node.userData.live] ??= []).push(group)
+      if (node.userData.live) (live[node.userData.live] ??= []).push(group)
+      if (node.userData.joint) {
+        Object.assign(group.userData, node.userData.joint)
+        group.visible = node.visible
+        joints.push(group)
+      }
     }
     const host: Host = { group, rest: node ? node.matrixWorld.clone() : new T.Matrix4(), batches: new Map() }
     object.add(group)
@@ -232,9 +267,13 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
   }
 
   for (const entry of pieces) {
-    const { piece, node, lit } = entry
+    const { piece, node, lit, soft } = entry
     const { finish = 'matte', print, touch = 0, lamp, label } = piece.look
-    if (silhouette && print) continue
+    if (silhouette && print) {
+      // 仕掛けの支点は組から作るので、印刷だけの組も残す
+      if (node?.userData.joint) hostOf(node)
+      continue
+    }
     const { rest, batches } = hostOf(node)
     const geometry = piece.geometry.clone()
     const { position } = geometry.attributes
@@ -260,7 +299,7 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
       for (let i = 0; i < index.length; i += 3) [index[i], index[i + 1]] = [index[i + 1], index[i]]
     }
     const key = JSON.stringify([finish === 'clear', lit, label, piece.look.prize])
-    if (!batches.has(key)) batches.set(key, { look: piece.look, lit, list: [] })
+    if (!batches.has(key)) batches.set(key, { look: piece.look, lit, soft, list: [] })
     batches.get(key)!.list.push(geometry)
   }
 
@@ -269,10 +308,15 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
   const glow = { value: 0 }
   const owned: { dispose: () => void }[] = []
   for (const { group, rest, batches } of hosts.values()) {
-    for (const { look, lit, list } of batches.values()) {
+    for (const { look, lit, soft, list } of batches.values()) {
       const clear = look.finish === 'clear'
       const geometry = mergeGeometries(list)
-      const uniforms: SurfaceUniforms = { ...stage, rest: { value: rest }, glow: lit ? glow : { value: 0 } }
+      const uniforms: SurfaceUniforms = {
+        ...stage,
+        rest: { value: rest },
+        glow: lit ? glow : { value: 0 },
+        push: soft ? stage.push : { value: new T.Vector4() },
+      }
       if (look.label) {
         uniforms.label = { value: lettering(look.label) }
         owned.push(uniforms.label.value)
@@ -301,19 +345,148 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
     stage,
     glow,
     live,
+    joints,
     dispose: () => owned.forEach((item) => item.dispose()),
   }
 }
 
-/** 触ると反応する品。react は反応の進み具合を 0〜1 で受け取り、0 と 1 で元の姿になる。撮影台に置いてから呼ぶ */
-export type Toy = Model & { react: (progress: number) => void }
+type Motion = Act['do']
+
+/** 回る仕掛けが、1回で回る周の数 */
+const SPINS = 3
+/** へこむ仕掛けが、いちばん深くつぶれる割合 */
+const SQUASH = 0.25
+
+/** 指の所のへこみの、広がりと深さ。品の大きさを1とする */
+const DENT = { around: 0.34, deep: 0.2 }
+
+/** 行って、行き過ぎて戻る。t が 0 と 1 で休み */
+function bounce(t: number) {
+  if (t < 0.3) return Math.sin((t / 0.3) * (Math.PI / 2))
+  const u = (t - 0.3) / 0.7
+  return Math.cos(2.5 * Math.PI * u) * (1 - u) ** 2
+}
+const smooth = (t: number) => t * t * (3 - 2 * t)
+
+/** 1回触った時の動き。時間の割合 t（0〜1）から、move に渡す値を返す。
+    open と swap は休みから切り替わった姿までで、戻すときは 1 から引く */
+export const CURVES: Record<Motion, (t: number) => number> = {
+  swing: bounce,
+  squish: bounce,
+  // 開き切る所で、少しはね返る
+  open: (t) => (t < 0.7 ? smooth(t / 0.7) : 1 - 0.09 * Math.sin((Math.PI * (t - 0.7)) / 0.3)),
+  // 1 は回り切った姿で、休みと同じ向き
+  spin: (t) => 1 - (1 - t) ** 3,
+  swap: () => 1,
+  light: (t) => (t < 1 ? Math.sin(t * Math.PI) : 0),
+}
+
+/** 描く範囲を決めるために調べる、move の値 */
+const REACH: Record<Motion, number[]> = {
+  swing: [1, -0.4],
+  squish: [1, -0.4],
+  open: [1],
+  spin: Array.from({ length: 7 }, (_, i) => (i + 1) / 8 / SPINS),
+  swap: [1],
+  light: [],
+}
+
+/** 仕掛けの支点を作り、値から姿を決める関数を返す */
+function rig({ object, joints, glow }: Model, acts: Act[]) {
+  const movers = acts.map((): T.Object3D[] => [])
+  object.updateMatrixWorld(true)
+  acts.forEach(({ g }, act) => {
+    if (!g) return
+    const own = joints.filter(({ userData }) => userData.act === act && !userData.alt)
+    // 支点は先頭の組。繰り返した組は、同じ番目の写しの支点で動く
+    const pivots = own
+      .filter(({ userData }) => userData.order === 0)
+      .map((first) => {
+        const pivot = new T.Group()
+        first.matrixWorld.decompose(pivot.position, pivot.quaternion, pivot.scale)
+        const mover = new T.Group()
+        object.add(pivot.add(mover))
+        pivot.updateMatrixWorld(true)
+        movers[act].push(mover)
+        return mover
+      })
+    for (const joint of own) pivots[joint.userData.copy % pivots.length].attach(joint)
+  })
+  // 組を指定しない仕掛けは、ほかの仕掛けも載せて、品ごと足元を支点に動く
+  acts.forEach(({ do: motion, g }, act) => {
+    if (g || motion === 'swap' || motion === 'light') return
+    const mover = new T.Group()
+    if (object.children.length) mover.add(...object.children)
+    object.add(mover)
+    movers[act].push(mover)
+  })
+
+  return function move(act: number, value: number) {
+    const { do: motion, r = [0, 0, 0], p = [0, 0, 0] } = acts[act]
+    if (motion === 'light') glow.value = Math.max(0, Math.min(1, value))
+    if (motion === 'swap') {
+      for (const joint of joints) if (joint.userData.act === act) joint.visible = joint.userData.alt === value >= 0.5
+    }
+    for (const mover of movers[act]) {
+      if (motion === 'swing' || motion === 'open') {
+        mover.position.set(p[0], p[1], p[2]).multiplyScalar(value)
+        mover.rotation.set(r[0] * value * RADIAN, r[1] * value * RADIAN, r[2] * value * RADIAN)
+      }
+      if (motion === 'spin') {
+        const axis = new T.Vector3(r[0], r[1], r[2]).normalize()
+        mover.quaternion.setFromAxisAngle(axis, 2 * Math.PI * SPINS * value)
+      }
+      if (motion === 'squish') {
+        const wide = 1 + (SQUASH / 2) * value
+        mover.scale.set(wide, 1 - SQUASH * value, wide)
+      }
+    }
+  }
+}
+
+/** 触ると反応する品。撮影台に置いてから動かす */
+export type Toy = Model & {
+  /** touch の反応。進み具合を 0〜1 で受け取り、0 と 1 で元の姿になる */
+  react: (progress: number) => void
+  /** acts の act 番目の仕掛けを、value の姿にする。0 が休み、1 が動き切った姿。
+      swing と open は r と p の value 倍、spin は回り切るまでの割合、squish は深さ、swap は 0.5 以上で入れ替わり、light は明るさ */
+  move: (act: number, value: number) => void
+  /** 指の所 at を、面の向き normal へ value の深さだけへこませる。負ならふくらむ */
+  dent: (at: T.Vector3, normal: T.Vector3, value: number) => void
+  /** いちばん大きく動いた姿を順に作って visit を呼び、休みの姿にする */
+  reach: (visit: () => void) => void
+}
 
 export function buildToy(recipe: Recipe, options?: { silhouette?: boolean }): Toy {
   const model = assemble(toPieces(recipe), options)
   // となりの色が映るのは透ける樹脂だけ。無ければ、奥行きだけを撮る
   model.stage.depthOnly.value = !recipe.paint.some(({ finish }) => finish === 'clear')
   const { object, size, live, glow } = model
+  const acts = recipe.acts ?? []
+  const move = rig(model, acts)
+  function reach(visit: () => void) {
+    if (!recipe.acts) {
+      // 揺れは左右に大きく傾く2点。跳ねる品と押せる品は、2つ目がほぼ動ききった所になる
+      for (const progress of [0, 0.27, 0.54]) {
+        react(progress)
+        visit()
+      }
+      react(0)
+      return
+    }
+    // 2つの仕掛けは、重ねた姿も調べる
+    function each(act: number) {
+      if (act === acts.length) return visit()
+      for (const value of [0, ...REACH[acts[act].do]]) {
+        move(act, value)
+        each(act + 1)
+      }
+      move(act, 0)
+    }
+    each(0)
+  }
   function react(progress: number) {
+    if (recipe.acts) return
     const t = Math.max(0, Math.min(1, progress))
     const strength = t < 1 ? Math.sin(t * Math.PI) : 0
     if (recipe.touch === 'rock') object.rotation.z = 0.16 * Math.cos(3.5 * Math.PI * t) * strength
@@ -325,5 +498,61 @@ export function buildToy(recipe: Recipe, options?: { silhouette?: boolean }): To
     }
     if (recipe.touch === 'press' || recipe.touch === 'flash') glow.value = strength
   }
-  return { ...model, react, pose: { yaw: recipe.yaw, pitch: recipe.pitch } }
+  function dent(at: T.Vector3, normal: T.Vector3, value: number) {
+    model.stage.dent.value.set(at.x, at.y, at.z, DENT.around * size)
+    model.stage.push.value.set(normal.x, normal.y, normal.z, DENT.deep * size * value)
+  }
+  return { ...model, react, move, dent, reach, pose: { yaw: recipe.yaw, pitch: recipe.pitch } }
+}
+
+/** 指の当たった所。act は仕掛けの番号、normal は目の側を向く面の向き */
+export type Touch = { act: number; at: T.Vector3; normal: T.Vector3 }
+
+/** 指の先と、そのまわり。指の当たりの半径を1とする */
+const FINGERTIP: [x: number, y: number][] = [
+  [0, 0],
+  ...[0.5, 1].flatMap((far) =>
+    Array.from({ length: 8 }, (_, i): [number, number] => [
+      far * Math.cos((i * Math.PI) / 4),
+      far * Math.sin((i * Math.PI) / 4),
+    ]),
+  ),
+]
+
+/** 線が最初に当たる、見えている面 */
+function surface(object: T.Object3D, { origin, direction }: T.Ray) {
+  const shown = (node: T.Object3D | null): boolean => !node || (node.visible && shown(node.parent))
+  const hit = new T.Raycaster(origin, direction).intersectObject(object).find((one) => shown(one.object))
+  if (!hit) return null
+  const normal = hit.face!.normal.clone().transformDirection(hit.object.matrixWorld)
+  if (normal.dot(direction) > 0) normal.negate()
+  return { act: hit.object.parent!.userData.act as number | undefined, at: hit.point, normal }
+}
+
+/** 指で触れた仕掛け。ray は、指の先から x, y だけずれた所へ目から伸ばした線。
+    組を指定した仕掛けは、指のまわりに掛かっていれば、品全体の仕掛けより先に選ぶ。どれにも当たらなければ null */
+export function pick(object: T.Object3D, acts: Act[], ray: (x: number, y: number) => T.Ray): Touch | null {
+  object.updateMatrixWorld(true)
+  const whole = acts.findIndex(({ g }) => !g)
+  let body: Touch | null = null
+  for (const [x, y] of FINGERTIP) {
+    const hit = surface(object, ray(x, y))
+    if (!hit) continue
+    const { act, at, normal } = hit
+    if (act !== undefined && acts[act].g) return { act, at, normal }
+    if (whole >= 0) body ??= { act: whole, at, normal }
+  }
+  return body
+}
+
+/** 指を使わずに動かす時の当たり所。仕掛けの組の中心か、品の中心を、目から見た面 */
+export function spot({ object, joints }: Toy, act: number, eye: T.Vector3): Touch {
+  object.updateMatrixWorld(true)
+  const own = joints.filter(({ userData, visible }) => userData.act === act && visible)
+  const box = new T.Box3()
+  for (const part of own.length ? own : [object]) box.union(shownBox(part))
+  const center = box.getCenter(new T.Vector3())
+  const toward = center.clone().sub(eye).normalize()
+  const hit = surface(object, new T.Ray(eye, toward))
+  return { act, at: hit?.at ?? center, normal: hit?.normal ?? toward.negate() }
 }

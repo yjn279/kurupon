@@ -6,6 +6,8 @@ import { createStudio, TOY_VIEW, type Studio, type View } from './studio.ts'
 
 let studio: Studio | undefined
 export const getStudio = () => (studio ??= createStudio())
+/** 描画が止まっている間の失敗なら真。撮影台を作れなかった失敗は、偽 */
+export const stumbled = () => studio?.stumbled() ?? false
 const photos = new Map<string, Promise<string>>()
 /** 端末に残っているかを、まだ調べている絵 */
 const reading = new Set<Promise<unknown>>()
@@ -50,14 +52,24 @@ async function keep<Result>(use: (store: IDBObjectStore) => IDBRequest<Result>):
   }
 }
 
-async function draw(build: () => Model, view: View, size: number, passes: number) {
+async function draw(build: () => Model, view: View, size: number, passes: number): Promise<ArrayBuffer> {
   // 1枚ごとに画面の描き直しを待つ。名前と、触ったときの反応を先に見せる
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
-  const model = build()
-  const shot = getStudio().frame(model, size, view)
-  const blob = await new Promise<Blob | null>((resolve) => shot.draw(passes).toBlob(resolve))
-  shot.dispose()
-  model.dispose()
+  const studio = getStudio()
+  await studio.ready()
+  const stops = studio.stops()
+  let blob: Blob | null = null
+  try {
+    const model = build()
+    const shot = studio.frame(model, size, view)
+    blob = await new Promise<Blob | null>((resolve) => shot.draw(passes).toBlob(resolve))
+    shot.dispose()
+    model.dispose()
+  } catch (error) {
+    if (!studio.lost()) throw error
+  }
+  // 画素を読み出すまでに描画が止まった1枚は白いか、描けていないので、戻ってから描き直す
+  if (studio.lost() || studio.stops() !== stops) return draw(build, view, size, passes)
   if (!blob) throw new Error('絵にできませんでした')
   return blob.arrayBuffer()
 }
