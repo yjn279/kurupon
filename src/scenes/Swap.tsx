@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space } from '@/ui/theme'
 import type { useLive } from './live'
-import { ItemPicture, PICTURE } from './Picture'
+import { Heart, ItemPicture, PICTURE } from './Picture'
 
 export type SwapView = {
   /** 交換の番号 */
@@ -38,6 +38,8 @@ export const listCss = `
 .pair { display:grid; grid-template-columns:1fr ${size.button}px 1fr; align-items:center; width:100%; padding:0 ${space.small}px; line-height:1.35 }
 .side { min-width:0; align-self:start }
 .side .photo { max-width:${PICTURE}px }
+/* ほしい品の印は、品の形で位置が変わらないように、名前の横に置く */
+.side svg.heart { display:inline; position:static; width:1em; height:1em; margin-right:.25em; vertical-align:-.1em; fill:${color.free} }
 .side small { display:flex; justify-content:center; white-space:nowrap; color:${color.quiet}; font-size:.88em }
 .play .arrows { position:static; width:${size.button}px; height:${size.button}px; border-radius:50% }
 .swap { position:absolute; inset:0; z-index:9; background:${color.ground}; animation:appear ${motion.appear}ms }
@@ -86,7 +88,8 @@ export function Side({ item, note }: { item: SceneItem; note?: string }) {
   return (
     <span className="side">
       {note && <small>{note}</small>}
-      <ItemPicture item={item} />
+      <ItemPicture item={item}>{null}</ItemPicture>
+      {item.wanted && <Heart on />}
       {item.label}
       <small>{item.sub}</small>
     </span>
