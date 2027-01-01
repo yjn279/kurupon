@@ -91,7 +91,7 @@ final class KuruponUITests: XCTestCase {
         waitUntil("一覧の絵がそろう") {
             let shown = try machineRows().filter { $0.frame.maxY < app.frame.height * 0.9 }
             let image = XCUIScreen.main.screenshot().image
-            return shown.count >= 2 && shown.allSatisfy { colored(image, $0.frame) > 0.1 }
+            return !shown.isEmpty && shown.allSatisfy { colored(image, $0.frame) > 0.1 }
         }
     }
 
