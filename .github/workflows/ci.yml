@@ -13,6 +13,7 @@ permissions:
 env:
   APP_VARIANT: live
   APP_VERSION: 0.0.0
+  WRANGLER_SEND_METRICS: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -49,6 +50,20 @@ jobs:
         run: |
           cat store.log
           docker logs supabase_edge_runtime_kurupon
+
+  test-cf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:cf
 
   walk:
     runs-on: ubuntu-latest

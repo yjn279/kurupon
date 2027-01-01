@@ -198,13 +198,25 @@ eas submit --platform ios
 
 `eas submit` は、App Store Connect にアプリが無ければ作る。
 
+## Cloudflare のサーバー
+
+`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始と、トークンの確かめを持つ。アプリがつながるのは Supabase のサーバー。
+
+手元では Docker も Cloudflare のサインインも要らない。
+
+```sh
+npm run server:cf   # http://127.0.0.1:8788（PORT で変える）。起動のたびに空の状態から始まる
+npm run test:cf     # 試験。ファイルごとに自分のサーバーを起動するので、server:cf は要らない
+```
+
 ## GitHub Actions
 
-Pull Request と main への push ごとに、秘密の値を使わずに次の2つが流れる。
+Pull Request と main への push ごとに、秘密の値を使わずに次の3つが流れる。
 
 | 仕事 | 中身 |
 |---|---|
 | `test` | 型の確認と、手元の Supabase と代役を起動しての `npm test`（2つの版のまとめを含む）と、3000台の一覧の試験 |
+| `test-cf` | Cloudflare のサーバーの試験（`npm run test:cf`） |
 | `walk` | 手元のサーバーに確認用のデータを入れ、Web 版の画面の通しの確認（`npm run walk`）。`play`、`make`、`many` を別々の実行機で同時に流す。失敗すると画像とログが残る |
 
 ## 本番の設定
