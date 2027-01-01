@@ -47,8 +47,6 @@ const back = (page) => {
   const named = { name: /^もどる/ }
   return page.getByRole('button', named).or(page.getByRole('link', named)).last().tap()
 }
-/** 読み上げにだけ出ているボタンを、読み上げから操作するように押す */
-const say = (page, name) => button(page, name).dispatchEvent('click')
 /** run をして、その依頼の返事が届くまで待つ */
 async function answered(page, path, run) {
   const [response] = await Promise.all([page.waitForResponse((response) => response.url().endsWith(path)), run()])
@@ -85,6 +83,28 @@ const breakOnce = (page, path) =>
 const coin = (page) => page.locator('.cabinet .coin')
 const handle = (page) => page.locator('.cabinet .handle')
 const outlet = (page) => page.locator('.cabinet .outlet')
+// 手に取った物。閉じたカプセル、開いて出た品、下の帯の次の硬貨と、たなへ引く所
+const capsule = (page) => page.locator('.inHand .grasp:not(.whole)')
+/** 閉じたカプセルが手元に来て、触れる。印が出る */
+const inHand = (page) => page.locator('.inHand .grasp:not(.whole) ~ .guide').waitFor()
+const toy = (page) => page.locator('.inHand .grasp.whole')
+const nextCoin = (page) => page.locator('.band .next')
+const pull = (page) => page.locator('.band .pull')
+/** 指で target の中央をつかみ、下へ dy だけ動かして離す。負なら上へ */
+async function swipe(page, target, dy) {
+  await still(page)
+  const { x, y, width, height } = await target.boundingBox()
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, moved = 0) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: x + width / 2, y: y + height / 2 + moved }],
+    })
+  await touch('touchStart')
+  for (let i = 1; i <= 4; i++) await touch('touchMove', (dy * i) / 4)
+  await touch('touchEnd')
+  await cdp.detach()
+}
 /** 有料の硬貨は、1回目のタップでは入らず、3秒以内の2回目で入る */
 async function payByTap(page) {
   const again = page.getByText('もう一度タップ')
@@ -193,13 +213,13 @@ async function byHand(page) {
   // 玉が落ちて取っ手が動かなくなるまで、持ったままでいる
   await arc(Math.PI, 4 * Math.PI, () => outlet(page).waitFor())
   await outlet(page).tap()
-  await wait(page, 'ひねってあける')
+  await inHand(page)
   const twist = finger('.inHand')
   await twist('Start', 230, 150)
   await twist('Move', 180, 139)
   await twist('Move', 110, 123)
   await twist('End')
-  await wait(page, 'さわる')
+  await toy(page).waitFor()
   await cdp.detach()
 }
 
@@ -278,8 +298,9 @@ async function walk(page, shoot) {
     await coin(page).tap()
     await handle(page).tap()
     await outlet(page).tap()
-    await say(page, 'ひねってあける')
-    await wait(page, 'さわる')
+    await inHand(page)
+    await capsule(page).tap()
+    await toy(page).waitFor()
   }
   const opened = await sql('SELECT id FROM capsules WHERE owner_id = ? AND opened_at IS NOT NULL', me)
   assert.equal(opened.length, 1)
@@ -289,14 +310,17 @@ async function walk(page, shoot) {
   const [give, want] = prizes.filter(({ secret }) => !secret)
   if (mode === 'all') {
     await sql('UPDATE capsules SET item_id = ? WHERE id = ?', give.id, opened[0].id)
-    await tap(page, 'たなへ')
+    await swipe(page, pull(page), 80)
     await owned(page, give.name).tap()
-    await wait(page, 'さわる')
+    await toy(page).waitFor()
     await turn(page)
     await shoot('item')
     await back(page)
     await tab(page, 'まわす')
   } else {
+    // 次の硬貨をタップすると機械へ戻る。硬貨はまだ入らない
+    await nextCoin(page).tap()
+    await page.getByText('無料 ×9').waitFor()
     await back(page)
   }
 
@@ -344,6 +368,19 @@ async function walk(page, shoot) {
   assert.equal(await coins(page), 0)
   const paid = await sql('SELECT count(*) AS n FROM capsules WHERE pulled_by = ? AND free_on IS NULL', me)
   assert.equal(paid[0].n, 1)
+
+  // 開ける通信に失敗したら、カプセルをタップしてやり直す。次の硬貨を上へはじくと、機械へ戻る
+  await handle(page).tap()
+  await outlet(page).tap()
+  await inHand(page)
+  await breakOnce(page, '/open_capsule')
+  await capsule(page).tap()
+  await page.getByText('カプセルは「たな」にもあります').waitFor()
+  await inHand(page)
+  await capsule(page).tap()
+  await toy(page).waitFor()
+  await swipe(page, nextCoin(page), -80)
+  await wait(page, 'コインを買う')
   if (mode === 'ci') return
 
   // 8. 交換に出し、相手が応じると、持ち主が替わる
@@ -402,7 +439,7 @@ async function walk(page, shoot) {
   await wait(page, '同意して、つくる')
   assert.equal(asked, 0)
   await tap(page, '同意して、つくる')
-  await wait(page, 'さわる')
+  await toy(page).waitFor()
   assert.equal(asked, 1)
   const makesLeft = async () => (await asUser(page, 'my_machines')).find(({ id }) => id === machine).makesLeft
   assert.equal(await makesLeft(), 19)

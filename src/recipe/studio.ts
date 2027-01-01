@@ -531,6 +531,10 @@ void main(){
         caster.setFromCamera(new T.Vector2(x, y), camera)
         return caster.ray
       },
+      /** 立体の中の点が、切り取りのどこに写るか（-1〜1、右と上が正） */
+      point(at: T.Vector3) {
+        return at.clone().project(camera)
+      },
       /** 見る角度を変える */
       turn(x: number, y: number) {
         // 品ごとの角度から回し始め、上下の端はどの品も同じにする
