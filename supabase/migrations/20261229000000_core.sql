@@ -141,7 +141,6 @@ return (
   (select coalesce(sum(coins), 0) from public.purchases
     where user_id = uid and paid_at < until and (refunded_at is null or refunded_at >= until))
   - (select count(*) from public.capsules where pulled_by = uid and free_on is null and created_at < until)
-  - greatest((select count(*) from public.sets where creator_id = uid and created_at < until) - 1, 0)
 )::int;
 
 -- Sandbox の購入は実際のお金ではないので、収益と数字に含めない
