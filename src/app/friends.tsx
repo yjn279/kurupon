@@ -15,7 +15,7 @@ import {
   type Friend,
   type Nickname,
 } from '@/lib'
-import { Button, Dots, Screen, words } from '@/ui/Controls'
+import { Button, Dots, Phrases, Screen, words } from '@/ui/Controls'
 import { useLoaded } from '@/ui/loaded'
 import { Confirm } from '@/ui/Sheet'
 import { color, size, space } from '@/ui/theme'
@@ -145,15 +145,15 @@ export default function Friends() {
       )}
       {quitting && (
         <Confirm
-          title="やめますか？"
-          action="やめる"
+          title="待つのをやめますか？"
+          action="待つのをやめる"
           close={() => setQuitting(undefined)}
           onAction={() => {
             setQuitting(undefined)
             void cancel(quitting)
           }}
         >
-          <Text style={words.body}>「{nicknameText(quitting.nickname)}」を待っています。</Text>
+          <Phrases parts={[`「${nicknameText(quitting.nickname)}」を`, '待っています。']} />
         </Confirm>
       )}
       {notice && !trouble && <Notice error={notice} onClose={() => setNotice(undefined)} />}
