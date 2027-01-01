@@ -16,28 +16,15 @@ import {
 import type { Platform, Transaction } from './api.ts'
 import { ApiError } from './errors.ts'
 
-async function apple() {
-  const credential = await AppleAuthentication.signInAsync({
-    requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
-  }).catch((cause) => {
+async function apple(nonce?: string) {
+  // 名前とメールは求めない。nonce は加工せずに identityToken に入る
+  const credential = await AppleAuthentication.signInAsync({ nonce }).catch((cause) => {
     if (cause.code === 'ERR_REQUEST_CANCELED') throw new ApiError('sign_in_cancelled', { cause })
     throw cause
   })
-  const { identityToken: token, authorizationCode } = credential
-  if (!token || !authorizationCode) throw new Error('Apple の確認の結果が足りません')
-  return {
-    authorizationCode,
-    link: async (client) => {
-      const { error } = await client.auth.linkIdentity({ provider: 'apple', token })
-      if (error?.code === 'identity_already_exists') return false
-      if (error) throw error
-      return true
-    },
-    signIn: async (client) => {
-      const { error } = await client.auth.signInWithIdToken({ provider: 'apple', token })
-      if (error) throw error
-    },
-  } satisfies Awaited<ReturnType<Platform['apple']>>
+  const { identityToken, authorizationCode } = credential
+  if (!identityToken || !authorizationCode) throw new Error('Apple の確認の結果が足りません')
+  return { identityToken, authorizationCode }
 }
 
 const STORE_CODES: Partial<Record<ErrorCode, ApiError['code']>> = {

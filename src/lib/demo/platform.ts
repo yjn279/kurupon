@@ -7,7 +7,7 @@ import { ApiError } from '../errors.ts'
 
 export const platform: Platform = {
   newId: () => uuid.v4(),
-  apple: async () => ({ authorizationCode: 'demo', link: async () => true, signIn: async () => {} }),
+  apple: async () => ({ identityToken: 'demo', authorizationCode: 'demo' }),
   product: async () => undefined,
   purchase: (productId) =>
     new Promise<Transaction>((resolve, reject) => {
