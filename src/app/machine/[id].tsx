@@ -6,7 +6,6 @@ import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
 import { percent } from '@/ui/format'
-import { FreeTicket } from '@/ui/FreeTicket'
 import { MachineMenu } from '@/ui/MachineMenu'
 import { messages, openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
@@ -14,7 +13,6 @@ import { network, untilReply } from '@/ui/reply'
 import { useScene } from '@/ui/scene'
 import { useSession } from '@/ui/session'
 import { Shop } from '@/ui/Shop'
-import { space } from '@/ui/theme'
 import { Tilted } from '@/ui/tilt'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { endTurn, startTurn, unsettledTurn, type Turn } from '@/ui/turns'
@@ -131,9 +129,6 @@ export default function MachineScreen() {
         )
       }
     >
-      <View style={{ alignItems: 'center', paddingVertical: space.small }}>
-        <FreeTicket />
-      </View>
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {error ? (
           <Trouble error={error} onRetry={load} />
@@ -158,6 +153,7 @@ export default function MachineScreen() {
                   }))}
                   onWant={want}
                   coin={paid ?? coin}
+                  freeRolls={me.freeRolls}
                   phase={phase}
                   unsure={unsure}
                   price={COIN_YEN}
