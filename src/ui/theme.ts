@@ -26,7 +26,7 @@ export const size = {
   reveal: 32,
   screen: 18,
   odds: 14,
-  /** 名前のしるしの横の文字、コインの枚数 */
+  /** コインの枚数 */
   brand: 24,
   body: 17,
   machine: 15,
