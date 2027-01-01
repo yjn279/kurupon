@@ -138,7 +138,7 @@ test('一覧の返事ごとに読んだ行の数。最初のページは機械�
     'SELECT id, created_at FROM sets ORDER BY created_at, id DESC LIMIT 1 OFFSET 30',
   )
   const last = await read('list_machines', {
-    after: { at: oldest.created_at.replace('Z', '+00:00'), id: oldest.id },
+    after: { at: oldest.created_at, id: oldest.id },
   })
   await read('my_machines')
   assert.ok(first.rows <= total * 12, `${first.rows}行`)

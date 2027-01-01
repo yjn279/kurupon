@@ -1,7 +1,7 @@
 // 機械の一覧と1台、品の「ほしい」、通報とブロック
 import { boolean, invalid, object, uuid } from '../args.ts'
 import { ApiError } from '../errors.ts'
-import { machineItems, makesLeft, stamp } from '../views.ts'
+import { machineItems, makesLeft } from '../views.ts'
 import type { Rpc } from './index.ts'
 
 const PAGE = 24
@@ -54,12 +54,12 @@ function machines(sql: SqlStorage, viewer: string, now: string, where: string, .
     })
 }
 
-/** 前の返事の next。日時は返した形だけを受け付け、保存の形にして比べる */
+/** 前の返事の next。日時は返した形だけを受け付ける */
 function cursor(value: unknown) {
   if (value === undefined || value === null) return null
   const { at, id } = object(value)
-  if (typeof at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00$/.test(at)) throw invalid()
-  return { at: at.replace('+00:00', 'Z'), id: uuid(id) }
+  if (typeof at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at)) throw invalid()
+  return { at, id: uuid(id) }
 }
 
 /** 大分類か小分類の番号。省くと絞らない */
@@ -125,7 +125,7 @@ export const machineRpc: Record<string, Rpc> = {
           .toArray()
         return { ...card, sample: sample ? (JSON.parse(sample.recipe) as unknown) : null }
       }),
-      next: found.length > PAGE ? { at: stamp(last!.created_at), id: last!.id } : null,
+      next: found.length > PAGE ? { at: last!.created_at, id: last!.id } : null,
     }
     if (after) return answer
 

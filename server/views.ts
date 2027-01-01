@@ -1,9 +1,6 @@
 // アプリに返す品、カプセル、機械の形。返すのはここに書く項目だけ
 import { rates } from './rules.ts'
 
-/** 保存している日時（…Z）を、返す形（…+00:00）にする */
-export const stamp = (at: string) => at.replace('Z', '+00:00')
-
 /**
  * 機械の品の全部を、定番、シークレットの順に返す。
  * 持っていないシークレットの名前は、作った本人のほかには返さない。影を描くので設計図は返す
@@ -83,7 +80,6 @@ export function capsules(sql: SqlStorage, where: string, ...values: string[]) {
       ...values,
     )
     .toArray()
-    .map((row) => ({ ...row, createdAt: stamp(row.createdAt) }))
 }
 
 /**

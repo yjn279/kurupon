@@ -90,7 +90,7 @@ test('形の違う引数は invalid_request で、何も変わらない', async 
   const set = await machine()
   const id = randomUUID()
   const roll = { id, machine_id: set.id, pay: 'free' }
-  const at = '2027-01-01T00:00:00.000+00:00'
+  const at = '2027-01-01T00:00:00.000Z'
   const wrong: [string, object][] = [
     ...[null, undefined, 1, 'abc', [set.id], set.id.replaceAll('-', '')].flatMap((value): [string, object][] => [
       ['roll', { ...roll, id: value ?? null }],
@@ -149,10 +149,10 @@ test('NUL の入った文字列は invalid_request で、何も変わらず、AI
   assert.equal((await call(user, 'my_state')).coins, 3)
 })
 
-test('日時は +00:00 の形で返し、続きの目印をそのまま渡すと重なりも抜けもない', async () => {
+test('日時は …Z の形で返し、続きの目印をそのまま渡すと重なりも抜けもない', async () => {
   const user = await anonymousUser()
   const set = await machine()
-  const form = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00$/
+  const form = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/
   const capsule = await call(user, 'roll', { machine_id: set.id, pay: 'free' })
   assert.match(capsule.createdAt, form)
   assert.match((await call(user, 'list_capsules'))[0].createdAt, form)
