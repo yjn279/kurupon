@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { COIN_YEN, SET_COINS, startSet, type ApiError, type Look } from '@/lib'
 import { BLANK } from '@/recipe/blank'
@@ -30,6 +30,8 @@ export default function Create() {
   /** 次に始める機械の名前と見た目。始める画面を閉じても残す */
   const [draft, setDraft] = useState(newDraft)
   const [earnings, setEarnings] = useState(false)
+  /** 並びに使える高さ */
+  const [height, setHeight] = useState(0)
   const { load, scene, trouble, notice, setNotice } = useLoaded(() => Promise.all([loadWorkshop(), refreshMe()]))
 
   if (trouble && !(machines && notice)) return <Trouble error={trouble} onRetry={load} />
@@ -56,42 +58,37 @@ export default function Create() {
     )
   }
   return (
-    <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: bottom + space.large }}>
-        <View style={[styles.row, styles.head]}>
-          <Text style={styles.title}>うちの機械</Text>
-          <Pressable accessibilityRole="button" style={styles.earned} onPress={() => setEarnings(true)}>
-            <Text style={styles.line}>収益　{yen(me.payableYen)}</Text>
-            <View style={styles.chevron} />
-          </Pressable>
-        </View>
-        <MachinesStage
-          {...scene}
-          dom={{ matchContents: true, scrollEnabled: false }}
-          machines={machines.map((machine) => ({
-            id: machine.id,
-            name: machine.name,
-            color: machine.color,
-            capsuleColor: machine.capsuleColor,
-            shape: machine.shape,
-            sample: machine.items[0]?.recipe ?? BLANK,
-            ...brief(
-              machine,
-              jobs.filter((job) => job.machineId === machine.id),
-            ),
-          }))}
-          onPick={async (id) => router.push({ pathname: '/set/[id]', params: { id } })}
-        />
-        {/* 並びの最後の、空の台 */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="もう1台つくる"
-          style={({ pressed }) => [styles.vacant, pressed && { opacity: 0.76 }]}
-          onPress={() => setStarting(true)}
-        >
-          <Text style={styles.plus}>＋</Text>
+    <View style={{ flex: 1, paddingTop: top + space.medium }}>
+      <View style={[styles.row, styles.head]}>
+        <Text style={styles.title}>うちの機械</Text>
+        <Pressable accessibilityRole="button" style={styles.earned} onPress={() => setEarnings(true)}>
+          <Text style={styles.line}>収益　{yen(me.payableYen)}</Text>
+          <View style={styles.chevron} />
         </Pressable>
-      </ScrollView>
+      </View>
+      <View style={{ flex: 1 }} onLayout={(e) => setHeight((old) => e.nativeEvent.layout.height || old)}>
+        {height > 0 && (
+          <MachinesStage
+            {...scene}
+            height={height}
+            under={bottom + space.large}
+            machines={machines.map((machine) => ({
+              id: machine.id,
+              name: machine.name,
+              color: machine.color,
+              capsuleColor: machine.capsuleColor,
+              shape: machine.shape,
+              sample: machine.items[0]?.recipe ?? BLANK,
+              ...brief(
+                machine,
+                jobs.filter((job) => job.machineId === machine.id),
+              ),
+            }))}
+            onPick={async (id) => router.push({ pathname: '/set/[id]', params: { id } })}
+            onAdd={async () => setStarting(true)}
+          />
+        )}
+      </View>
       {earnings && <Earnings close={() => setEarnings(false)} />}
       {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
@@ -242,18 +239,6 @@ const styles = StyleSheet.create({
   title: { flexGrow: 1, flexShrink: 1, color: color.ink, fontSize: size.title, fontWeight: '700', letterSpacing: -1 },
   start: { justifyContent: 'flex-start', gap: space.medium, paddingHorizontal: space.side },
   lead: { paddingHorizontal: space.side, paddingTop: space.small },
-  vacant: {
-    alignSelf: 'center',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 160,
-    height: 96,
-    borderRadius: 80,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: color.line,
-  },
-  plus: { color: color.press, fontSize: 34 },
   line: { color: color.ink, fontSize: size.note, fontWeight: '600' },
   earned: { flexDirection: 'row', alignItems: 'center', gap: space.small, minHeight: 44 },
   chevron: {
