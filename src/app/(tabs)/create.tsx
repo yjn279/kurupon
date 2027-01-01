@@ -2,8 +2,9 @@ import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { COIN_YEN, startSet, type ApiError } from '@/lib'
+import { COIN_YEN, startSet, type ApiError, type Look } from '@/lib'
 import { BLANK } from '@/recipe/blank'
+import { randomLook } from '@/recipe/looks'
 import MachinesStage from '@/scenes/MachinesStage'
 import PaintStage from '@/scenes/PaintStage'
 import { BackButton, Button, Waiting, words } from '@/ui/Controls'
@@ -19,7 +20,6 @@ import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { loadWorkshop, useWorkshop } from '@/ui/workshop'
 import { Writer } from '@/ui/Writer'
-import { MACHINE_COLORS } from '@/recipe/machineColors'
 
 /** 自分の機械の並び。1台も無ければ、そのまま1台目を作り始める */
 export default function Create() {
@@ -27,6 +27,8 @@ export default function Create() {
   const { me, refreshMe } = useSession()
   const { machines, jobs } = useWorkshop()
   const [starting, setStarting] = useState(false)
+  /** 次に始める機械の名前と見た目。始める画面を閉じても残す */
+  const [draft, setDraft] = useState(newDraft)
   const [earnings, setEarnings] = useState(false)
   const { load, scene, trouble, notice, setNotice } = useLoaded(() => Promise.all([loadWorkshop(), refreshMe()]))
 
@@ -37,7 +39,12 @@ export default function Create() {
       <Start
         onBack={machines.length ? () => setStarting(false) : undefined}
         known={(id) => machines.some((machine) => machine.id === id)}
-        onStarted={() => setStarting(false)}
+        draft={draft}
+        onDraft={setDraft}
+        onStarted={() => {
+          setStarting(false)
+          setDraft(newDraft())
+        }}
         onSignedIn={() => {
           setStarting(true)
           void load()
@@ -67,6 +74,8 @@ export default function Create() {
             id: machine.id,
             name: machine.name,
             color: machine.color,
+            capsuleColor: machine.capsuleColor,
+            shape: machine.shape,
             sample: machine.items[0]?.recipe ?? BLANK,
             ...brief(
               machine,
@@ -85,10 +94,15 @@ export default function Create() {
   )
 }
 
-/** 名前と色を決めて、作り始める */
+type Draft = { name: string; look: Look }
+const newDraft = (): Draft => ({ name: '名前はまだない', look: randomLook() })
+
+/** 名前と色と形を決めて、作り始める */
 function Start({
   onBack,
   known,
+  draft,
+  onDraft,
   onStarted,
   onSignedIn,
   scene,
@@ -98,6 +112,8 @@ function Start({
   onBack?: () => void
   /** もう並びにある機械か */
   known: (id: string) => boolean
+  draft: Draft
+  onDraft: (draft: Draft) => void
   onStarted: () => void
   onSignedIn: () => void
   scene: ReturnType<typeof useLoaded>['scene']
@@ -107,14 +123,14 @@ function Start({
 }) {
   const { top } = useSafeAreaInsets()
   const { me, refreshMe, tell } = useSession()
-  const starting = useOnce(
-    'start',
-    (id, { name, paint }: { name: string; paint: string }) => startSet(id, name, paint).then(() => id),
-    known,
-  )
-  const [name, setName] = useState(starting.kept?.name ?? '名前はまだない')
+  const starting = useOnce('start', (id, { name, look }: Draft) => startSet(id, name, look).then(() => id), known)
+  // 送った後は、結果が分かるまで、送った中身を見せる
+  const { name, look } = starting.kept ?? draft
   const [text, setText] = useState<string>()
-  const [paint, setPaint] = useState<string>(starting.kept?.paint ?? MACHINE_COLORS.orange)
+  // 端末に残っていた中身は、失敗が分かった後も選んだままにする
+  useEffect(() => {
+    if (starting.kept) onDraft(starting.kept)
+  }, [])
   const [height, setHeight] = useState(0)
   const [sheet, setSheet] = useState<'sign-in' | 'shop'>()
   /** この画面が見えているか */
@@ -137,7 +153,7 @@ function Start({
       if (me.anonymous) return setSheet('sign-in')
       if (short) return setSheet('shop')
     }
-    const id = await starting.run({ name, paint })
+    const id = await starting.run(draft)
     if (!id) return
     // 待っている間に離れた人は動かさず、知らせだけを出す
     if (here.current) router.push({ pathname: '/set/[id]', params: { id } })
@@ -158,7 +174,7 @@ function Start({
       <View style={[styles.row, { paddingRight: space.side, paddingLeft: onBack ? 0 : space.side }]}>
         {onBack && <BackButton onPress={onBack} />}
         <Text accessibilityRole="header" style={styles.title}>
-          {onBack ? 'つぎは、何色？' : '何色にする？'}
+          {onBack ? 'つぎは、どんなの？' : 'どんな機械にする？'}
         </Text>
       </View>
       {!onBack && (
@@ -172,11 +188,11 @@ function Start({
           <PaintStage
             {...scene}
             height={height}
-            paint={paint}
+            look={look}
             sample={BLANK}
             // 送った後は、結果が分かるまで変えられない
-            onPaint={async (next) => {
-              if (!starting.kept) setPaint(next)
+            onPaint={async (change) => {
+              if (!starting.kept) onDraft({ name, look: { ...look, ...change } })
             }}
           />
         )}
@@ -227,7 +243,7 @@ function Start({
           note="審査に出すまで、なおせます。"
           action="これにする"
           onDone={(next) => {
-            setName(next)
+            onDraft({ name: next, look })
             setText(undefined)
           }}
           onClose={() => setText(undefined)}

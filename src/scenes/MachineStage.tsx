@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react'
 import * as T from 'three'
 import { buildCoin, buildMachine, COIN_VIEW, MACHINE_VIEW } from '@/recipe/machine'
+import type { Look } from '@/lib'
 import { createPile, RADIUS, START, sunk } from '@/recipe/pile'
 import type { TiltHandle } from '@/recipe/tilt'
 import type { SceneItem } from '@/ui/scene'
@@ -15,7 +16,7 @@ import { ItemPicture, itemPhoto, Pictures } from './Picture'
 type Props = Common & {
   /** 端末の傾き。中の品の部品が受け取る */
   ref?: Ref<TiltHandle>
-  color: string
+  look: Look
   price: number
   lineup: SceneItem[]
   coin: 'free' | 'coin' | null
@@ -75,6 +76,8 @@ const toSlot = 'M270 234Q240 258 204 242M218 240L203 241L206 256'
 const fromOutlet = 'M290 304Q240 334 188 316M203 311L187 315L193 330'
 /** 操作する所への寄り方。[倍率、幅390の絵の上で左上がずれる長さ] */
 const CLOSE = { coin: [1.08, -16, -18], handle: [1.15, 32, -30], outlet: [1.1, 39, -29] }
+/** しかくより屋根が高い形の寄り方。屋根が舞台の上端と左端に収まるように、浅く寄る */
+const CLOSE_TALL: typeof CLOSE = { coin: [1.05, -4, -7], handle: [1.08, 39, -7], outlet: [1.05, 47, -7] }
 
 /** 窓の中のカプセルを、山のいまの位置へ動かす。回った分は、動いた長さから決める */
 function pour(groups: T.Group[], { balls }: ReturnType<typeof createPile>) {
@@ -137,7 +140,7 @@ function Odds({ lineup, scale }: { lineup: SceneItem[]; scale: number }) {
 }
 
 export default function MachineStage(props: Props) {
-  const { color: paint, coin, lineup, phase, fontScale, reduceMotion } = props
+  const { look, coin, lineup, phase, fontScale, reduceMotion } = props
   const { stop, animate, wait, feel, play, fail, touched } = useLive(props)
   const canvas = useRef<HTMLCanvasElement>(null)
   const token = useRef<HTMLCanvasElement>(null)
@@ -173,7 +176,7 @@ export default function MachineStage(props: Props) {
   useEffect(() => {
     let active = true
     async function setup() {
-      const model = buildMachine(paint, sample.recipe, true)
+      const model = buildMachine(look, sample.recipe, true)
       // 動く玉は、撮影台で影を焼き込む前に隠す。影は主照明が描く
       const { ball, pile: capsules } = model.live
       for (const group of [...ball, ...capsules]) group.visible = false
@@ -200,7 +203,7 @@ export default function MachineStage(props: Props) {
       machine.current?.dispose()
       money.current?.dispose()
     }
-  }, [paint, sample.id])
+  }, [look.color, look.capsuleColor, look.shape, sample.id])
 
   function still() {
     cancelAnimationFrame(tumbling.current)
@@ -592,7 +595,7 @@ export default function MachineStage(props: Props) {
   // 指で触れている間と、動きを減らす設定では、視点を動かさない
   const [zoom, moveX, moveY] = reduceMotion
     ? [1, 0, 0]
-    : CLOSE[dropped && !dragging ? 'outlet' : inside ? 'handle' : 'coin']
+    : (look.shape === 'box' ? CLOSE : CLOSE_TALL)[dropped && !dragging ? 'outlet' : inside ? 'handle' : 'coin']
   return (
     <div className="play stage column" style={{ height: props.height }} {...touched}>
       <style>{css}</style>
@@ -662,7 +665,7 @@ export default function MachineStage(props: Props) {
           height={props.height}
           onError={props.onError}
           onHaptic={props.onHaptic}
-          capsuleColor={paint}
+          capsuleColor={look.capsuleColor}
           making={false}
           item={props.item}
           secret={props.secret}

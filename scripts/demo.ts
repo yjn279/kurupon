@@ -43,7 +43,7 @@ const lineup = [
 
 async function addSet(name: string, color: string, setStatus: 'live' | 'pending', items: typeof lineup, standard: number) {
   const set = ok(
-    await admin.from('sets').insert({ creator_id: creator, name, color, status: setStatus }).select('id').single(),
+    await admin.from('sets').insert({ creator_id: creator, name, color, capsule_color: color, shape: 'box', status: setStatus }).select('id').single(),
   )
   return ok(
     await admin

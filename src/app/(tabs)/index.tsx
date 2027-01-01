@@ -63,7 +63,14 @@ export default function Machines() {
             dom={{ matchContents: true, scrollEnabled: false }}
             machines={machines
               .filter(({ status }) => status === 'live')
-              .map(({ id, name, color, items }) => ({ id, name, color, sample: items[0].recipe }))}
+              .map(({ id, name, color, capsuleColor, shape, items }) => ({
+                id,
+                name,
+                color,
+                capsuleColor,
+                shape,
+                sample: items[0].recipe,
+              }))}
             onPick={async (id) => router.push({ pathname: '/machine/[id]', params: { id } })}
           />
         )}

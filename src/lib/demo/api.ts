@@ -8,8 +8,10 @@ import {
   PAYOUT_MIN_YEN,
   SET_COINS,
   SET_MAKES,
+  SHAPES,
   type Capsule,
   type Item,
+  type Look,
   type Machine,
   type Me,
   type Recipe,
@@ -21,11 +23,10 @@ import seed from './demo-seed.json' with { type: 'json' }
 
 type Who = 'me' | 'seller' | 'official'
 type StoredItem = { id: string; name: string; secret: boolean; words: string | null; recipe: Recipe }
-type StoredSet = {
+type StoredSet = Look & {
   id: string
   creator: Who
   name: string
-  color: string
   status: Machine['status']
   createdAt: string
   items: StoredItem[]
@@ -79,6 +80,13 @@ const initial = (): State => ({
   made: 0,
 })
 
+/** 設計図のいちばん大きい色（最初の色）を、inks のうち使っていない色の n 番目に替える */
+function repaint(recipe: Recipe, inks: string[], n = 0): Recipe {
+  const unused = inks.filter((ink) => recipe.paint.every((paint) => paint.ink !== ink))
+  const ink = unused[n % unused.length] as Recipe['paint'][number]['ink']
+  return { ...recipe, paint: recipe.paint.map((paint, i) => (i ? paint : { ...paint, ink })) }
+}
+
 const now = () => new Date().toISOString()
 /** 日本時間の日付 */
 const jstDate = (at: string | number = Date.now()) => new Date(new Date(at).getTime() + 9 * 3600_000).toISOString().slice(0, 10)
@@ -87,15 +95,22 @@ const fail = (code: ApiError['code']): never => {
   throw new ApiError(code)
 }
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
-const validLabel = (name: string, color: string) =>
-  [...name].length >= 1 && [...name].length <= 20 && /^#[0-9a-fA-F]{6}$/.test(color)
+const validLabel = (name: string, { color, capsuleColor, shape }: Look) =>
+  [...name].length >= 1 &&
+  [...name].length <= 20 &&
+  [color, capsuleColor].every((paint) => /^#[0-9a-fA-F]{6}$/.test(paint)) &&
+  SHAPES.includes(shape)
 
 export function createApi(platform: Platform) {
   const stored = localStorage.getItem(KEY)
   let state: State = stored ? JSON.parse(stored) : initial()
   const save = () => localStorage.setItem(KEY, JSON.stringify(state))
-  // 端末に残ったセットのうち、払った枚数を持たない物は、1台目が0枚、ほかが1枚
-  state.sets.forEach((set, i) => (set.paidCoins ??= i ? 1 : 0))
+  // 端末に残ったセットに無い項目を足す。払った枚数は1台目が0枚、ほかが1枚。カプセルは機械の色、形は box
+  state.sets.forEach((set, i) => {
+    set.paidCoins ??= i ? 1 : 0
+    set.capsuleColor ??= set.color
+    set.shape ??= 'box'
+  })
   /** アプリを開いてから作り始め、まだ終わっていない回 */
   const running = new Set<string>()
 
@@ -138,7 +153,7 @@ export function createApi(platform: Platform) {
 
   function capsuleJson(capsule: StoredCapsule): Capsule {
     const { set } = findItem(capsule.itemId)!
-    return { id: capsule.id, machineId: set.id, machineName: set.name, color: set.color, createdAt: capsule.createdAt }
+    return { id: capsule.id, machineId: set.id, machineName: set.name, color: set.capsuleColor, createdAt: capsule.createdAt }
   }
 
   const coins = () =>
@@ -189,6 +204,8 @@ export function createApi(platform: Platform) {
         id: set.id,
         name: set.name,
         color: set.color,
+        capsuleColor: set.capsuleColor,
+        shape: set.shape,
         theme: state.sets.find((own) => own.id === set.id)?.theme ?? null,
         official: set.creator === 'official',
         mine: set.creator === 'me',
@@ -242,13 +259,14 @@ export function createApi(platform: Platform) {
     return set
   }
 
-  function startSet(id: string, name: string, color: string) {
+  function startSet(id: string, name: string, { color, capsuleColor, shape }: Look) {
     signedIn()
     if (state.sets.some((s) => s.id === id)) return
-    if (fixedSets.some((s) => s.id === id) || !validLabel(name, color)) fail('invalid_set')
+    const look = { color, capsuleColor, shape }
+    if (fixedSets.some((s) => s.id === id) || !validLabel(name, look)) fail('invalid_set')
     const paidCoins = nextSetCoins()
     if (paidCoins && coins() < paidCoins) fail('not_enough_coins')
-    state.sets.push({ id, creator: 'me', name, color, status: 'draft', createdAt: now(), items: [], paidCoins })
+    state.sets.push({ id, creator: 'me', name, ...look, status: 'draft', createdAt: now(), items: [], paidCoins })
   }
 
   /** AI が無いので、題材はテーマに番号を付けた物。おまかせは定番6個とシークレット1個 */
@@ -317,17 +335,17 @@ export function createApi(platform: Platform) {
       // 待つ間に退会した
       const make = state.makes[id] ?? fail('make_failed')
       const target = editable(machineId)
-      const n = state.made++
-      const design = seed.designs[n % seed.designs.length] as unknown as { recipe: Recipe }
-      const unused = seed.colors.filter((ink) => design.recipe.paint.every((paint) => paint.ink !== ink))
-      const recipe = {
-        ...design.recipe,
-        paint: design.recipe.paint.map((paint, i) => (i ? paint : { ...paint, ink: unused[n % unused.length] })),
-      } as Recipe
-      const made = { name: `見本の品${n + 1}`, words, recipe }
       let item = target.items.find((one) => one.id === itemId)
-      if (itemId) Object.assign(item ?? fail('make_unusable'), made)
-      else target.items.push((item = { id: platform.newId(), secret, ...made }))
+      if (itemId) {
+        // AI が無いので、直すと、いちばん大きい色だけが、見分けやすい色に替わる
+        item ??= fail('make_unusable')
+        item.recipe = repaint(item.recipe, ['lemon', 'violet', 'leaf'])
+      } else {
+        const n = state.made++
+        const design = seed.designs[n % seed.designs.length] as unknown as { recipe: Recipe }
+        const made = { name: `見本の品${n + 1}`, words, recipe: repaint(design.recipe, seed.colors, n) }
+        target.items.push((item = { id: platform.newId(), secret, ...made }))
+      }
       Object.assign(make, { done: true, itemId: item!.id })
       save()
       return structuredClone(itemJson(item!.id))
@@ -341,7 +359,7 @@ export function createApi(platform: Platform) {
     const set = editable(machineId)
     const ids = draft.items.map((item) => item.id)
     if (
-      !validLabel(draft.name, draft.color) ||
+      !validLabel(draft.name, draft) ||
       new Set(ids).size !== ids.length ||
       draft.items.some(
         (entry) => ![...entry.name].length || [...entry.name].length > 20 || !set.items.some((i) => i.id === entry.id),
@@ -350,6 +368,8 @@ export function createApi(platform: Platform) {
       fail('invalid_set')
     set.name = draft.name
     set.color = draft.color
+    set.capsuleColor = draft.capsuleColor
+    set.shape = draft.shape
     set.items = [
       ...draft.items.map(({ id, name, secret }) => ({ ...set.items.find((i) => i.id === id)!, name, secret })),
       ...set.items.filter((item) => !ids.includes(item.id)),

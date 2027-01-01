@@ -607,6 +607,9 @@ async function create(page, shoot, errors) {
   await tap(page, 'これにする')
   await page.locator('.painted img').waitFor()
   await reading(page, '20回まで作れます')
+  await choose(page, ['まるやね', '赤', '黄'])
+  await chosen(page, ['まるやね', '赤', '黄'])
+  await drawn(page, '.painted .photo, .shapes .photo')
   await shoot('make-start')
   await tap(page, '無料ではじめる')
   // 始めた機械はテーマから書ける。1品ずつ作る入口は、空いた席
@@ -635,7 +638,7 @@ async function create(page, shoot, errors) {
   await tap(page, '機械に入れる')
 
   // 返事だけが届かなくても、同じ番号で送り直して、1回分で1品だけができる
-  await tap(page, 'つぎの品をつくる')
+  await tap(page, '空いた席')
   for (let n = 0; n < 3; n++) await lose(page, '/make-item', n === 2)
   await write('正座するたこ')
   await reading(page, '電波が、途中で切れました')
@@ -645,7 +648,7 @@ async function create(page, shoot, errors) {
   await tap(page, '機械に入れる')
 
   // 断られた言葉は、訳を伝えて、1回分を減らす
-  await tap(page, 'つぎの品をつくる')
+  await tap(page, '空いた席')
   await write('どこかで見た顔[断る]')
   await reading(page, 'のみこめませんでした')
   await page.getByLabel('あと17回つくれます').waitFor()
@@ -653,18 +656,43 @@ async function create(page, shoot, errors) {
   await shoot('make-refused')
   await tap(page, 'やめる')
 
-  await tap(page, 'つぎの品をつくる')
+  await tap(page, '空いた席')
   await make('残業中の扇風機')
   await reading(page, '定番、あと1種')
   assert.equal(await page.getByRole('button', { name: '審査に出す' }).count(), 0)
-  await tap(page, 'つぎの品をつくる')
+  await tap(page, '空いた席')
   await make('出番待ちのラッコ')
+  await tap(page, '空いた席')
+  await write('湯あがりのポスト')
+  await wait(page, 'さわる')
+  await tap(page, '機械に入れる')
+  // 並びの「×」で消す。確認を閉じれば残り、はずせば消える
+  const removers = page.getByRole('button', { name: /を消す$/ })
+  await removers.nth(4).waitFor()
+  await removers.last().tap()
+  await reading(page, 'はずしますか？')
+  await shoot('make-remove')
+  await tap(page, '閉じる')
+  assert.equal(await removers.count(), 5)
+  await removers.last().tap()
+  await tap(page, 'はずす')
+  await removers.nth(4).waitFor({ state: 'detached' })
+  assert.equal(await removers.count(), 4)
   await tap(page, '空いた席')
   await write('湯あがりのポスト')
   await wait(page, 'さわる')
   await tap(page, 'その他')
   await tap(page, 'シークレットにする（3%）')
   await page.getByText('シークレット', { exact: true }).waitFor()
+  // できた品は、直し方を書くと同じ席で直る
+  await tap(page, 'ここを変える')
+  await reading(page, 'いまの品が直ります。')
+  await page.locator('textarea').fill('色ちがいにする')
+  await shoot('make-edit')
+  await tap(page, 'これで直す')
+  await page.getByLabel('あと12回つくれます').waitFor()
+  await wait(page, 'さわる')
+  await shoot('make-edited')
   await tap(page, '機械に入れる')
   await drawn(page, '.place:not(.empty .place)')
   await shoot('make-lineup')
@@ -674,6 +702,7 @@ async function create(page, shoot, errors) {
   await shoot('make-submit')
   await button(page, '審査に出す').last().tap()
   await reading(page, 'ただいま審査中')
+  assert.equal(await removers.count(), 0)
   await shoot('make-pending')
   await tap(page, 'もどる')
   await tap(page, '収益　0円')
@@ -681,6 +710,17 @@ async function create(page, shoot, errors) {
   await shoot('earnings')
   await tap(page, 'もどる')
   return machine
+}
+
+/** 形、機械の色、カプセルの色の順の、まとまりの名前。色の名前は2つのまとまりで重なる */
+const LOOK = ['形', '機械の色', 'カプセルの色']
+const radio = (page, group, name, checked) =>
+  page.getByRole('radiogroup', { name: group, exact: true }).getByRole('radio', { name, exact: true, checked })
+const choose = async (page, names) => {
+  for (const [i, name] of names.entries()) await radio(page, LOOK[i], name).tap()
+}
+const chosen = async (page, names) => {
+  for (const [i, name] of names.entries()) await radio(page, LOOK[i], name, true).waitFor()
 }
 
 /** 手元のデータベースを、運営として読み書きする */
@@ -762,6 +802,9 @@ async function second(page, shoot) {
   await reading(page, 'コインは戻りません')
   await reading(page, '手持ち　9枚')
   await page.locator('.painted img').waitFor()
+  const first = ['みみ付き', '青緑', '紫']
+  await choose(page, first)
+  await drawn(page, '.painted .photo, .shapes .photo')
   await shoot('make-second')
   for (let n = 0; n < 6; n++) await lose(page, '/start_set', n === 5)
   await tap(page, 'コイン3枚ではじめる')
@@ -771,10 +814,27 @@ async function second(page, shoot) {
   await tap(page, 'もう1台つくる')
   await reading(page, 'まだ分かりません')
   await reading(page, '二重には、減りません。')
+  await chosen(page, first)
   await shoot('make-second-unsure')
   await tap(page, '確かめる')
   await reading(page, 'どんな1台に？')
   await button(page, 'もどる').last().tap()
+
+  // 始めた組で機械ができ、後から選び直して、開き直しても残る
+  await tap(page, '名前と色と形')
+  await chosen(page, first)
+  const next = ['さんかく屋根', '黄', '水色']
+  await choose(page, next)
+  await drawn(page, '.painted .photo, .shapes .photo')
+  await shoot('make-look')
+  await tap(page, 'これにする')
+  await wait(page, '名前と色と形')
+  await page.reload()
+  await reading(page, 'どんな1台に？')
+  await button(page, 'もどる').last().tap()
+  await tap(page, '名前と色と形')
+  await chosen(page, next)
+  await tap(page, 'もどる')
   await tap(page, 'もどる')
   await tab(page, 'まわす')
   await wait(page, 'コイン 6枚')
@@ -946,7 +1006,7 @@ async function about(page, shoot) {
   assert.ok(me.anonymous && me.freeRoll && me.coins === 0)
   await reading(page, '退会しました。')
   // 前の人の頼み事と同意は、端末に残らない
-  const kept = await page.evaluate(() => ['makes', 'once', 'words-to-ai'].map((key) => localStorage.getItem(key)))
+  const kept = await page.evaluate(() => ['makes', 'once', 'words-and-items-to-ai'].map((key) => localStorage.getItem(key)))
   assert.deepEqual(kept, ['[]', null, null])
   await wait(page, 'コイン 0枚')
   await drawn(page, '.machines button')

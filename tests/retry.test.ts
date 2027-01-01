@@ -13,6 +13,7 @@ import {
   rejects,
   type PlacedSet,
   type User,
+  lookArgs,
 } from './helpers.ts'
 
 const coins = async (user: User) => (await call(user, 'my_state')).coins
@@ -60,9 +61,8 @@ test('start_set は、同じ番号なら引かずに成功する', async () => {
   const user = await registeredUser()
   await giveCoins(user, 3)
   const name = 'せっと'
-  const color = '#22aa88'
-  await call(user, 'start_set', { name, color })
-  const args = { id: randomUUID(), name, color }
+  await call(user, 'start_set', { name, ...lookArgs() })
+  const args = { id: randomUUID(), name, ...lookArgs() }
   await send10(user, 'start_set', args)
   await call(user, 'start_set', { ...args, name: 'べつの名前' })
   assert.equal(await coins(user), 0)
@@ -101,14 +101,14 @@ test('ほかの利用者の番号は断り、何も使わず、中身も返さ�
   await giveCoins(other, 2)
   const [capsule, machine, payout] = [randomUUID(), randomUUID(), randomUUID()]
   await call(owner, 'roll', { id: capsule, machine_id: set.id, pay: 'free' })
-  await call(owner, 'start_set', { id: machine, name: 'せっと', color: '#22aa88' })
+  await call(owner, 'start_set', { id: machine, name: 'せっと', ...lookArgs() })
   await call(owner, 'request_payout', { id: payout, email: 'owner@example.com' })
 
   for (const user of [other, await anonymousUser()]) {
     await rejects(user, 'roll', { id: capsule, machine_id: set.id, pay: 'free' }, 'machine_unavailable')
     assert.deepEqual(await rows('capsules', 'pulled_by', user), [])
   }
-  await rejects(other, 'start_set', { id: machine, name: 'せっと', color: '#22aa88' }, 'invalid_set')
+  await rejects(other, 'start_set', { id: machine, name: 'せっと', ...lookArgs() }, 'invalid_set')
   await rejects(other, 'request_payout', { id: payout, email: 'other@example.com' }, 'payout_too_small')
   assert.equal(await coins(other), 2)
   assert.deepEqual(await rows('sets', 'creator_id', other), [])

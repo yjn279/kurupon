@@ -6,7 +6,7 @@ import { createApi, type Platform } from '../src/lib/api.ts'
 import { ApiError } from '../src/lib/errors.ts'
 import { platform } from '../src/lib/platform.web.ts'
 import { answerFor } from '../scripts/store.ts'
-import { admin, apiUrl, call, giveItem, placeSet, publishableKey, registeredUser } from './helpers.ts'
+import { admin, apiUrl, call, giveItem, placeSet, publishableKey, registeredUser, look } from './helpers.ts'
 
 const stored = new Map<string, string>()
 globalThis.localStorage = {
@@ -31,7 +31,7 @@ function newDevice() {
 
 async function userId() {
   const machine = platform.newId()
-  await lib.startSet(machine, '印', '#ffffff')
+  await lib.startSet(machine, '印', look('#ffffff'))
   const { data } = await admin.from('sets').select('creator_id').eq('id', machine).single()
   return { id: data!.creator_id as string, machine }
 }
@@ -48,7 +48,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   assert.equal(item.owned, 1)
   await fails(lib.roll(platform.newId(), other.id, 'free'), 'free_roll_used')
   await fails(lib.roll(platform.newId(), other.id, 'coin'), 'sign_in_required')
-  await fails(lib.startSet(platform.newId(), '机', '#193fff'), 'sign_in_required')
+  await fails(lib.startSet(platform.newId(), '机', look('#193fff')), 'sign_in_required')
   await fails(lib.makeItem(platform.newId(), other.id, 'たこ焼き'), 'sign_in_required')
   await fails(lib.planSet(platform.newId(), other.id, 'たこ焼き'), 'sign_in_required')
   await fails(lib.buyCoins(1), 'sign_in_required')
@@ -66,7 +66,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   await fails(lib.openCapsule(randomUUID()), 'not_owned')
 
   const set = platform.newId()
-  await lib.startSet(set, '屋台', '#193fff')
+  await lib.startSet(set, '屋台', look('#193fff'))
   const words = ['たこ焼き', '扇風機', 'ラッコ', 'ポスト', '余り']
   const made = []
   for (const word of words) made.push(await lib.makeItem(platform.newId(), set, word))
@@ -81,7 +81,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   await lib.removeItem(made[4].id)
   await lib.saveSet(set, {
     name: '夜の屋台',
-    color: '#ff2145',
+    ...look('#ff2145'),
     items: made.slice(0, 4).map((i) => ({ id: i.id, name: i.name!, secret: false })),
   })
   await lib.submitSet(set)
@@ -91,13 +91,13 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   assert.equal(mine.items.length, 4)
 
   const spent = platform.newId()
-  await lib.startSet(spent, '二台目', '#193fff')
+  await lib.startSet(spent, '二台目', look('#193fff'))
   assert.equal((await lib.getMe()).coins, 6)
   await admin.from('makes').insert(Array.from({ length: 20 }, () => ({ id: randomUUID(), set_id: spent, done_at: new Date().toISOString() })))
   await fails(lib.makeItem(platform.newId(), spent, 'たこ焼き'), 'make_limit')
 
   const planned = platform.newId()
-  await lib.startSet(planned, '三台目', '#193fff')
+  await lib.startSet(planned, '三台目', look('#193fff'))
   const slots = await lib.planSet(platform.newId(), planned, '忍者の7つ道具')
   assert.equal(slots.filter((slot) => !slot.secret).length, 7)
   const hidden = slots.find((slot) => slot.secret)!

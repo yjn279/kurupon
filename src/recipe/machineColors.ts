@@ -6,8 +6,10 @@ export const MACHINE_COLORS = {
   red: '#f5173a',
   orange: '#ff782b',
   lemon: '#ffe51a',
+  green: '#17c653',
   mint: '#43df9d',
   sky: '#31caff',
   blue: '#193fff',
   pink: '#ff80b8',
+  purple: '#8b3dff',
 } as const

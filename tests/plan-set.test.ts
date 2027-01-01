@@ -66,7 +66,7 @@ test('指定した数の席ができ、品はシークレットの別を保っ�
   assert.equal(after.items.length, 10)
   assert.equal(after.makesLeft, 10)
 
-  // 作り直しは、品のシークレットを変えない
+  // 直しても、品のシークレットは変わらない
   const secret = made.at(-1)!.body
   const again = await send(user, 'make-item', { id: randomUUID(), machineId: set.id, words: 'いす', itemId: secret.id })
   assert.equal(again.body.secret, true)

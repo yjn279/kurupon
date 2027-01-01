@@ -37,13 +37,14 @@ class AppTestCase: XCTestCase {
     }
 
     /// 回して出る品は毎回変わるので、決まった品は、手元にある形で端末の控えに書いてから起動する。
-    func launchOwning(_ items: [String]) throws {
+    /// sets には、自分の機械を控えの形（JSON）で書く。
+    func launchOwning(_ items: [String], sets: String = "") throws {
         app.terminate()
         try wipe()
         let capsules = items.map {
             #"{"id":"\#($0)","itemId":"\#($0)","owner":"me","pulled":false,"freeOn":null,"yen":0,"createdAt":"2027-01-01T00:00:00Z","opened":true}"#
         }.joined(separator: ",")
-        let state = #"{"anonymous":true,"sets":[],"capsules":[\#(capsules)],"purchases":[],"trades":[],"makes":{},"payouts":{},"blocked":false,"made":0}"#
+        let state = #"{"anonymous":true,"sets":[\#(sets)],"capsules":[\#(capsules)],"purchases":[],"trades":[],"makes":{},"payouts":{},"blocked":false,"made":0}"#
         let folder = ProcessInfo.processInfo.environment["APP_DATA"]! + "/Documents/SQLite"
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         var database: OpaquePointer?

@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Image, StyleSheet, Text, View } from 'react-native'
-import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Machine, type SetDraft } from '@/lib'
+import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Look, type Machine, type SetDraft } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
 import { Button, Screen, Sheet, Waiting, words } from '@/ui/Controls'
@@ -30,11 +30,11 @@ import {
 } from '@/ui/workshop'
 import { Choice, Writer } from '@/ui/Writer'
 
-/** テーマや言葉を AI に送る前に、1度だけ聞く */
+/** テーマや言葉、直す品を AI に送る前に、1度だけ聞く */
 const consent = {
   title: 'AIに渡します',
-  body: '書いたテーマや言葉は、Anthropic 社の AI に送られて、品の形と名前になります。',
-  note: '送るのは、テーマや言葉だけです。\n名前や住所は、\n書かないでください。',
+  body: '書いたテーマや言葉は、Anthropic 社の AI に送られて、品の形と名前になります。品を直すときは、その品の形と名前も送ります。',
+  note: '送るのは、書いた言葉と、\n直す品の形と名前だけです。\n本名や住所は、\n書かないでください。',
   action: '同意して、つくる',
   back: 'やめておく',
 }
@@ -48,12 +48,18 @@ const failures: Partial<Record<ApiError['code'], [title: string, note: string]>>
   unexpected: ['できたか、分かりません', messages.unexpected + '\nもう一度おしても、使うのは1回分です。'],
 }
 
-/** 書いている物。theme はテーマ、words は品の言葉、name は品名、dress は機械の名前 */
+/** 書いている物。theme はテーマ、words は品の言葉（itemId があれば直し方）、name は品名、dress は機械の名前 */
 type Writing =
   | { kind: 'theme' }
   | { kind: 'words'; itemId?: string; secret?: boolean }
   | { kind: 'name'; itemId: string }
   | { kind: 'dress' }
+
+/** 見た目の項目だけ。画面の部品へは、機械の全部を渡さない */
+const lookOf = ({ color, capsuleColor, shape }: Look): Look => ({ color, capsuleColor, shape })
+
+/** 「名前と色と形」で選んで、まだ保存していない物。機械の番号ごとに持ち、画面を出ても残す */
+const dressing = new Map<string, Look & { name: string }>()
 
 /** 自分の機械。言葉から品を作り、並べて、審査に出す */
 export default function SetScreen() {
@@ -73,9 +79,11 @@ export default function SetScreen() {
   const [theme, setTheme] = useState('')
   /** 定番とシークレットの個数。無ければ、おまかせ */
   const [counts, setCounts] = useState<NonNullable<Job['plan']>>({})
-  /** 直している途中の、機械の名前と色 */
-  const [dress, setDress] = useState<{ name: string; color: string }>()
-  const [sheet, setSheet] = useState<'more' | 'remove' | 'submit'>()
+  /** 直している途中の、機械の名前と色と形 */
+  const [dress, setDress] = useState<Look & { name: string }>()
+  const [sheet, setSheet] = useState<'more' | 'submit'>()
+  /** 消すかを確かめている品の番号 */
+  const [removing, setRemoving] = useState<string>()
   const [busy, setBusy] = useState(false)
   const { data, load, scene, trouble, notice, setNotice } = useLoaded(loadWorkshop)
 
@@ -110,6 +118,7 @@ export default function SetScreen() {
   const { title, lead, ready, end } = standing(machine, jobs)
   const job = jobs.find((one) => one.id === held)
   const item = machine.items.find((one) => one.id === (job ? job.made : held))
+  const doomed = machine.items.find((one) => one.id === removing)
   /** 手に取っている番号。席の品ができて、頼み事が無くなれば、並びに戻る */
   const holding = job || item ? held : undefined
   /** テーマから作っている途中は、ほかの品を足せない */
@@ -144,6 +153,11 @@ export default function SetScreen() {
     setHeld(undefined)
     setWriting(undefined)
   }
+  function restyle(change: Partial<Look & { name: string }>) {
+    const next = { ...dress!, ...change }
+    dressing.set(id, next)
+    setDress(next)
+  }
   function send(said: string, itemId?: string, secret?: boolean) {
     agree()
     if (job && !isOpen(job)) dismiss(job.id)
@@ -159,18 +173,16 @@ export default function SetScreen() {
   }
   /**
    * 並びの全部を保存して、サーバーの答えを見せる。保存できたら true を返す。
-   * 作り直しで変わったばかりの名前を古い物で上書きしないように、直前に取り直した並びから始める
+   * 直して変わったばかりの名前を古い物で上書きしないように、直前に取り直した並びから始める
    */
   async function save(change: (now: SetDraft) => SetDraft) {
     setBusy(true)
     setNotice(undefined)
     const saved = await loadWorkshop()
       .then((all) => {
-        const { name, color, items } = all.find((one) => one.id === id)!
-        return saveSet(
-          id,
-          change({ name, color, items: items.map(({ id, name, secret }) => ({ id, name: name!, secret })) }),
-        )
+        const { name, color, capsuleColor, shape, items } = all.find((one) => one.id === id)!
+        const kept = items.map(({ id, name, secret }) => ({ id, name: name!, secret }))
+        return saveSet(id, change({ name, color, capsuleColor, shape, items: kept }))
       })
       .then(() => true, setNotice)
     await loadWorkshop().catch(setNotice)
@@ -184,8 +196,7 @@ export default function SetScreen() {
     await removeItem(target.id).catch(setNotice)
     await loadWorkshop().catch(setNotice)
     setBusy(false)
-    setSheet(undefined)
-    putBack()
+    setRemoving(undefined)
   }
 
   /** 返事が届かなくても、取り直した機械が審査中なら、出せている */
@@ -204,7 +215,7 @@ export default function SetScreen() {
     if (now && !canEdit(now)) {
       buzz('pop')
       setSheet(undefined)
-      // 並んだ後は作り直せないので、できなかった席は片付ける
+      // 並んだ後は作れないので、できなかった席は片付ける
       jobs.filter((one) => one.state === 'failed').forEach((one) => dismiss(one.id))
     } else setRefusal({ code: failure ?? (now ? undefined : 'machine_unavailable'), unsure: !now })
   }
@@ -218,11 +229,9 @@ export default function SetScreen() {
       }}
     />
   )
-  const again = (words: string, itemId?: string, secret?: boolean) =>
-    write({ kind: 'words', itemId, secret }, words)
   /** できなかった頼み事の、言葉かテーマを書き直す */
   function rewrite({ words, itemId, secret, plan }: Job) {
-    if (!plan) return again(words, itemId, secret)
+    if (!plan) return write({ kind: 'words', itemId, secret }, words)
     setCounts(plan)
     write({ kind: left < SET_MAKES ? 'words' : 'theme' }, words)
   }
@@ -241,7 +250,7 @@ export default function SetScreen() {
                 ref={ref}
                 {...scene}
                 height={height}
-                color={dress?.color ?? machine.color}
+                look={lookOf(dress ?? machine)}
                 sample={sample}
                 painting={!!dress}
                 hand={
@@ -252,7 +261,7 @@ export default function SetScreen() {
                         item: item && !(hatching && writing) ? toScene(item, item.words ? `「${item.words}」` : '') : null,
                         secret: !!item?.secret,
                         capsule: job && {
-                          color: machine.color,
+                          color: machine.capsuleColor,
                           words: job.words,
                           fresh: held === fresh,
                           state: job.state,
@@ -274,12 +283,13 @@ export default function SetScreen() {
                 }
                 editable={editable}
                 onBorn={async () => setBorn(held)}
-                onPaint={async (color) => setDress((now) => now && { ...now, color })}
-                onDress={async () => setDress({ name: machine.name, color: machine.color })}
+                onPaint={async (change) => restyle(change)}
+                onDress={async () => setDress(dressing.get(id) ?? { name: machine.name, ...lookOf(machine) })}
                 onPick={async (seat) => {
                   // 題材を決めている間の席には、まだ見る物が無い
                   if (!jobs.some((one) => one.id === seat && one.plan && isOpen(one))) setHeld(seat)
                 }}
+                onRemove={async (itemId) => setRemoving(itemId)}
                 onAdd={left > 0 ? async () => write({ kind: 'words' }) : undefined}
               />
             )}
@@ -300,20 +310,21 @@ export default function SetScreen() {
               primary
               label="これにする"
               busy={busy}
-              onPress={() => save((now) => ({ ...now, ...dress })).then((saved) => saved && setDress(undefined))}
+              onPress={() =>
+                save((now) => ({ ...now, ...dress })).then((saved) => {
+                  if (!saved) return
+                  dressing.delete(id)
+                  setDress(undefined)
+                })
+              }
             />
           </>
         ) : job && (isOpen(job) || hatching) ? (
-          <>
-            {left > 0 && !batching && (
-              <Button primary label="つぎの品をつくる" onPress={() => write({ kind: 'words' })} />
-            )}
-            {ripe ? (
-              <Button label="できた品を見る" onPress={() => setHeld(ripe.id)} />
-            ) : (
-              <Button label="ならびを見る" onPress={() => setHeld(undefined)} />
-            )}
-          </>
+          ripe ? (
+            <Button label="できた品を見る" onPress={() => setHeld(ripe.id)} />
+          ) : (
+            <Button label="ならびを見る" onPress={() => setHeld(undefined)} />
+          )
         ) : job?.state === 'failed' ? (
           <>
             {reword
@@ -330,7 +341,7 @@ export default function SetScreen() {
           <>
             {editable && (
               <View style={styles.row}>
-                {left > 0 && <Button label="言葉をなおす" onPress={() => again(item.words!, item.id)} />}
+                {left > 0 && <Button label="ここを変える" onPress={() => write({ kind: 'words', itemId: item.id })} />}
                 <Button label="名前" onPress={() => write({ kind: 'name', itemId: item.id }, item.name!)} />
                 <Button label="その他" onPress={() => setSheet('more')} />
               </View>
@@ -342,13 +353,6 @@ export default function SetScreen() {
         ) : editable ? (
           <>
             {left < 1 && !end && <Text style={words.note}>{messages.make_limit}</Text>}
-            {left > 0 && !ready && !batching && (
-              <Button
-                primary={standard < STANDARD.min}
-                label="つぎの品をつくる"
-                onPress={() => write({ kind: 'words' })}
-              />
-            )}
             {end === 'over' && <Button primary label="つくるにもどる" onPress={() => router.dismissTo('/create')} />}
             {end === 'secret' && (
               <Button
@@ -410,17 +414,13 @@ export default function SetScreen() {
       )}
       {writing?.kind === 'words' && (
         <Writer
-          title={writing.itemId ? 'どう、つくりなおす？' : 'なにを、つくる？'}
+          title={writing.itemId ? 'どこを、変える？' : 'なにを、つくる？'}
           value={writing.itemId ? text : draft}
           onChange={writing.itemId ? setText : setDraft}
           max={WORDS_MAX}
-          placeholder="例：正座するタコ"
-          note={
-            writing.itemId
-              ? 'いまの品と、入れ替わります。\nつくりなおすと、1回分使います。'
-              : 'つくると、1回分使います。'
-          }
-          action={writing.itemId ? 'つくりなおす' : 'つくる'}
+          placeholder={writing.itemId ? '例：ふたが開くようにする' : '例：正座するタコ'}
+          note={writing.itemId ? 'いまの品が直ります。\n1回分使います。' : 'つくると、1回分使います。'}
+          action={writing.itemId ? 'これで直す' : 'つくる'}
           tools={<Left count={left} />}
           confirm={agreed() ? undefined : consent}
           onDone={(said) => send(said, writing.itemId, writing.secret)}
@@ -443,7 +443,7 @@ export default function SetScreen() {
           action="これにする"
           onDone={(name) => {
             setWriting(undefined)
-            if (writing.kind === 'dress') setDress((now) => now && { ...now, name })
+            if (writing.kind === 'dress') restyle({ name })
             else
               void revise(
                 machine.items.find((one) => one.id === writing.itemId)!,
@@ -454,38 +454,34 @@ export default function SetScreen() {
         />
       )}
 
-      {(sheet === 'more' || sheet === 'remove') && item && (
-        <Sheet title={sheet === 'more' ? item.name! : 'はずしますか？'} busy={busy} close={() => setSheet(undefined)}>
-          {sheet === 'more' ? (
-            <>
-              <Button
-                label={item.secret ? '定番にもどす' : 'シークレットにする（3%）'}
-                disabled={busy}
-                onPress={() => revise(item, { secret: !item.secret }).then(() => setSheet(undefined))}
-              />
-              {!item.secret && item !== machine.items[0] && (
-                <Button
-                  label="いちばん前にして、窓にかざる"
-                  disabled={busy}
-                  onPress={() =>
-                    save((now) => ({
-                      ...now,
-                      items: [...now.items].sort((a, b) => Number(b.id === item.id) - Number(a.id === item.id)),
-                    })).then(() => setSheet(undefined))
-                  }
-                />
-              )}
-              <Button label="機械からはずす" disabled={busy} onPress={() => setSheet('remove')} />
-            </>
-          ) : (
-            <>
-              <Text style={words.body}>
-                この品は、もどせません。{'\n'}つくった1回も、もどりません。
-                {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
-              </Text>
-              <Button primary erase label="はずす" busy={busy} onPress={() => remove(item)} />
-            </>
+      {sheet === 'more' && item && (
+        <Sheet title={item.name!} busy={busy} close={() => setSheet(undefined)}>
+          <Button
+            label={item.secret ? '定番にもどす' : 'シークレットにする（3%）'}
+            disabled={busy}
+            onPress={() => revise(item, { secret: !item.secret }).then(() => setSheet(undefined))}
+          />
+          {!item.secret && item !== machine.items[0] && (
+            <Button
+              label="いちばん前にして、窓にかざる"
+              disabled={busy}
+              onPress={() =>
+                save((now) => ({
+                  ...now,
+                  items: [...now.items].sort((a, b) => Number(b.id === item.id) - Number(a.id === item.id)),
+                })).then(() => setSheet(undefined))
+              }
+            />
           )}
+        </Sheet>
+      )}
+      {doomed && (
+        <Sheet title="はずしますか？" busy={busy} close={() => setRemoving(undefined)}>
+          <Text style={words.body}>
+            「{doomed.name}」は、もどせません。{'\n'}つくった1回も、もどりません。
+            {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
+          </Text>
+          <Button primary erase label="はずす" busy={busy} onPress={() => remove(doomed)} />
         </Sheet>
       )}
       {sheet === 'submit' && (
@@ -535,7 +531,7 @@ function odds({ items }: Machine) {
   return [...line(false, '定番'), ...line(true, 'シークレット')].join('　　')
 }
 
-/** 機械の中の席。作り直している品の席には、カプセルが着く */
+/** 機械の中の席。直している品の席には、カプセルが着く */
 function seatsOf(machine: Machine, jobs: Job[]) {
   const capsule = ({ id, state, plan }: Job) => ({
     id,

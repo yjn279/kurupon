@@ -13,6 +13,12 @@ export const PAYOUT_MIN_YEN = 3000
 export const WORDS_MAX = 60
 /** テーマからまとめて作るのに要る残りの回数。1台分の最大（定番8とシークレット2） */
 export const SET_MAKES = 10
+/** 機械の屋根の形。しかく、まるやね、さんかく屋根、みみ付き */
+export const SHAPES = ['box', 'dome', 'gable', 'ears'] as const
+export type Shape = (typeof SHAPES)[number]
+
+/** 機械の見た目。色は6桁の色 */
+export type Look = { color: string; capsuleColor: string; shape: Shape }
 
 export type Item = {
   id: string
@@ -32,10 +38,9 @@ export type Item = {
   offered: number
 }
 
-export type Machine = {
+export type Machine = Look & {
   id: string
   name: string
-  color: string
   /** 題材を決めたテーマ。自分の機械のときだけ */
   theme: string | null
   official: boolean
@@ -49,7 +54,7 @@ export type Machine = {
   items: Item[]
 }
 
-export type Capsule = { id: string; machineId: string; machineName: string; color: string; createdAt: string }
+export type Capsule = { id: string; machineId: string; machineName: string; /** カプセルの色 */ color: string; createdAt: string }
 
 /** done は、自分が出して成立し、まだ見ていない物 */
 export type Trade = { id: string; mine: boolean; give: Item; want: Item; canAccept: boolean; done: boolean }
@@ -70,4 +75,4 @@ export type Me = {
   payableYen: number
 }
 
-export type SetDraft = { name: string; color: string; items: { id: string; name: string; secret: boolean }[] }
+export type SetDraft = Look & { name: string; items: { id: string; name: string; secret: boolean }[] }

@@ -417,7 +417,11 @@ void main(){
 
     // 品がまん中に収まるように切り取る
     stand(yaw, pitch)
+    // 機械の屋根の飾り（crown）は数えず、どの形の機械も同じ範囲で撮る
+    const crown = model.live.crown?.[0]
+    if (crown) crown.visible = false
     const rest = edges(vertices(object))
+    if (crown) crown.visible = true
     const middle = { x: (rest.left + rest.right) / 2, y: (rest.bottom + rest.top) / 2 }
     const half = Math.max(rest.right - rest.left, rest.top - rest.bottom) / zoom / 2
     const center = { ...middle }

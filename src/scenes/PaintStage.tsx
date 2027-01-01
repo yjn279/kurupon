@@ -1,18 +1,18 @@
 'use dom'
 
-import type { Recipe } from '@/lib'
+import type { Look, Recipe } from '@/lib'
 import { stageCss } from '@/ui/theme'
 import { useLive, type Common } from './live'
 import { Paint, paintCss } from './Paint'
 import { Pictures } from './Picture'
 
 type Props = Common & {
-  paint: string
+  look: Look
   sample: Recipe
-  onPaint: (color: string) => Promise<void>
+  onPaint: (change: Partial<Look>) => Promise<void>
 }
 
-/** 作り始める機械の色を選ぶ */
+/** 作り始める機械の見た目を選ぶ */
 export default function PaintStage(props: Props) {
   const { feel, fail, touched } = useLive(props)
   return (
@@ -20,11 +20,11 @@ export default function PaintStage(props: Props) {
       <style>{stageCss + paintCss}</style>
       <div className="play" style={{ height: props.height }} {...touched}>
         <Paint
-          paint={props.paint}
+          look={props.look}
           sample={props.sample}
-          onPaint={(color) => {
+          onPaint={(change) => {
             feel('tick')
-            void props.onPaint(color).catch(fail)
+            void props.onPaint(change).catch(fail)
           }}
         />
       </div>

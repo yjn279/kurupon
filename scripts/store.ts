@@ -244,6 +244,21 @@ export function answerFor(words: string): { name: string; recipe: Recipe } {
   return { name: [...subject].slice(0, 20).join('') || design.name, recipe }
 }
 
+/** 直す依頼の答え。品名はそのままで、設計図の最初の色を替える。仕掛けの無い設計図には足す */
+export function editFor({ name, recipe }: { name: string; recipe: Recipe }): { name: string; recipe: Recipe } {
+  const { touch, stroke, acts = [{ do: 'squish' as const }], ...rest } = recipe
+  const still = <Placed extends { go?: unknown }>({ go, ...placed }: Placed) => placed
+  const ink = (['lemon', 'violet', 'leaf'] as const).find((ink) => recipe.paint.every((paint) => paint.ink !== ink))!
+  const paint = recipe.paint.map((paint, i) => (i ? paint : { ...paint, ink }))
+  return { name, recipe: { ...rest, paint, groups: rest.groups.map(still), parts: rest.parts.map(still), acts } }
+}
+
+/** 依頼に書かれた利用者の言葉。直す依頼では、今の品の後ろに置かれる */
+export const saidIn = ({ messages }: { messages: { content: string | { text: string }[] }[] }) => {
+  const { content } = messages.at(-1)!
+  return typeof content === 'string' ? content : content.at(-1)!.text
+}
+
 // 言葉の印と、その stop_reason
 const STOP_REASONS = {
   '[refusal]': 'refusal',
@@ -285,11 +300,12 @@ async function messages(body: string, request: IncomingMessage) {
   }
   const sent = JSON.parse(body)
   asked.push(sent)
-  const words: string = sent.messages.at(-1).content
+  const words = saidIn(sent)
+  const { content } = sent.messages.at(-1)
   const has = (mark: string) => words.includes(mark)
   if (has('[混雑]')) throw new Refused('overloaded_error', 529)
   // 同じ言葉の1回目だけ答えない
-  const first = () => asked.filter((body: any) => body.messages.at(-1).content === words).length === 1
+  const first = () => asked.filter((body: any) => saidIn(body) === words).length === 1
   if (has('[一度混雑]') && first()) throw new Refused('overloaded_error', 529)
   if (has('[切断]')) request.socket.destroy()
   if (has('[無応答]')) await new Promise(() => {})
@@ -298,7 +314,7 @@ async function messages(body: string, request: IncomingMessage) {
   // 答えの形で、題材決めと品作りを見分ける
   const planning = 'slots' in sent.output_config.format.schema.properties
   const item = () => {
-    const made = answerFor(words)
+    const made = typeof content === 'string' ? answerFor(words) : editFor(JSON.parse(content[0].text))
     return {
       refused: false,
       name: has('[長い名前]') ? 'あ'.repeat(21) : made.name,
@@ -334,7 +350,7 @@ async function messages(body: string, request: IncomingMessage) {
 // POST /auth/token、/auth/revoke は Apple と同じ形。認可コードに [交換失敗] か [取消失敗] があれば、そこで断る
 // /auth/token の id_token の sub は、認可コードの # より前
 // GET /auth/revoked → 取り消したトークン
-// POST /v1/messages は Claude API と同じ形。言葉に [断る] があれば AI が断る印、[形式] があれば決まりに合わない設計図、[仕掛けなし] があれば仕掛けの無い設計図、
+// POST /v1/messages は Claude API と同じ形。直す依頼には、受け取った品名のまま、設計図の色を替えて返す。言葉に [断る] があれば AI が断る印、[形式] があれば決まりに合わない設計図、[仕掛けなし] があれば仕掛けの無い設計図、
 // [長い名前] があれば長すぎる品名、[一度混雑] は同じ言葉の1回目だけ 529。題材決めの依頼には席の一覧を答え、[定番N]、[シークレットN] はその個数、
 // [重なり]、[空の題材]、[長い題材] は決まりに合わない題材、[一席混雑] は2席目の題材に [一度混雑] を付ける。STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
 // GET /v1/messages → 受け取った依頼の本文
