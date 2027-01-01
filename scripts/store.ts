@@ -498,6 +498,7 @@ export async function startStore() {
       APPLE_PRIVATE_KEY: generated.signInKey,
       ANTHROPIC_API_KEY: ANTHROPIC_KEY,
       ANTHROPIC_BASE_URL: url,
+      OPERATOR_KEY: 'test-operator-key',
     },
     close: () => {
       server.closeAllConnections()

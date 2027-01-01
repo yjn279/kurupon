@@ -11,7 +11,7 @@
     "server:cf": "WRANGLER_SEND_METRICS=false node scripts/server-cf.ts",
     "store": "node scripts/store.ts",
     "demo": "node scripts/demo.ts",
-    "review": "node scripts/review.ts",
+    "review": "node --env-file-if-exists=.env scripts/review.ts",
     "walk": "node tests/walk.cjs"
   },
   "dependencies": {

@@ -5,6 +5,7 @@ declare global {
     APPLE_KEY_ID?: string
     APPLE_PRIVATE_KEY?: string
     ANTHROPIC_API_KEY?: string
+    OPERATOR_KEY?: string
   }
 }
 

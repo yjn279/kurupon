@@ -7,6 +7,7 @@ import { newToken, sessionUser, startAnonymous, tokenHash, type User } from './a
 import { migrate } from './db.ts'
 import { ApiError } from './errors.ts'
 import { aiClient, answer, beginItem, beginPlan, type Begin } from './makes.ts'
+import { pendingSets, requireOperator } from './ops.ts'
 import { confirmPurchase, refundPurchase } from './purchases.ts'
 import { rpc } from './rpc/index.ts'
 
@@ -30,6 +31,11 @@ export class Main extends DurableObject<Env> {
 
   private async route(request: Request): Promise<unknown> {
     const { pathname } = new URL(request.url)
+    // 運営の鍵はヘッダーで受ける。利用者のトークンでは通らない
+    if (request.method === 'GET' && pathname === '/ops/pending') {
+      await requireOperator(this.env, request)
+      return pendingSets(this.ctx.storage.sql)
+    }
     if (request.method === 'POST') {
       if (pathname === '/auth/anonymous') return startAnonymous(this.ctx.storage)
       if (pathname === '/auth/nonce') return this.nonce(request)
