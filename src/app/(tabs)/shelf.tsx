@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { listCapsules, myMachines, listTrades, type Capsule } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
 import { takeArrival } from '@/ui/arrival'
-import { Button } from '@/ui/Controls'
 import { toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { useSwapped } from '@/ui/swapped'
@@ -34,19 +33,20 @@ export default function Shelf() {
     ? machines.filter(({ official, status }) => official && status === 'live').slice(0, 1)
     : machines.filter(({ items }) => items.some((item) => item.owned))
   return (
-    <View style={{ flex: 1, paddingTop: top + space.medium, paddingBottom: bottom }}>
+    <View style={{ flex: 1, paddingTop: top + space.medium }}>
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
           <ItemsStage
             {...scene}
             {...swapped}
             height={height}
+            under={bottom}
             title={owned ? 'うちのみんな' : 'まだ、からっぽ'}
             lead={
               owned
                 ? `ぜんぶで${owned}個`
                 : empty
-                  ? '最初の1個を、迎えにいきませんか'
+                  ? '影をタップすると、\n最初の1個を迎えにいけます'
                   : 'カプセルの中で、だれかが待っています'
             }
             capsules={piles(capsules)}
@@ -71,11 +71,6 @@ export default function Shelf() {
           />
         )}
       </View>
-      {empty && (
-        <View style={{ padding: space.side }}>
-          <Button primary label="まわしにいく" onPress={() => router.navigate('/')} />
-        </View>
-      )}
       {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
   )
