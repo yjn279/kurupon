@@ -4,9 +4,11 @@
   "type": "module",
   "main": "expo-router/entry",
   "scripts": {
-    "typecheck": "tsc",
+    "typecheck": "wrangler types server/worker-configuration.d.ts --config server/wrangler.json && tsc && tsc -p server",
     "test": "node --test --test-concurrency=12 \"tests/*.test.ts\"",
+    "test:cf": "node --test --test-concurrency=12 \"tests/cf/*.test.ts\"",
     "server": "node scripts/server.ts",
+    "server:cf": "node scripts/server-cf.ts",
     "store": "node scripts/store.ts",
     "demo": "node scripts/demo.ts",
     "review": "node scripts/review.ts",
@@ -41,6 +43,7 @@
     "@types/three": "~0.188.0",
     "reflect-metadata": "0.2.2",
     "supabase": "3.8.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "wrangler": "4.177.0"
   }
 }

@@ -4,6 +4,8 @@ dist/
 ios/
 android/
 expo-env.d.ts
+.wrangler/
+server/worker-configuration.d.ts
 
 # 設定と鍵
 .env
