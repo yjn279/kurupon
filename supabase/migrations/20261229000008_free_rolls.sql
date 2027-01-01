@@ -1,5 +1,5 @@
--- 無料の回数。初めて回した日を1日目として、1日目は3回、2日目と3日目は2回、4日目からは1回。
--- 回した日が7の倍数になる日は1回多い
+-- 無料の回数。初めて回した日を1日目として、1日目は10回、2日目と3日目は5回、4日目から7日目は3回、
+-- 8日目からは1回。回した日が7の倍数になる日は1回多い
 
 -- その日の何回目の無料か。無料で回した記録は、必ず番号を持つ
 alter table public.capsules add column free_no int check (free_no > 0);
@@ -28,7 +28,7 @@ return (
   )
   select jsonb_build_object(
     'freeRolls', greatest(
-      case when day = 1 then 3 when day <= 3 then 2 else 1 end + ((past + 1) % 7 = 0)::int - used,
+      case when day = 1 then 10 when day <= 3 then 5 when day <= 7 then 3 else 1 end + ((past + 1) % 7 = 0)::int - used,
       0
     ),
     'stamps', case when (past + 1) % 7 = 0 then 7 else (past + rolled::int) % 7 end
@@ -43,7 +43,6 @@ as $$
     'anonymous', (auth.jwt() ->> 'is_anonymous')::boolean,
     'coins', public.coin_balance(auth.uid()),
     'coinYenLeft', public.coin_yen_left(auth.uid()),
-    'nextSetCoins', public.next_set_coins(auth.uid()),
     'earnedYen', public.earned_yen(auth.uid()),
     'payableYen', public.payable_yen(auth.uid())
   ) || public.free_state(auth.uid())

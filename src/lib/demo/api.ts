@@ -174,9 +174,9 @@ export function createApi(platform: Platform) {
   const stored = localStorage.getItem(KEY)
   let state: State = stored ? JSON.parse(stored) : initial()
   const save = () => localStorage.setItem(KEY, JSON.stringify(state))
-  // 端末に残ったセットに無い項目を足す。払った枚数は1台目が0枚、ほかが1枚。カプセルは機械の色、形は box
-  state.sets.forEach((set, i) => {
-    set.paidCoins ??= i ? 1 : 0
+  // 端末に残ったセットに無い項目を足す。カプセルは機械の色、形は box
+  state.sets.forEach((set) => {
+    set.paidCoins ??= 0
     set.capsuleColor ??= set.color
     set.shape ??= 'box'
   })
@@ -281,14 +281,11 @@ export function createApi(platform: Platform) {
     sum(state.capsules.filter((c) => findItem(c.itemId)?.set.creator === 'me').map((c) => c.yen))
   const payableYen = () => earnedYen() - sum(Object.values(state.payouts))
 
-  const nextSetCoins = () => (state.sets.length ? SET_COINS : 0)
-
   const getMe = (): Me => ({
     anonymous: state.anonymous,
     coins: coins(),
     ...free(),
     coinYenLeft: coinYenLeft(),
-    nextSetCoins: nextSetCoins(),
     earnedYen: earnedYen(),
     payableYen: payableYen(),
   })
@@ -423,9 +420,8 @@ export function createApi(platform: Platform) {
     if (state.sets.some((s) => s.id === id)) return
     const look = { color, capsuleColor, shape }
     if (fixedSets.some((s) => s.id === id) || !validLabel(name, look)) fail('invalid_set')
-    const paidCoins = nextSetCoins()
-    if (paidCoins && coins() < paidCoins) fail('not_enough_coins')
-    state.sets.push({ id, creator: 'me', name, ...look, status: 'draft', createdAt: now(), items: [], paidCoins })
+    if (coins() < SET_COINS) fail('not_enough_coins')
+    state.sets.push({ id, creator: 'me', name, ...look, status: 'draft', createdAt: now(), items: [], paidCoins: SET_COINS })
   }
 
   /** AI が無いので、題材はテーマに番号を付けた物。おまかせは定番6個とシークレット1個 */

@@ -42,7 +42,7 @@ test('roll は、同じ番号なら何も引かず同じカプセルを返す', 
     assert.deepEqual(await call(user, 'roll', { ...args, machine_id: other.id }), capsule)
   }
   assert.equal(await coins(user), 1)
-  assert.equal((await call(user, 'my_state')).freeRolls, 2)
+  assert.equal((await call(user, 'my_state')).freeRolls, 9)
   assert.equal((await rows('capsules', 'pulled_by', user)).length, 2)
 })
 
@@ -62,12 +62,11 @@ test('start_set は、同じ番号なら引かずに成功する', async () => {
   const user = await registeredUser()
   await giveCoins(user, 3)
   const name = 'せっと'
-  await call(user, 'start_set', { name, ...lookArgs() })
   const args = { id: randomUUID(), name, ...lookArgs() }
   await send10(user, 'start_set', args)
   await call(user, 'start_set', { ...args, name: 'べつの名前' })
   assert.equal(await coins(user), 0)
-  assert.equal((await rows('sets', 'creator_id', user)).length, 2)
+  assert.equal((await rows('sets', 'creator_id', user)).length, 1)
 })
 
 /** 40円の収益を count 回分 */

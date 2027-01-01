@@ -17,6 +17,17 @@ final class KuruponUITests: AppTestCase {
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to))
     }
 
+    /// コインが無いので、買う画面でサインインして10枚を買ってから、機械を始める。
+    func buyAndStart() {
+        let ten = button(containing: "1,000円")
+        tap(button("コインを買う"))
+        signIn(then: ten)
+        tap(ten)
+        tap(app.alerts.firstMatch.buttons["受け取る"])
+        waitForShopToClose()
+        tap(button("コイン3枚ではじめる"), then: text("どんな1台に"), "コイン3枚ではじめる → テーマの画面")
+    }
+
     /// 名前に machine を含む機械を無料で 1 回まわして開け、品の画面まで。shots を渡すと、その文字を頭に付けて各段を撮る。
     func rollFree(_ machine: String = "いろいろなカエル", shots: String? = nil) {
         func record(_ step: String) {
@@ -152,8 +163,7 @@ final class KuruponUITests: AppTestCase {
     func test2Create() throws {
         executionTimeAllowance = 600
         try launchFresh()
-        let start = button("無料ではじめる")
-        tap(tab("つくる"), then: start, "つくるのタブ → 色と形を選ぶ画面")
+        tap(tab("つくる"), then: button("コインを買う"), "つくるのタブ → 色と形を選ぶ画面")
         // 緑と水色はカプセルの色にだけ、青緑は機械の色にだけある名前
         tap(element("まるやね"))
         tap(element("青緑"))
@@ -170,8 +180,7 @@ final class KuruponUITests: AppTestCase {
         name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + "雨やどり商店")
         shot("2-02-name")
         tap(button("これにする"))
-        tap(start)
-        signIn(then: text("どんな1台に"))
+        buyAndStart()
         // テーマを1つ書くと、1台分ができる
         writeTheme("お風呂セット")
         shot("2-03-theme")
@@ -425,12 +434,13 @@ final class KuruponUITests: AppTestCase {
 
     /// 無料を使い切ると、機械の画面と「つくる」でコインを買えて、元の画面にもどる。
     func test6Shop() throws {
+        executionTimeAllowance = 600
         try launchFresh()
         let ticket = { (left: Int, days: Int) in self.element("きょうの無料、あと\(left)回。あと\(days)日で1回ふえます") }
-        wait(ticket(3, 7))
-        // 初めての日の無料は3回。回すごとに札のコインが減り、たまった日数は1日ぶんだけ増える
-        for left in [2, 1, 0] {
-            if left < 2 {
+        wait(ticket(10, 7))
+        // 初めての日の無料は10回。回すごとに札の数が減り、たまった日数は1日ぶんだけ増える
+        for left in (0...9).reversed() {
+            if left < 9 {
                 tap(button("もう一度まわす"))
                 tap(button("もどる"))
             }
@@ -459,11 +469,7 @@ final class KuruponUITests: AppTestCase {
         tap(turn, then: button("カプセルを取り出す"), "取っ手をまわす → カプセルが出る（買った後）")
         shot("6-04-machine-dropped")
         tap(button("もどる"))
-        tap(tab("つくる"), then: button("無料ではじめる"), "つくるのタブ → 色を選ぶ画面（買った後）")
-        tap(button("無料ではじめる"))
-        tap(button("もどる"))
-        tap(button("もどる"))
-        tap(button("もう1台つくる"))
+        tap(tab("つくる"), then: buy, "つくるのタブ → 色を選ぶ画面（買った後）")
         tap(buy)
         let ten = button(containing: "1,000円")
         tap(ten)
@@ -564,13 +570,11 @@ final class KuruponUITests: AppTestCase {
         waitUntil("離した後、へこみが戻った絵（音の出力の固まりより長く待っても戻らないので、アプリの不具合）") { same(pixels(), before) }
     }
 
-    /// 個数を指定してまとめて作り、審査に出すまでの押した回数を残す。2台目は3枚かかる。
+    /// 個数を指定してまとめて作り、審査に出すまでの押した回数を残す。もう1台も3枚かかる。
     func test9Counts() throws {
         try launchFresh()
-        let start = button("無料ではじめる")
-        tap(tab("つくる"), then: start, "つくるのタブ → 色を選ぶ画面")
-        tap(start)
-        signIn(then: text("どんな1台に"))
+        tap(tab("つくる"), then: button("コインを買う"), "つくるのタブ → 色を選ぶ画面")
+        buyAndStart()
         writeTheme("文房具の7つ道具")
         let before = taps
         tap(button("定番 8"))
@@ -590,10 +594,10 @@ final class KuruponUITests: AppTestCase {
         submit("定番8種と、シークレット2種", shot: "9-04-submit")
         noteTaps("テーマの画面から審査に出すまで（個数を指定し、同意を含む）", since: before)
 
-        tap(button("もどる"), then: text("うちの機械"), "もどる → うちの機械（2台目の前）")
-        tap(button("もう1台つくる"), then: button("コインを買う"), "もう1台つくる → 値段")
+        tap(button("もどる"), then: text("うちの機械"), "もどる → うちの機械（もう1台の前）")
+        tap(button("もう1台つくる"), then: button("コイン3枚ではじめる"), "もう1台つくる → 値段")
         wait(text("コイン3枚（300円）"))
-        wait(text("あと3枚"))
+        wait(text("手持ち　7枚"))
         shot("9-05-second")
     }
 

@@ -108,7 +108,7 @@ async function machines(page, shoot) {
     return count
   })
   assert.equal(blank, 0)
-  await page.getByLabel('きょうの無料、あと3回。あと7日で1回ふえます', { exact: true }).waitFor()
+  await page.getByLabel('きょうの無料、あと10回。あと7日で1回ふえます', { exact: true }).waitFor()
   await shoot('machines')
 }
 
@@ -155,7 +155,7 @@ async function turning(browser, page, shoot, errors) {
   }
 }
 
-/** 作る側の始まり。無料の回で棚に品を1個持ち、本登録して、コインを9枚持つ。買えると、買う所は閉じる */
+/** 作る側の始まり。無料の回で棚に品を1個持つ。「つくる」はコインが足りないので、買う画面で本登録して買い、12枚持つ。買えると、買う所は閉じる */
 async function register(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(URL)
@@ -168,9 +168,14 @@ async function register(page) {
   await tap(page, 'たなへ')
   await tab(page, 'まわす')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  for (let coins = 0; coins < 9; coins++) {
+  await tab(page, 'つくる')
+  await tap(page, 'コインを買う')
+  await tap(page, 'Appleでサインイン')
+  await tap(page, '1枚　100円')
+  await reading(page, '手持ち　1枚（あと2枚）')
+  await tab(page, 'まわす')
+  for (let coins = 1; coins < 12; coins++) {
     await tap(page, `コイン ${coins}枚`)
-    if (!coins) await tap(page, 'Appleでサインイン')
     await tap(page, '1枚　100円')
     await wait(page, `コイン ${coins + 1}枚`)
   }
@@ -374,8 +379,8 @@ async function byHand(page, shoot) {
 }
 
 async function shop(page, shoot) {
-  // 初めての日の無料は3回。残りの2回を回してから、コインへ進む
-  for (let n = 0; n < 2; n++) {
+  // 初めての日の無料は10回。残りの9回を回してから、コインへ進む
+  for (let n = 0; n < 9; n++) {
     await tap(page, 'もう一度まわす')
     await tap(page, '無料コインを入れる')
     await tap(page, '取っ手をまわす')
@@ -450,7 +455,7 @@ async function resume(page, shoot) {
   await tap(page, 'もう一度あける')
   await wait(page, 'さわる')
   await tap(page, 'たなへ')
-  await reading(page, 'ぜんぶで4個')
+  await reading(page, 'ぜんぶで11個')
   await page.getByText('あけていないカプセル').waitFor({ state: 'hidden' })
   await drawn(page, '.toy')
   await shoot('shelf')
@@ -684,7 +689,7 @@ async function create(page, shoot, errors) {
   await chosen(page, ['まるやね', '赤', '黄'])
   await drawn(page, '.painted .photo, .shapes .photo')
   await shoot('make-start')
-  await tap(page, '無料ではじめる')
+  await tap(page, 'コイン3枚ではじめる')
   // 始めた機械はテーマから書ける。1品ずつ作る入口は、空いた席
   await reading(page, 'どんな1台に？')
   const machine = new global.URL(page.url()).pathname.split('/').at(-1)
@@ -868,7 +873,7 @@ async function review(page, shoot, machine) {
   await tab(page, 'つくる')
 }
 
-/** 2台目はコイン3枚。始まったか分からないまま戻り、もう一度始めても、3枚で1台 */
+/** もう1台もコイン3枚。始まったか分からないまま戻り、もう一度始めても、3枚で1台 */
 async function second(page, shoot) {
   await tap(page, 'もう1台つくる')
   await reading(page, 'コイン3枚（300円）')
@@ -1020,7 +1025,7 @@ async function stamped(page, shoot) {
     }
   })
   await database('capsules', (capsules) => capsules.insert(rows))
-  const ticket = page.getByLabel('きょうの無料、あと2回。きょうは1回ふえています', { exact: true })
+  const ticket = page.getByLabel('きょうの無料、あと4回。きょうは1回ふえています', { exact: true })
   // 一覧は、開き直すと取り直す
   await tab(page, 'たな')
   await tab(page, 'まわす')
@@ -1112,7 +1117,7 @@ async function about(page, shoot) {
   )
   await tap(page, '退会する')
   const me = await (await fresh).json()
-  assert.ok(me.anonymous && me.freeRolls === 3 && me.coins === 0)
+  assert.ok(me.anonymous && me.freeRolls === 10 && me.coins === 0)
   await reading(page, '退会しました。')
   // 前の人の頼み事と同意は、端末に残らない
   const kept = await page.evaluate(() => ['makes', 'once', 'words-items-and-names-to-ai'].map((key) => localStorage.getItem(key)))

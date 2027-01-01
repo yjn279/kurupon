@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { COIN_YEN, startSet, type ApiError, type Look } from '@/lib'
+import { COIN_YEN, SET_COINS, startSet, type ApiError, type Look } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import { randomLook } from '@/recipe/looks'
 import MachinesStage from '@/scenes/MachinesStage'
@@ -15,13 +15,13 @@ import { messages } from '@/ui/messages'
 import { useOnce } from '@/ui/reply'
 import { useSession } from '@/ui/session'
 import { brief, MAKES, NAME_MAX, STANDARD } from '@/ui/sets'
-import { Shop, SignIn } from '@/ui/Shop'
+import { Shop } from '@/ui/Shop'
 import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { loadWorkshop, useWorkshop } from '@/ui/workshop'
 import { Writer } from '@/ui/Writer'
 
-/** 自分の機械の並び。1台も無ければ、そのまま1台目を作り始める */
+/** 自分の機械の並び。1台も無ければ、そのまま作り始める画面を出す */
 export default function Create() {
   const { top } = useSafeAreaInsets()
   const { me, refreshMe } = useSession()
@@ -45,7 +45,7 @@ export default function Create() {
           setStarting(false)
           setDraft(newDraft())
         }}
-        onSignedIn={() => {
+        onShopClosed={() => {
           setStarting(true)
           void load()
         }}
@@ -104,7 +104,7 @@ function Start({
   draft,
   onDraft,
   onStarted,
-  onSignedIn,
+  onShopClosed,
   scene,
   notice,
   onError,
@@ -115,7 +115,8 @@ function Start({
   draft: Draft
   onDraft: (draft: Draft) => void
   onStarted: () => void
-  onSignedIn: () => void
+  /** 買う画面では、本登録もできる。閉じたら、うちの機械を読み直す */
+  onShopClosed: () => void
   scene: ReturnType<typeof useLoaded>['scene']
   /** 取り直せなかった訳 */
   notice?: ApiError
@@ -132,7 +133,7 @@ function Start({
     if (starting.kept) onDraft(starting.kept)
   }, [])
   const [height, setHeight] = useState(0)
-  const [sheet, setSheet] = useState<'sign-in' | 'shop'>()
+  const [shop, setShop] = useState(false)
   /** この画面が見えているか */
   const here = useRef(false)
   useFocusEffect(
@@ -143,16 +144,10 @@ function Start({
       }
     }, []),
   )
-  const free = me.nextSetCoins === 0
-  const short = !free && me.coins < me.nextSetCoins
-  /** 値段のほかに、伝えることが無い */
-  const plain = !starting.unsure && !starting.error && !notice
+  const short = me.coins < SET_COINS
 
   async function start() {
-    if (!starting.unsure) {
-      if (me.anonymous) return setSheet('sign-in')
-      if (short) return setSheet('shop')
-    }
+    if (!starting.unsure && short) return setShop(true)
     const id = await starting.run(draft)
     if (!id) return
     // 待っている間に離れた人は動かさず、知らせだけを出す
@@ -161,14 +156,6 @@ function Start({
     onStarted()
     await Promise.all([refreshMe(), loadWorkshop()]).catch(onError)
   }
-  /** 本登録から戻った。値段が変わっていなければ、そのまま始める */
-  const [signedIn, setSignedIn] = useState(false)
-  useEffect(() => {
-    if (!signedIn || me.anonymous) return
-    setSignedIn(false)
-    if (free) void start()
-  }, [signedIn, me])
-
   return (
     <View style={{ flex: 1, paddingTop: top + space.medium }}>
       <View style={[styles.row, { paddingRight: space.side, paddingLeft: onBack ? 0 : space.side }]}>
@@ -199,38 +186,23 @@ function Start({
       </View>
       <View style={styles.foot}>
         <Button label={`${name}　なおす`} disabled={!!starting.kept} onPress={() => setText(name)} />
-        <View style={styles.price}>
-          {plain && free && <View style={styles.dot} />}
-          <Text style={words.note} accessibilityLiveRegion="polite">
-            {starting.unsure
-              ? (starting.error ? messages[starting.error.code] : '返事が、届いていません。') +
-                '\n始まったかどうか、まだ分かりません。' +
-                (starting.busy
-                  ? '\nつながったら、確かめます。'
-                  : free
-                    ? '\nもう一度おしても、1台だけです。'
-                    : `\nまだなら、コイン${me.nextSetCoins}枚で始まります。\n二重には、減りません。`)
-              : starting.error
-                ? messages[starting.error.code] + '\nまだ始まっていません。\nコインも減っていません。'
-                : notice
-                  ? messages[notice.code]
-                  : free
-                    ? `1台目は、無料です\n${MAKES}回まで作れます`
-                    : `コイン${me.nextSetCoins}枚（${yen(COIN_YEN * me.nextSetCoins)}）で、${MAKES}回まで作れます。\nはじめたら、コインは戻りません。\n手持ち　${me.coins}枚${short ? `（あと${me.nextSetCoins - me.coins}枚）` : ''}`}
-          </Text>
-        </View>
+        <Text style={[words.note, styles.price]} accessibilityLiveRegion="polite">
+          {starting.unsure
+            ? (starting.error ? messages[starting.error.code] : '返事が、届いていません。') +
+              '\n始まったかどうか、まだ分かりません。' +
+              (starting.busy
+                ? '\nつながったら、確かめます。'
+                : `\nまだなら、コイン${SET_COINS}枚で始まります。\n二重には、減りません。`)
+            : starting.error
+              ? messages[starting.error.code] + '\nまだ始まっていません。\nコインも減っていません。'
+              : notice
+                ? messages[notice.code]
+                : `コイン${SET_COINS}枚（${yen(COIN_YEN * SET_COINS)}）で、\n${MAKES}回まで作れます。\nはじめたら、コインは戻りません。\n手持ち　${me.coins}枚${short ? `（あと${SET_COINS - me.coins}枚）` : ''}`}
+        </Text>
         <Button
           primary
           busy={starting.busy}
-          label={
-            starting.unsure
-              ? '確かめる'
-              : free
-                ? '無料ではじめる'
-                : short
-                  ? 'コインを買う'
-                  : `コイン${me.nextSetCoins}枚ではじめる`
-          }
+          label={starting.unsure ? '確かめる' : short ? 'コインを買う' : `コイン${SET_COINS}枚ではじめる`}
           onPress={start}
         />
       </View>
@@ -249,19 +221,14 @@ function Start({
           onClose={() => setText(undefined)}
         />
       )}
-      {sheet === 'sign-in' && (
-        <SignIn
-          close={() => setSheet(undefined)}
-          onSignedIn={() => {
-            setSheet(undefined)
-            setSignedIn(true)
-            onSignedIn()
+      {shop && (
+        <Shop
+          close={() => {
+            setShop(false)
+            onShopClosed()
           }}
-        >
-          <Text style={words.body}>機械をつくる前に</Text>
-        </SignIn>
+        />
       )}
-      {sheet === 'shop' && <Shop close={() => setSheet(undefined)} />}
     </View>
   )
 }
@@ -282,12 +249,5 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '45deg' }],
   },
   foot: { paddingHorizontal: space.side, paddingTop: space.small, paddingBottom: space.side },
-  price: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.small,
-    paddingBottom: space.small,
-  },
-  dot: { alignSelf: 'flex-start', marginTop: space.small, width: 10, height: 10, borderRadius: 5, backgroundColor: color.free },
+  price: { paddingBottom: space.small },
 })

@@ -141,7 +141,6 @@ return (
   (select coalesce(sum(coins), 0) from public.purchases
     where user_id = uid and paid_at < until and (refunded_at is null or refunded_at >= until))
   - (select count(*) from public.capsules where pulled_by = uid and free_on is null and created_at < until)
-  - greatest((select count(*) from public.sets where creator_id = uid and created_at < until) - 1, 0)
 )::int;
 
 -- Sandbox の購入は実際のお金ではないので、収益と数字に含めない
@@ -278,7 +277,6 @@ as $$
       where pulled_by = auth.uid() and free_on = public.jst_date(now())
     ),
     'coinYenLeft', public.coin_yen_left(auth.uid()),
-    'nextSetCoins', case when exists (select from public.sets where creator_id = auth.uid()) then 1 else 0 end,
     'earnedYen', public.earned_yen(auth.uid()),
     'payableYen', public.payable_yen(auth.uid())
   )
@@ -442,9 +440,6 @@ begin
 
   if not public.valid_set_label(name, color) then
     raise exception 'invalid_set';
-  end if;
-  if exists (select from public.sets s where s.creator_id = uid) and public.coin_balance(uid) < 1 then
-    raise exception 'not_enough_coins';
   end if;
   insert into public.sets (id, creator_id, name, color)
   values (start_set.id, uid, start_set.name, start_set.color);

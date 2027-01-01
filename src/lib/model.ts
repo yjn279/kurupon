@@ -5,7 +5,7 @@ import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
 export type { Recipe, Slot }
 
 export const COIN_YEN = 100
-/** 2台目からの、セットを作る値段 */
+/** セットを作る値段 */
 export const SET_COINS = 3
 export const MONTHLY_LIMIT_YEN = 10000
 export const CREATOR_YEN = 40
@@ -109,8 +109,6 @@ export type Me = {
   stamps: number
   /** 今月あと何円分のコインを買えるか */
   coinYenLeft: number
-  /** 次に新しく作るセットに要る枚数 */
-  nextSetCoins: 0 | typeof SET_COINS
   /** 収益の合計 */
   earnedYen: number
   /** まだ申請していない額 */
@@ -133,7 +131,7 @@ export function freeState(pulls: { createdAt: string; freeOn: string | null }[])
   /** 初めて回した日を1日目とした、きょうの番号 */
   const day = (Date.parse(today) - Date.parse(past[0] ?? today)) / 86_400_000 + 1
   const bonus = (past.length + 1) % 7 === 0
-  const allowance = (day === 1 ? 3 : day <= 3 ? 2 : 1) + (bonus ? 1 : 0)
+  const allowance = (day === 1 ? 10 : day <= 3 ? 5 : day <= 7 ? 3 : 1) + (bonus ? 1 : 0)
   return {
     freeRolls: Math.max(allowance - pulls.filter((pull) => pull.freeOn === today).length, 0),
     stamps: bonus ? 7 : (past.length + (dates.has(today) ? 1 : 0)) % 7,

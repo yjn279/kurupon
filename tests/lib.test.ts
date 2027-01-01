@@ -29,13 +29,6 @@ function newDevice() {
   stored.set('web-apple-id', appleId)
 }
 
-async function userId() {
-  const machine = platform.newId()
-  await lib.startSet(machine, '印', look('#ffffff'))
-  const { data } = await admin.from('sets').select('creator_id').eq('id', machine).single()
-  return { id: data!.creator_id as string, machine }
-}
-
 test('匿名の無料の1回から、本登録、購入、作る、交換、退会までを通す', async () => {
   const other = await placeSet({ creator: await registeredUser() })
   await lib.startSession()
@@ -46,9 +39,8 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   const item = await lib.openCapsule(free.id)
   assert.equal(item.machineId, other.id)
   assert.equal(item.owned, 1)
-  // 初めての日の無料は3回
-  await lib.roll(platform.newId(), other.id, 'free')
-  await lib.roll(platform.newId(), other.id, 'free')
+  // 初めての日の無料は10回
+  for (let n = 0; n < 9; n++) await lib.roll(platform.newId(), other.id, 'free')
   await fails(lib.roll(platform.newId(), other.id, 'free'), 'free_roll_used')
   await fails(lib.roll(platform.newId(), other.id, 'coin'), 'sign_in_required')
   await fails(lib.startSet(platform.newId(), '机', look('#193fff')), 'sign_in_required')
@@ -95,7 +87,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
 
   const spent = platform.newId()
   await lib.startSet(spent, '二台目', look('#193fff'))
-  assert.equal((await lib.getMe()).coins, 6)
+  assert.equal((await lib.getMe()).coins, 3)
   await admin.from('makes').insert(Array.from({ length: 20 }, () => ({ id: randomUUID(), set_id: spent, done_at: new Date().toISOString() })))
   await fails(lib.makeItem(platform.newId(), spent, 'たこ焼き'), 'make_limit')
 
@@ -109,7 +101,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
 
   // 交換: 持っている品を出して取り消し、相手の募集に応じる
   const partner = await registeredUser()
-  const { id: me } = await userId()
+  const me = saved().userId
   const [give, want] = other.items
   const { error } = await admin.from('capsules').insert({ item_id: give.id, owner_id: me, opened_at: new Date().toISOString() })
   assert.ifError(error)
@@ -153,7 +145,7 @@ test('使用中の口座でサインインすると、匿名の持ち物を引�
   await lib.startSession()
   await lib.openCapsule((await lib.roll(platform.newId(), machine.id, 'free')).id)
   await lib.signInWithApple()
-  const { id } = await userId()
+  const id = saved().userId
 
   newDevice()
   await lib.startSession()
@@ -273,7 +265,7 @@ test('購入の失敗は名前で分かれ、確認に失敗した取引は次�
   assert.equal(error.code, 'purchase_invalid')
   assert.equal((await platform.unfinished()).length, 1)
 
-  const { id } = await userId()
+  const id = saved().userId
   const paid_at = new Date().toISOString()
   await admin.from('purchases').insert(Array.from({ length: 10 }, () => ({ user_id: id, coins: 10, paid_at })))
   await fails(lib.buyCoins(1), 'monthly_limit')
