@@ -60,7 +60,7 @@ export function Sheet({
   return (
     <Modal visible transparent animationType="fade" onRequestClose={dismiss}>
       <GestureHandlerRootView>
-        <Pressable accessibilityLabel="とじる" style={styles.shade} onPress={dismiss} />
+        <Pressable style={styles.shade} onPress={dismiss} />
         <KeyboardAvoidingView behavior="padding" style={styles.over}>
           <GestureDetector gesture={drag}>
             <Animated.View style={[styles.card, { maxHeight: height * 0.9, transform: [{ translateY: down }] }]}>
