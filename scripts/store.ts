@@ -19,7 +19,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
 
-// 手元だけで使う Apple と Claude API の代役。試験用の認証局と鍵は npm run server が毎回作り、git に入らない場所に置く
+// 手元だけで使う Apple と Claude API の代役。試験用の認証局と鍵はその場で作る。
+// startStore はメモリに持ち、npm run server は別のプロセスで動く代役のために、git に入らない場所に置く
 const pkiFile = resolve(dirname(fileURLToPath(import.meta.url)), '../supabase/.temp/apple-test.json')
 
 export const KeyUsageFlags = x509.KeyUsageFlags
@@ -90,7 +91,7 @@ export async function issue(name: string, options: CertificateOptions = {}): Pro
   }
 }
 
-export async function createTestPki() {
+async function generateTestPki() {
   const root = await issue('Root')
   const intermediate = await issue('Intermediate', { issuer: root, mark: INTERMEDIATE_MARK })
   const leaf = await issue('Leaf', { issuer: intermediate, ca: false, mark: LEAF_MARK })
@@ -103,12 +104,19 @@ export async function createTestPki() {
   const signInKey = generateKeyPairSync('ec', { namedCurve: 'P-256' })
     .privateKey.export({ format: 'pem', type: 'pkcs8' })
     .toString()
-  mkdirSync(dirname(pkiFile), { recursive: true })
-  writeFileSync(pkiFile, JSON.stringify({ root, intermediate, leaf, expiredRoot, signInKey }), { mode: 0o600 })
+  return { root, intermediate, leaf, expiredRoot, signInKey }
 }
 
-export const testPki = (): Record<'root' | 'intermediate' | 'leaf' | 'expiredRoot', Issued> & { signInKey: string } =>
-  JSON.parse(readFileSync(pkiFile, 'utf8'))
+export async function createTestPki() {
+  mkdirSync(dirname(pkiFile), { recursive: true })
+  writeFileSync(pkiFile, JSON.stringify(await generateTestPki()), { mode: 0o600 })
+}
+
+/** startStore が作った物 */
+let generated: Awaited<ReturnType<typeof generateTestPki>> | undefined
+
+export const testPki = (): Awaited<ReturnType<typeof generateTestPki>> =>
+  generated ?? JSON.parse(readFileSync(pkiFile, 'utf8'))
 
 export function testChain(): Chain {
   const { leaf, intermediate, root } = testPki()
@@ -216,14 +224,11 @@ export function hold(route: 'GET /auth/keys' | 'POST /auth/token' | 'POST /auth/
   }
 }
 
-/** Sign in with Apple の秘密鍵。Supabase の手元の起動はファイルの鍵、startStore はその場で作る鍵 */
-let signInKey = () => testPki().signInKey
-
 // Apple の認可の受け口に届く client_secret を確かめる
 function checkClient(form: URLSearchParams) {
   const [header, claims, signature] = (form.get('client_secret') ?? '').split('.')
   const decode = (part: string) => JSON.parse(Buffer.from(part, 'base64url').toString())
-  const key = { key: createPublicKey(signInKey()), dsaEncoding: 'ieee-p1363' as const }
+  const key = { key: createPublicKey(testPki().signInKey), dsaEncoding: 'ieee-p1363' as const }
   if (!signature || !verify('sha256', Buffer.from(`${header}.${claims}`), key, Buffer.from(signature, 'base64url'))) {
     throw new Refused('client_secret の署名')
   }
@@ -476,16 +481,21 @@ const createStore = () =>
 
 /** 代役を空いている番地で起動する。vars は、手元の workerd のサーバーが代役を Apple として使う設定 */
 export async function startStore() {
-  const key = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-    .privateKey.export({ format: 'pem', type: 'pkcs8' })
-    .toString()
-  signInKey = () => key
+  generated = await generateTestPki()
+  const { APPLE_ROOT_CERTS, APPLE_BUNDLE_ID } = appleEnv()
   const server = createStore()
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   return {
     url,
-    vars: { APPLE_ID_URL: url, APPLE_TEAM_ID: TEAM_ID, APPLE_KEY_ID: KEY_ID, APPLE_PRIVATE_KEY: key },
+    vars: {
+      APPLE_ROOT_CERTS,
+      APPLE_BUNDLE_ID,
+      APPLE_ID_URL: url,
+      APPLE_TEAM_ID: TEAM_ID,
+      APPLE_KEY_ID: KEY_ID,
+      APPLE_PRIVATE_KEY: generated.signInKey,
+    },
     close: () => {
       server.closeAllConnections()
       server.close()

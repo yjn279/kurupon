@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { createHmac, randomUUID } from 'node:crypto'
+import { createHmac, randomUUID, X509Certificate } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   INTERMEDIATE_MARK,
   KeyUsageFlags,
   LEAF_MARK,
+  hold,
   issue,
   notificationPayload,
   signJws,
@@ -13,22 +15,23 @@ import {
   transactionPayload,
   type CertificateOptions,
   type Chain,
-} from '../scripts/store.ts'
+} from '../../scripts/store.ts'
+import { startServer } from '../../scripts/workerd.ts'
 import {
-  admin,
-  apiUrl,
   anonymousUser,
   call,
+  deleteAccount,
   giveCoins,
-  newClient,
   placeSet,
+  post,
   race,
   registeredUser,
   rejects,
+  server,
+  sql,
+  store,
   type User,
 } from './helpers.ts'
-
-const functionsUrl = `${apiUrl}/functions/v1`
 
 const coin1 = 'com.yjn279.kurupon.coin1'
 const coin10 = 'com.yjn279.kurupon.coin10'
@@ -40,35 +43,32 @@ const yenLeft = async (user: User) => (await call(user, 'my_state')).coinYenLeft
 const transaction = (purchaseId: string, fields: Record<string, unknown> = {}, chain: Chain = testChain()) =>
   signJws(transactionPayload({ productId: coin1, appAccountToken: purchaseId, ...fields }), chain)
 
-async function result(response: Response) {
-  return { status: response.status, body: await response.json() }
-}
-const ok = { status: 200, body: {} }
-const invalid = { status: 400, body: { error: 'purchase_invalid' } }
+const ok = { status: 200, data: {} }
+const invalid = { status: 400, data: { error: 'purchase_invalid' } }
 
-async function confirm(user: User, jws: unknown) {
-  const { data, error } = await user.client.functions.invoke('confirm-purchase', { body: { transaction: jws } })
-  return error ? result(error.context) : { status: 200, body: data }
-}
-
-// Apple はログイン情報を付けずに送ってくる
-const notify = async (signedPayload: unknown) =>
-  result(
-    await fetch(`${functionsUrl}/apple-notifications`, { method: 'POST', body: JSON.stringify({ signedPayload }) }),
-  )
+// ログインは付けない。Apple も付けずに通知を送ってくる
+const confirm = (jws: unknown, url?: URL) => post('/purchases/confirm', { body: { transaction: jws }, url })
+const notify = (signedPayload: unknown, url?: URL) => post('/apple/notifications', { body: { signedPayload }, url })
 
 const notification = (type: string, jws: string, data?: Record<string, unknown>, chain?: Chain) =>
   signJws(notificationPayload(type, jws, data), chain)
 
 async function row(id: string) {
-  const { data, error } = await admin.from('purchases').select('*').eq('id', id).single()
-  assert.ifError(error)
-  return data!
+  const [found] = await sql<Record<string, any>>('SELECT * FROM purchases WHERE id = ?', id)
+  assert.ok(found)
+  return found
 }
 
-async function insertPurchases(user: User, rows: Record<string, unknown>[]) {
-  const { error } = await admin.from('purchases').insert(rows.map((r) => ({ user_id: user.id, ...r })))
-  assert.ifError(error)
+async function insertPurchases(user: User, rows: { coins: number; paid_at: string; created_at?: string }[]) {
+  for (const { coins, paid_at, created_at = new Date().toISOString() } of rows)
+    await sql(
+      'INSERT INTO purchases (id, user_id, coins, created_at, paid_at) VALUES (?, ?, ?, ?, ?)',
+      randomUUID(),
+      user.id,
+      coins,
+      created_at,
+      paid_at,
+    )
 }
 
 /** 9,000円分を支払い済みにする */
@@ -82,10 +82,10 @@ function forgery(name: string, forge: (purchaseId: string) => string | Promise<s
   test(`G11 ${name}`, async () => {
     const user = await registeredUser()
     const id = await start(user)
-    assert.deepEqual(await confirm(user, await forge(id)), invalid)
+    assert.deepEqual(await confirm(await forge(id)), invalid)
     assert.equal(await coins(user), 0)
     assert.equal((await row(id)).paid_at, null)
-    assert.deepEqual(await confirm(user, transaction(id)), ok)
+    assert.deepEqual(await confirm(transaction(id)), ok)
     assert.equal(await coins(user), 1)
   })
 }
@@ -123,6 +123,8 @@ forgery('別の中間が出した葉に、本物の中間を添えた物', async
 })
 
 forgery('ルートを省いた連なり', (id) => transaction(id, {}, testChain().slice(0, 2) as unknown as Chain))
+
+forgery('証明書が4枚', (id) => transaction(id, {}, [...testChain(), testPki().root] as unknown as Chain))
 
 forgery('別の鍵の署名', async (id) => {
   const other = await issue('Leaf', { ca: false })
@@ -165,6 +167,12 @@ forgery('証明書を出せない用途の中間', async (id) =>
   transaction(id, {}, await chainWith({ intermediate: { usages: KeyUsageFlags.digitalSignature } })),
 )
 
+forgery('発行者の名前が中間と違う葉', async (id) => {
+  const [, intermediate, root] = testChain()
+  const leaf = await issue('Leaf', { issuer: { cert: root.cert, key: intermediate.key }, ca: false, mark: LEAF_MARK })
+  return transaction(id, {}, [leaf, intermediate, root])
+})
+
 forgery('別の bundleId', (id) => transaction(id, { bundleId: 'app.other' }))
 forgery('Xcode の取引', (id) => transaction(id, { environment: 'Xcode' }))
 forgery('枚数と品番の不一致', (id) => transaction(id, { productId: coin10 }))
@@ -172,11 +180,19 @@ forgery('知らない品番', (id) => transaction(id, { productId: 'com.yjn279.k
 forgery('数量が2', (id) => transaction(id, { quantity: 2 }))
 forgery('存在しない購入の番号', () => transaction(randomUUID()))
 forgery('購入の番号でない値', () => transaction('1'))
+forgery('取引の番号が無い', (id) => transaction(id, { transactionId: undefined }))
+forgery('取引の番号が空', (id) => transaction(id, { transactionId: '' }))
 
 test('G11 本文や取引が無い呼び出し', async () => {
   const user = await registeredUser()
-  assert.deepEqual(await confirm(user, undefined), invalid)
-  assert.deepEqual(await confirm(user, 'abc'), invalid)
+  assert.deepEqual(await confirm(undefined), invalid)
+  assert.deepEqual(await confirm('abc'), invalid)
+  // 本文が JSON でない、本文がオブジェクトでない
+  for (const path of ['/purchases/confirm', '/apple/notifications'])
+    for (const body of ['', '{', 'null', '1']) {
+      const response = await fetch(new URL(path, server.url), { method: 'POST', body })
+      assert.deepEqual({ status: response.status, data: await response.json() }, invalid)
+    }
   assert.equal(await coins(user), 0)
 })
 
@@ -186,18 +202,18 @@ test('G12 同じ取引を同時に10回送っても、増えるのは1回分', a
   const user = await registeredUser()
   const id = await start(user, 10)
   const jws = transaction(id, { productId: coin10 })
-  const results = await Promise.all(Array.from({ length: 10 }, () => confirm(user, jws)))
+  const results = await Promise.all(Array.from({ length: 10 }, () => confirm(jws)))
   assert.deepEqual(results, Array(10).fill(ok))
   assert.equal(await coins(user), 10)
 
-  assert.deepEqual(await confirm(user, transaction(id, { productId: coin10 })), invalid)
+  assert.deepEqual(await confirm(transaction(id, { productId: coin10 })), invalid)
   assert.equal(await coins(user), 10)
 })
 
 test('G12 1つの購入に別々の取引を同時に送ると、通るのは1つ', async () => {
   const user = await registeredUser()
   const id = await start(user)
-  const results = await Promise.all(Array.from({ length: 10 }, () => confirm(user, transaction(id))))
+  const results = await Promise.all(Array.from({ length: 10 }, () => confirm(transaction(id))))
   assert.equal(results.filter((r) => r.status === 200).length, 1)
   assert.equal(results.filter((r) => r.status === 400).length, 9)
   assert.equal(await coins(user), 1)
@@ -207,8 +223,8 @@ test('Production と Sandbox の取引を受け付けて記録する', async () 
   const user = await registeredUser()
   for (const environment of ['Production', 'Sandbox']) {
     const id = await start(user)
-    assert.deepEqual(await confirm(user, transaction(id, { environment })), ok)
-    assert.equal((await row(id)).sandbox, environment === 'Sandbox')
+    assert.deepEqual(await confirm(transaction(id, { environment })), ok)
+    assert.equal((await row(id)).sandbox, Number(environment === 'Sandbox'))
   }
   assert.equal(await coins(user), 2)
 })
@@ -230,9 +246,7 @@ test('G13 残り1,000円で10枚を同時に5回始めると、成功は1。取�
   assert.equal(succeeded, 1)
   assert.deepEqual(errors, Array(4).fill('monthly_limit'))
 
-  const { data, error } = await admin.from('purchases').select('id').eq('user_id', user.id).is('paid_at', null)
-  assert.ifError(error)
-  const id = data![0].id
+  const [{ id }] = await sql<{ id: string }>('SELECT id FROM purchases WHERE user_id = ? AND paid_at IS NULL', user.id)
 
   await call(await registeredUser(), 'cancel_purchase', { id })
   assert.equal(await yenLeft(user), 0, '他人の購入は消せない')
@@ -243,7 +257,7 @@ test('G13 残り1,000円で10枚を同時に5回始めると、成功は1。取�
 test('G13 支払い済みの購入は取り消せない', async () => {
   const user = await registeredUser()
   const id = await start(user)
-  assert.deepEqual(await confirm(user, transaction(id)), ok)
+  assert.deepEqual(await confirm(transaction(id)), ok)
   await call(user, 'cancel_purchase', { id })
   assert.equal(await coins(user), 1)
 })
@@ -252,12 +266,12 @@ test('G13 未払いは24時間で枠が戻り、後から支払われれば上�
   const user = await registeredUser()
   const id = await start(user, 10)
   const old = new Date(Date.now() - 25 * 3600_000).toISOString()
-  assert.ifError((await admin.from('purchases').update({ created_at: old }).eq('id', id)).error)
+  await sql('UPDATE purchases SET created_at = ? WHERE id = ?', old, id)
   assert.equal(await yenLeft(user), 10000)
 
   await spend9000(user)
   await start(user, 10)
-  assert.deepEqual(await confirm(user, transaction(id, { productId: coin10 })), ok)
+  assert.deepEqual(await confirm(transaction(id, { productId: coin10 })), ok)
   assert.equal(await coins(user), 100)
 })
 
@@ -284,9 +298,9 @@ test('購入を始めるのと取り消すのは本登録の人だけ', async ()
 test('サーバーだけの関数はアプリから呼べない', async () => {
   const user = await registeredUser()
   const args = { purchase_id: await start(user), coins: 1, transaction_id: 'x', sandbox: false }
-  for (const client of [newClient(), user.client]) {
-    assert.equal((await client.rpc('confirm_purchase', args)).error?.code, '42501')
-    assert.equal((await client.rpc('refund_purchase', { ...args, refunded: false, signed_at: new Date().toISOString() })).error?.code, '42501')
+  for (const [token, status] of [[undefined, 401], [user.token, 404]] as const) {
+    assert.equal((await post('/rpc/confirm_purchase', { token, body: args })).status, status)
+    assert.equal((await post('/rpc/refund_purchase', { token, body: { ...args, refunded: false } })).status, status)
   }
   assert.equal(await coins(user), 0)
 })
@@ -297,7 +311,7 @@ async function bought(count = 1) {
   const user = await registeredUser()
   const id = await start(user, count)
   const jws = transaction(id, { productId: count === 1 ? coin1 : coin10 })
-  assert.deepEqual(await confirm(user, jws), ok)
+  assert.deepEqual(await confirm(jws), ok)
   return { user, id, jws }
 }
 
@@ -326,7 +340,7 @@ test('G14 取り消しの後に届いた古い返金通知では引かない', a
 test('G14 返金済みの印がある取引は、残高に入れずに受け付ける', async () => {
   const user = await registeredUser()
   const id = await start(user)
-  assert.deepEqual(await confirm(user, transaction(id, { revocationDate: Date.now() })), ok)
+  assert.deepEqual(await confirm(transaction(id, { revocationDate: Date.now() })), ok)
   assert.equal(await coins(user), 0)
   assert.ok((await row(id)).refunded_at)
 })
@@ -337,7 +351,7 @@ test('G14 返金が取り消された後は、古い取引が送り直されて�
   await new Promise((resolve) => setTimeout(resolve, 5))
   assert.deepEqual(await notify(notification('REFUND_REVERSED', jws)), ok)
   const stale = transaction(id, { transactionId: (await row(id)).transaction_id, revocationDate: Date.now() })
-  assert.deepEqual(await confirm(user, stale), ok)
+  assert.deepEqual(await confirm(stale), ok)
   assert.equal(await coins(user), 1)
 })
 
@@ -359,7 +373,7 @@ test('G14 支払いの確認より先に返金が届いても、コインは増�
   const jws = transaction(id)
   assert.deepEqual(await notify(notification('REFUND', jws)), ok)
   assert.equal(await coins(user), 0)
-  assert.deepEqual(await confirm(user, jws), ok)
+  assert.deepEqual(await confirm(jws), ok)
   assert.equal(await coins(user), 0)
   await call(user, 'cancel_purchase', { id })
   assert.equal(await yenLeft(user), 9900)
@@ -389,4 +403,119 @@ test('扱わない種類の通知は 200 で、残高は変わらない', async 
     assert.deepEqual(await notify(notification(type, jws)), ok)
   }
   assert.equal(await coins(user), 1)
+})
+
+// --- 番号の形、取引番号、割り込み ---
+
+test('大文字の appAccountToken の取引と返金が、その購入に入る', async () => {
+  const user = await registeredUser()
+  const id = await start(user)
+  const jws = transaction(id.toUpperCase())
+  assert.deepEqual(await confirm(jws), ok)
+  assert.ok((await row(id)).paid_at)
+  assert.equal(await coins(user), 1)
+  assert.deepEqual(await notify(notification('REFUND', jws)), ok)
+  assert.equal(await coins(user), 0)
+})
+
+test('別の購入で使われた取引番号は 500 で、残高は変わらない', async () => {
+  const user = await registeredUser()
+  const first = await start(user)
+  const second = await start(user)
+  assert.deepEqual(await confirm(transaction(first, { transactionId: 'same' })), ok)
+  assert.equal((await confirm(transaction(second, { transactionId: 'same' }))).status, 500)
+  assert.equal((await row(second)).paid_at, null)
+  assert.equal(await coins(user), 1)
+})
+
+test('支払いの確認と返金が同時に届いても、コインは増えない', async () => {
+  const user = await registeredUser()
+  const id = await start(user)
+  const jws = transaction(id)
+  assert.deepEqual(await Promise.all([confirm(jws), notify(notification('REFUND', jws))]), [ok, ok])
+  assert.equal(await coins(user), 0)
+  assert.ok((await row(id)).refunded_at)
+})
+
+/** 退会した利用者の購入に支払いが残り、利用者は戻らない */
+async function paidAfterDeletion(user: User, id: string) {
+  const found = await row(id)
+  assert.equal(found.user_id, user.id)
+  assert.ok(found.paid_at)
+  assert.deepEqual(await sql('SELECT id FROM users WHERE id = ?', user.id), [])
+}
+
+test('退会の途中と後に届いた取引は、残る購入の行に記録する', async () => {
+  const during = await registeredUser()
+  const duringId = await start(during)
+  // 退会が Apple を待っている間に確認する
+  const revoke = hold('POST /auth/revoke')
+  const deleting = deleteAccount(during, `${during.sub}#code`)
+  await revoke.arrived
+  assert.deepEqual(await confirm(transaction(duringId)), ok)
+  revoke.release()
+  assert.equal((await deleting).status, 200)
+  await paidAfterDeletion(during, duringId)
+
+  const after = await registeredUser()
+  const afterId = await start(after)
+  assert.equal((await deleteAccount(after, `${after.sub}#code`)).status, 200)
+  const jws = transaction(afterId)
+  assert.deepEqual(await confirm(jws), ok)
+  await paidAfterDeletion(after, afterId)
+  assert.deepEqual(await notify(notification('REFUND', jws)), ok)
+  assert.ok((await row(afterId)).refunded_at)
+})
+
+// --- 信頼するルート ---
+
+// Apple Root CA - G3
+const APPLE_ROOT_SHA256 =
+  '63:34:3A:BF:B8:9A:6A:03:EB:B5:7E:9B:3F:5F:A7:BE:7C:4F:5C:75:6F:30:17:B3:A8:C4:88:C3:65:3E:91:79'
+
+const config = JSON.parse(readFileSync(new URL('../../server/wrangler.json', import.meta.url), 'utf8'))
+
+test('本番の設定が信頼するルートは、Apple のルート1枚だけ', () => {
+  const certs = config.vars.APPLE_ROOT_CERTS.split(',')
+  assert.equal(certs.length, 1)
+  const root = new X509Certificate(Buffer.from(certs[0], 'base64'))
+  assert.equal(root.fingerprint256, APPLE_ROOT_SHA256)
+  assert.equal(root.ca, true)
+  assert.ok(root.verify(root.publicKey))
+  assert.ok(new Date(root.validFrom) <= new Date() && new Date() <= new Date(root.validTo))
+  // 設定を替える別の環境は持たない
+  assert.equal(config.env, undefined)
+})
+
+/** 信頼するルートの設定だけを変えた、もう1つのサーバー */
+async function withRoots(roots: string | undefined, run: (other: Awaited<ReturnType<typeof startServer>>) => Promise<void>) {
+  const { APPLE_ROOT_CERTS: _, ...vars } = store.vars
+  const other = await startServer({ vars: { ...vars, ...(roots !== undefined && { APPLE_ROOT_CERTS: roots }) } })
+  try {
+    await run(other)
+  } finally {
+    await other.close()
+  }
+}
+
+test('本番の設定のルートでは、試験用の認証局の署名は通らない', async () => {
+  await withRoots(undefined, async (other) => {
+    // 購入の行を入れて、断る理由をルートだけにする
+    const id = randomUUID()
+    await other.sql('INSERT INTO purchases (id, user_id, coins) VALUES (?, ?, 1)', id, randomUUID())
+    const jws = transaction(id)
+    assert.deepEqual(await confirm(jws, other.url), invalid)
+    assert.deepEqual(await notify(notification('REFUND', jws), other.url), invalid)
+    assert.deepEqual(await other.sql('SELECT paid_at, refunded_at FROM purchases'), [{ paid_at: null, refunded_at: null }])
+  })
+})
+
+test('信頼するルートの設定が無いか壊れていれば 500（Apple が送り直す）', async () => {
+  for (const roots of ['', 'broken']) {
+    await withRoots(roots, async (other) => {
+      const jws = transaction(randomUUID())
+      assert.equal((await confirm(jws, other.url)).status, 500)
+      assert.equal((await notify(notification('REFUND', jws), other.url)).status, 500)
+    })
+  }
 })
