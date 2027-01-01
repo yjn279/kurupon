@@ -11,7 +11,7 @@ import { messages } from '@/ui/messages'
 import { color, size, space, stageCss, motion } from '@/ui/theme'
 import ItemStage, { type Origin } from './ItemStage'
 import { clamp, drag, ease, mount, useLive, type Common } from './live'
-import { ItemPicture, itemPhoto, Pictures } from './Picture'
+import { Heart, ItemPicture, itemPhoto, Pictures, wishing } from './Picture'
 
 type Props = Common & {
   /** 端末の傾き。中の品の部品が受け取る */
@@ -19,6 +19,8 @@ type Props = Common & {
   look: Look
   price: number
   lineup: SceneItem[]
+  /** 品ぞろえの品の「ほしい」を付ける、外す */
+  onWant: (itemId: string, wanted: boolean) => Promise<void>
   coin: 'free' | 'coin' | null
   phase: 'waiting' | 'checking' | 'unsure' | 'ready'
   /** 返事が届かず、コインを使ったかを確かめている */
@@ -53,10 +55,10 @@ const css =
 @media(prefers-reduced-motion:reduce){.cabinet .arrow { animation:none }}
 .play .odds { display:flex; flex-wrap:wrap; justify-content:center; gap:0 1.4em; width:100%; border-top:1px solid ${color.line}; padding:${space.medium}px ${space.medium}px ${space.small}px }
 .play .prizes { display:flex; width:100%; justify-content:center; flex-wrap:wrap; gap:6px 0; padding:0 ${space.medium}px ${space.small}px; line-height:1.24; letter-spacing:-.05em }
-.prizes > div { width:25%; padding:0 2px }
+.play .prizes button { display:flex; flex-direction:column; width:25%; padding:0 2px; color:inherit; font:inherit; letter-spacing:inherit }
 .prizes .photo { width:min(74px,100%) }
-.prizes.wide > div { width:33.33% }
-@media(max-width:340px){.prizes > div { width:33.33% }}
+.play .prizes.wide button { width:33.33% }
+@media(max-width:340px){.play .prizes button { width:33.33% }}
 /* 一覧の下端が見えると、白い帯が固定の線を覆う */
 .play .scroll:has(.prizes) {
   background:linear-gradient(${color.ground} 0 0) bottom/100% 1px no-repeat local,
@@ -111,7 +113,15 @@ function toTurn(left: number) {
   return `M${at(165)}A${radius} ${radius} 0 ${left > 0.62 ? 1 : 0} 1 ${at(end)}M${at(end - 16, radius + 11)}L${at(end)}L${at(end - 19, radius - 10)}`
 }
 
-function Odds({ lineup, scale }: { lineup: SceneItem[]; scale: number }) {
+function Odds({
+  lineup,
+  scale,
+  onPick,
+}: {
+  lineup: SceneItem[]
+  scale: number
+  onPick: (item: SceneItem, place: HTMLElement) => void
+}) {
   const regular = lineup.filter((x) => !x.silhouette)
   const secrets = lineup.filter((x) => x.silhouette)
   return (
@@ -129,10 +139,18 @@ function Odds({ lineup, scale }: { lineup: SceneItem[]; scale: number }) {
       </div>
       <div className={'prizes' + (scale > 1.1 ? ' wide' : '')} style={{ fontSize: size.note * scale }}>
         {lineup.map((item) => (
-          <div key={item.id} role="img" aria-label={item.label + ' ' + item.sub}>
-            <ItemPicture item={item} />
+          <button
+            key={item.id}
+            type="button"
+            aria-label={`${item.label}、ほしい ${item.sub}`}
+            aria-pressed={item.wanted}
+            onClick={(e) => onPick(item, e.currentTarget)}
+          >
+            <ItemPicture item={item}>
+              <Heart on={!!item.wanted} />
+            </ItemPicture>
             {item.label}
-          </div>
+          </button>
         ))}
       </div>
     </>
@@ -640,7 +658,14 @@ export default function MachineStage(props: Props) {
           </div>
         </div>
         <Pictures drawing={props.drawing} onError={props.onError}>
-          <Odds lineup={lineup} scale={fontScale} />
+          <Odds
+            lineup={lineup}
+            scale={fontScale}
+            onPick={(item, place) => {
+              wishing(!item.wanted, place, feel, reduceMotion)
+              void props.onWant(item.id, !item.wanted).catch(fail)
+            }}
+          />
         </Pictures>
       </section>
       <div className={origin ? 'foot gone' : 'foot'}>

@@ -145,6 +145,8 @@ async function turning(browser, page, shoot, errors) {
   }
   await trade(page, await visitor(browser, errors), shoot, errors)
   console.log('trade')
+  await friends(page, await visitor(browser, errors), shoot)
+  console.log('friends')
   for (const step of [moderation, reduced]) {
     await step(page, shoot)
     console.log(step.name)
@@ -509,13 +511,22 @@ async function trade(page, other, shoot, errors) {
   await tap(other, '無料コインを入れる')
   await tap(other, '取っ手をまわす')
   await tap(other, 'カプセルを取り出す')
+  const mine = await named(page)
+  // シークレットと定番は交換できないので、開ける前に、2人目の品を1人目の品と同じ種類にする
+  const database = connect()
+  const [capsule] = await database('capsules', (capsules) =>
+    capsules.select('id, items(set_id)').order('created_at', { ascending: false }).limit(1),
+  )
+  const [same] = await database('items', (items) =>
+    items.select('id').eq('set_id', capsule.items.set_id).eq('secret', mine.seen === '？？？').order('position').limit(1),
+  )
+  await database('capsules', (capsules) => capsules.update({ item_id: same.id }).eq('id', capsule.id))
   await say(other, 'ひねってあける')
   await wait(other, 'さわる')
   const theirs = await named(other)
   await tap(other, 'たなへ')
   await tab(other, 'こうかん')
 
-  const mine = await named(page)
   const row = `${theirs.name}を出して、${mine.seen}をもらう`
   async function offer(meanwhile = async () => {}) {
     await tap(page, '交換に出す')
@@ -594,6 +605,47 @@ async function trade(page, other, shoot, errors) {
   await owned(page, theirs.name)
   await drawn(page, '.toy')
   await shoot('shelf-traded')
+  await tab(page, 'まわす')
+}
+
+/** 2人が合言葉を入れ合って友だちになり、品を持つ1人目の棚を2人目が見て「ほしい」を付け、やめる */
+async function friends(page, other, shoot) {
+  const code = (of) => of.getByText(/^[2-9A-HJKMNP-Z]{8}$/).innerText()
+  const enter = async (of, words) => {
+    await of.getByLabel('もらった合言葉').fill(words)
+    await tap(of, '友だちになる')
+  }
+  const shelf = (of) => of.getByRole('button', { name: /のたなを見る$/ })
+
+  await other.goto(URL)
+  await tab(other, 'こうかん')
+  await tap(other, '友だち')
+  await tap(other, 'Appleでサインイン')
+  await tab(page, 'こうかん')
+  await tap(page, '友だち')
+  const [mine, theirs] = [await code(page), await code(other)]
+
+  // 片方だけでは待つ
+  await enter(page, `くるポンの合言葉は ${theirs} です`)
+  await reading(page, '待っています')
+  await shoot('friend-waiting')
+  await enter(other, mine)
+  await shelf(other).waitFor()
+  await shoot('friends', other)
+  await shelf(other).tap()
+  const toy = other.getByRole('button', { name: /、ほしい$/ }).first()
+  await toy.tap()
+  await other.getByRole('button', { name: /、ほしい$/, pressed: true }).first().waitFor()
+  await drawn(other, '.toy')
+  await shoot('friend-shelf', other)
+  await toy.tap()
+  await tap(other, 'その他')
+  await tap(other, '友だちをやめる')
+  // 友だちの画面に戻ってから、一覧から消えたことを確かめる
+  await other.getByLabel('もらった合言葉').waitFor()
+  await shelf(other).waitFor({ state: 'hidden' })
+  await other.close()
+  await tap(page, 'もどる')
   await tab(page, 'まわす')
 }
 
@@ -986,7 +1038,7 @@ async function moderation(page, shoot) {
   await reading(page, '通報を受け取りました')
   await shoot('reported')
   await tap(page, '作った人をブロック')
-  await reading(page, '取り消せません')
+  await reading(page, 'もとに戻せません')
   await shoot('block')
   await tap(page, 'ブロックする')
   await wait(page, 'いろいろなカエル')

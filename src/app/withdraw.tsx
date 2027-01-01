@@ -3,7 +3,7 @@ import { CommonActions, type NavigationProp } from 'expo-router/react-navigation
 import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { type ApiError, deleteAccount, getMe, listCapsules, listMachines, listTrades } from '@/lib'
+import { type ApiError, deleteAccount, getMe, listCapsules, listFriends, listMachines, listTrades } from '@/lib'
 import { Button, Phrases, Screen, Sheet, words } from '@/ui/Controls'
 import { lost, published, retained } from '@/ui/legal'
 import { reading } from '@/ui/LegalPage'
@@ -13,7 +13,13 @@ import { color, size, space } from '@/ui/theme'
 import { Trouble } from '@/ui/Trouble'
 
 async function belongings() {
-  const [me, machines, capsules, trades] = await Promise.all([getMe(), listMachines(), listCapsules(), listTrades()])
+  const [me, machines, capsules, trades, friends] = await Promise.all([
+    getMe(),
+    listMachines(),
+    listCapsules(),
+    listTrades(),
+    listFriends(),
+  ])
   const mine = machines.filter((machine) => machine.mine)
   const live = mine.filter(({ status }) => status === 'live')
   const counts: [label: string, count: number, unit: string][] = [
@@ -24,6 +30,7 @@ async function belongings() {
     ['あなたの機械', live.length, '台'],
     ['並んでいないセット', mine.filter(({ status }) => status !== 'live' && status !== 'closed').length, 'つ'],
     ['交換の募集', trades.filter((trade) => trade.mine && !trade.done).length, '件'],
+    ['友だち', friends.filter(({ friend }) => friend).length, '人'],
   ]
   return {
     anonymous: me.anonymous,

@@ -35,13 +35,20 @@ final class KuruponUITests: AppTestCase {
         let twist = button("ひねってあける")
         tap(take, then: twist, "取り出す → ひねれる")
         record("-05-capsule")
-        wait(twist)
+        twistOpen(until: button("もう一度まわす"))
+    }
+
+    /// カプセルの上側を、左へひねる。
+    func twistOpen(until prize: XCUIElement) {
+        wait(button("ひねってあける"))
         Thread.sleep(forTimeInterval: 0.3)
-        // カプセルの上側を、左へひねる
         timed("なぞってひねる → 品が出る", {
             stroke(from: CGVector(dx: 0.65, dy: 0.5), to: CGVector(dx: 0.2, dy: 0.5))
-        }, until: button("もう一度まわす"))
+        }, until: prize)
     }
+
+    /// 読み上げに name を含む品が、押した状態か。
+    func isWanted(_ name: String) -> Bool { text(name + "、ほしい").value as? String == "1" }
 
     /// テーマの欄は、開いた時から入力できる。
     func writeTheme(_ theme: String) {
@@ -253,12 +260,37 @@ final class KuruponUITests: AppTestCase {
     }
 
     func test4Trade() throws {
+        executionTimeAllowance = 480
         try launchFresh()
         rollFree()
         tap(button("たなへ"), then: text("うちのみんな"), "たなへ → たなが出る（2）")
         tap(tab("こうかん"), then: text("どれ、とりかえる"), "こうかんのタブ → 一覧")
         measurePictures("こうかんが出た後、絵がそろう")
         shot("4-01-trades")
+        // シークレットの募集（品の名前は「？？？」）が新しく、先に出ている
+        XCTAssertLessThan(text("？？？").frame.minY, text("たこ舟").frame.minY)
+
+        // 「ほしい」は、もう一度押すと外れ、開き直しても残る
+        tap(tab("まわす"))
+        let heart = text("たこ舟、ほしい")
+        tap(button(containing: "まちかど雑貨"), then: heart, "機械を選ぶ → 品ぞろえ")
+        tap(heart)
+        waitUntil("「ほしい」が付く") { isWanted("たこ舟") }
+        tap(heart)
+        waitUntil("「ほしい」が外れる") { !isWanted("たこ舟") }
+        tap(heart)
+        waitUntil("「ほしい」が付き直す") { isWanted("たこ舟") }
+        measurePictures("ハートを付けた後、絵がそろう")
+        shot("4-01-wanted")
+        app.terminate()
+        launch("起動 → 機械の一覧（ほしいを付けた後）")
+        tap(button(containing: "まちかど雑貨"), then: heart, "機械を選ぶ → 品ぞろえ（開き直し）")
+        XCTAssertTrue(isWanted("たこ舟"), "開き直すと「ほしい」が消えます")
+        tap(button("もどる"))
+        tap(tab("こうかん"), then: text("どれ、とりかえる"), "こうかんのタブ → 一覧（ほしいの後）")
+        waitUntil("ほしい品の募集が先頭に来る") { text("たこ舟").frame.minY < text("？？？").frame.minY }
+        measurePictures("並びが替わった後、絵がそろう")
+        shot("4-01-wanted-first")
         tap(tab("たな"))
         let offer = button("交換に出す")
         tap(button(containing: "手元に"), then: offer, "たなの品を押す → 品の画面（2）")
@@ -272,6 +304,84 @@ final class KuruponUITests: AppTestCase {
         tap(offer, then: text("お相手を待っています"), "交換に出す → 一覧")
         measurePictures("出した後の一覧の絵がそろう")
         shot("4-04-offered")
+
+        // サインインで届いたシークレットを開けて、シークレット同士を交換する
+        tap(tab("たな"))
+        tap(button(containing: "のカプセルをあける"), then: button("ひねってあける"), "たなのカプセルを押す → ひねれる")
+        twistOpen(until: button("たなへ"))
+        tap(button("たなへ"), then: text("うちのみんな"), "たなへ → たなが出る（3）")
+        let swap = button(containing: "おうさまの休日を出して")
+        tap(tab("こうかん"), then: swap, "こうかんのタブ → 応じられる募集")
+        measurePictures("応じられる募集の絵がそろう")
+        shot("4-05-secret")
+        tap(swap, then: button("とりかえる"), "募集を押す → 確認")
+        shot("4-06-secret-ask")
+        tap(button("とりかえる"), then: text("入れ替わりました"), "とりかえる → 入れ替わる")
+        measurePictures("入れ替わりの動きが止まる")
+        shot("4-07-secret-swapped")
+        XCTAssertTrue(text("お子さま特急").exists, "もらったシークレットの名前が出ません")
+    }
+
+    /// 呼び名を選び直し、友だちのたなを見て、やめ、合言葉で友だちに戻り、ブロックする。合言葉をわたす。
+    func test11Friends() throws {
+        try launchFresh()
+        tap(tab("こうかん"), then: button("友だち"), "こうかんのタブ → 一覧（登録前）")
+        tap(button("友だち"))
+        signIn(then: text("あなたの合言葉"))
+        let friend = button(containing: "のたなを見る")
+        wait(friend)
+        shot("11-01-friends")
+
+        tap(button(containing: "選び直す"), then: button("のんびり"), "呼び名を押す → 言葉を選ぶ")
+        tap(button("のんびり"))
+        tap(button("カエル"))
+        shot("11-02-nickname")
+        tap(button("これにする"), then: button(containing: "のんびりカエル"), "これにする → 友だち")
+
+        let menu = button("その他")
+        tap(friend, then: menu, "友だちを押す → たな")
+        let item = text("、ほしい")
+        wait(item)
+        measurePictures("友だちのたなの絵がそろう")
+        shot("11-03-friend-shelf")
+        tap(item)
+        waitUntil("友だちのたなの品に「ほしい」が付く") { item.value as? String == "1" }
+        shot("11-04-friend-wanted")
+        tap(menu)
+        tap(button("友だちをやめる"))
+        let code = field("もらった合言葉")
+        wait(code)
+        waitUntil("友だちが一覧から消える") { !friend.exists }
+
+        tap(code, then: app.keyboards.firstMatch, "合言葉の欄を押す → キーボード")
+        code.typeText("KAERU234")
+        XCTAssertEqual(code.value as? String, "KAERU234")
+        Thread.sleep(forTimeInterval: 0.5)
+        shot("11-05-keyboard")
+        let add = button("友だちになる")
+        let keyboard = app.keyboards.firstMatch.frame.minY
+        XCTAssertLessThanOrEqual(code.frame.maxY, keyboard, "合言葉の欄がキーボードに隠れます")
+        XCTAssertLessThanOrEqual(add.frame.maxY, keyboard, "「友だちになる」がキーボードに隠れます")
+        tap(add, then: friend, "友だちになる → 一覧に出る")
+        shot("11-06-added")
+
+        tap(friend, then: menu, "友だちを押す → たな（2回目）")
+        tap(menu)
+        tap(button("ブロック"))
+        shot("11-07-block")
+        tap(button("ブロックする"))
+        wait(code)
+        waitUntil("ブロックした人が一覧から消える") { !friend.exists }
+
+        tap(button("合言葉をわたす"))
+        let sheet = app.otherElements["ActivityListView"]
+        Thread.sleep(forTimeInterval: 3)
+        shot("11-08-share")
+        wait(sheet)
+        sheet.swipeDown(velocity: .fast)
+        waitUntil("共有の画面が閉じる") { !sheet.exists }
+        tap(button("もどる"), then: text("いまは、だれも出していません"), "もどる → こうかん（ブロックの後）")
+        shot("11-09-blocked-trades")
     }
 
     /// 無料を使い切ると、機械の画面と「つくる」でコインを買えて、元の画面にもどる。

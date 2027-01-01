@@ -4,6 +4,19 @@ export const capsuleNote = 'カプセルは「たな」にもあります'
 export const openingMessage = (error: ApiError) =>
   error.code === 'network' ? `電波が切れました。\n${capsuleNote}` : messages[error.code]
 
+/** ブロックを確かめる文。語の区切りで分ける */
+export const blockParts = [
+  '友だちなら、',
+  '友だちではなくなります。',
+  '互いの募集は出ません。',
+  'この人の機械と、',
+  'その品の交換を隠し、',
+  '自分が出したその品の',
+  '募集は取り消します。',
+  'ブロックは、',
+  'もとに戻せません。',
+]
+
 /** うまくいかなかったときの言葉 */
 export const messages: Record<ApiError['code'], string> = {
   sign_in_cancelled: 'サインインは、またの機会に。',
@@ -26,6 +39,9 @@ export const messages: Record<ApiError['code'], string> = {
   make_unusable: '別の言い方だと、できるかも。\n1回分、使いました。',
   make_running: 'まだ、作っている途中です。\n使うのは、1回分だけです。',
   trade_unavailable: 'ひと足ちがいで、\n交換は終わっていました。',
+  code_unavailable: 'その合言葉は、使えません。\n確かめて、もう一度。',
+  friend_unavailable: 'もう友だちではないので、\nたなは見られません。',
+  nickname_full: 'その呼び名は、いっぱいです。\n別の言葉で、どうぞ。',
   payout_too_small: '申請できるのは3,000円から。\nもう少しです。',
   network: '電波が、どこかで詰まっています。',
   unexpected: 'なにかが、引っかかりました。',

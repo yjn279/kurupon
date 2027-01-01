@@ -18,6 +18,7 @@ import { space } from '@/ui/theme'
 import { Tilted } from '@/ui/tilt'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { endTurn, startTurn, unsettledTurn, type Turn } from '@/ui/turns'
+import { useWant } from '@/ui/want'
 
 /** エラーが返り、本人が確かめるまで送り直さない回 */
 const paused = new WeakSet<Turn>()
@@ -42,6 +43,14 @@ export default function MachineScreen() {
   const here = useRef(true)
   const opening = useOpening(capsule?.id, setNotice)
   const scene = useScene(setError)
+  const want = useWant(
+    (itemId, wanted) =>
+      setMachine(
+        (current) =>
+          current && { ...current, items: current.items.map((item) => (item.id === itemId ? { ...item, wanted } : item)) },
+      ),
+    setNotice,
+  )
   const coin = me.freeRolls > 0 ? 'free' : me.coins > 0 ? 'coin' : null
   const load = useCallback(async () => {
     setError(undefined)
@@ -146,7 +155,9 @@ export default function MachineScreen() {
                     silhouette: item.secret,
                     label: item.secret ? '？？？' : item.name!,
                     sub: percent(item.rate),
+                    wanted: item.wanted,
                   }))}
+                  onWant={want}
                   coin={paid ?? coin}
                   phase={phase}
                   unsure={unsure}

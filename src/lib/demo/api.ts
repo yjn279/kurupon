@@ -12,10 +12,16 @@ import {
   freeState,
   jstDate,
   type Capsule,
+  type Friend,
+  type FriendShelf,
   type Item,
   type Look,
   type Machine,
   type Me,
+  NICKNAME_FIRST,
+  NICKNAME_SECOND,
+  type Nickname,
+  type Profile,
   type Recipe,
   type SetDraft,
   type Slot,
@@ -63,12 +69,29 @@ type State = {
   makes: Record<string, { setId: string; done: boolean; itemId?: string }>
   payouts: Record<string, number>
   blocked: boolean
+  /** 「ほしい」の印を付けた品 */
+  wants: string[]
+  /** 呼び名。必要になった時に決める */
+  nickname?: Nickname
+  /** 売り手と友だち */
+  friend: boolean
+  /** サインインした利用者に、交換を試すシークレットのカプセルを渡した */
+  gifted?: boolean
   /** 言葉から作った品の通し番号 */
   made: number
 }
 
 const KEY = 'kurupon-demo'
 const fixedSets = seed.sets as unknown as StoredSet[]
+/** 売り手がシークレットを出して、別のシークレットを求めている募集 */
+const secretTrade = (seed.trades as StoredTrade[])[1]
+/** 売り手の呼び名 */
+const SELLER: Nickname = { first: 0, second: 0, number: 27 }
+/** 売り手の公開用の番号と合言葉。売り手は、こちらの合言葉を入れ済み */
+const SELLER_ID = '00000000-0000-4000-9000-000000000400'
+const SELLER_CODE = 'KAERU234'
+const MY_CODE = 'TANUK234'
+const pick = (length: number) => Math.floor(Math.random() * length)
 
 const initial = (): State => ({
   anonymous: true,
@@ -79,6 +102,8 @@ const initial = (): State => ({
   makes: {},
   payouts: {},
   blocked: false,
+  wants: [],
+  friend: true,
   made: 0,
 })
 
@@ -121,6 +146,43 @@ export function createApi(platform: Platform) {
       if (item) return { set, item }
     }
   }
+  /** 募集の、出す品と欲しい品 */
+  function tradeItems(trade: StoredTrade) {
+    return [state.capsules.find((c) => c.id === trade.capsuleId)!.itemId, trade.wantItemId]
+  }
+
+  /** シークレット同士の交換を試せるように、募集が求めるシークレットを未開封のカプセルで1つ渡す */
+  function gift() {
+    if (state.gifted) return
+    state.gifted = true
+    state.capsules.push({
+      id: '00000000-0000-4000-9000-000000000203',
+      itemId: secretTrade.wantItemId,
+      owner: 'me',
+      pulled: false,
+      freeOn: null,
+      yen: 0,
+      createdAt: now(),
+      opened: false,
+    })
+  }
+
+  // 端末に残った状態に項目が足りなければ、一度だけ直す。シークレットと定番の募集は消し、
+  // 売り手を友だちにして、足りない品とシークレット同士の募集を入れる
+  if (!state.wants) {
+    state.wants = []
+    state.friend = true
+    state.trades = state.trades.filter((t) => {
+      const [give, want] = tradeItems(t).map((id) => findItem(id)!.item.secret)
+      return t.acceptedBy || give === want
+    })
+    const missing = (seed.capsules as StoredCapsule[]).filter((c) => !state.capsules.some(({ id }) => id === c.id))
+    state.capsules.push(...structuredClone(missing))
+    if (!state.trades.some((t) => t.id === secretTrade.id)) state.trades.push(structuredClone(secretTrade))
+    if (!state.anonymous) gift()
+    save()
+  }
+
   const signedIn = () => {
     if (state.anonymous) fail('sign_in_required')
   }
@@ -148,6 +210,7 @@ export function createApi(platform: Platform) {
       rate: rates(set).find((one) => one.item.id === itemId)!.rate,
       owned: held.length,
       offered: held.filter((c) => isOffered(c.id)).length,
+      wanted: state.wants.includes(itemId),
     }
   }
 
@@ -397,10 +460,6 @@ export function createApi(platform: Platform) {
     if (!allSets().some((s) => s.id === machineId && s.creator === 'seller')) fail('machine_unavailable')
   }
 
-  const tradeItems = (trade: StoredTrade) => [
-    state.capsules.find((c) => c.id === trade.capsuleId)!.itemId,
-    trade.wantItemId,
-  ]
   const involvesSeller = (itemIds: string[]) => itemIds.some((id) => findItem(id)!.set.creator === 'seller')
   const tradable = (itemId: string) => findItem(itemId)?.set.status === 'live'
   const spare = (itemId: string) =>
@@ -412,10 +471,88 @@ export function createApi(platform: Platform) {
     otherMachine(id)
   }
 
+  /** 売り手をブロックする。友だちではなくなり、自分が出した、売り手の機械の品を含む募集は消える */
+  function blockSeller() {
+    state.blocked = true
+    state.friend = false
+    state.trades = state.trades.filter((t) => t.by !== 'me' || t.acceptedBy || !involvesSeller(tradeItems(t)))
+  }
+
   function blockCreator(id: string) {
     otherMachine(id)
-    state.blocked = true
-    state.trades = state.trades.filter((t) => t.by !== 'me' || t.acceptedBy || !involvesSeller(tradeItems(t)))
+    blockSeller()
+  }
+
+  function myProfile(): Profile {
+    signedIn()
+    for (;;) {
+      state.nickname ??= { first: pick(NICKNAME_FIRST.length), second: pick(NICKNAME_SECOND.length), number: 10 + pick(90) }
+      if (JSON.stringify(state.nickname) !== JSON.stringify(SELLER)) return { nickname: state.nickname, code: MY_CODE }
+      delete state.nickname
+    }
+  }
+
+  function setNickname(first: number, second: number): Profile {
+    const { nickname } = myProfile()
+    if (!NICKNAME_FIRST[first] || !NICKNAME_SECOND[second]) fail('unexpected')
+    if (nickname.first !== first || nickname.second !== second) {
+      let number = 10 + pick(90)
+      if (first === SELLER.first && second === SELLER.second && number === SELLER.number) number++
+      state.nickname = { first, second, number }
+    }
+    return myProfile()
+  }
+
+  function addFriend(code: string) {
+    signedIn()
+    if (code.toUpperCase() !== SELLER_CODE || state.blocked) fail('code_unavailable')
+    state.friend = true
+    return { friend: true }
+  }
+
+  const listFriends = (): Friend[] =>
+    !state.anonymous && state.friend ? [{ id: SELLER_ID, nickname: SELLER, friend: true }] : []
+
+  function friendShelf(id: string): FriendShelf {
+    signedIn()
+    if (id !== SELLER_ID || !state.friend) fail('friend_unavailable')
+    const held = new Set(state.capsules.filter((c) => c.owner === 'seller' && c.opened).map((c) => c.itemId))
+    const machines = allSets()
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id))
+      .map((set) => ({
+        id: set.id,
+        name: set.name,
+        items: [...set.items]
+          .sort((a, b) => Number(a.secret) - Number(b.secret))
+          .filter((item) => held.has(item.id) && tradable(item.id))
+          .map((item) => itemJson(item.id)),
+      }))
+      .filter(({ items }) => items.length)
+    return { id: SELLER_ID, nickname: SELLER, machines }
+  }
+
+  function removeFriend(id: string) {
+    signedIn()
+    if (id === SELLER_ID) state.friend = false
+  }
+
+  function blockFriend(id: string) {
+    signedIn()
+    if (id !== SELLER_ID) fail('friend_unavailable')
+    blockSeller()
+  }
+
+  function setWant(itemId: string, wanted: boolean) {
+    if (!findItem(itemId)) fail('unexpected')
+    state.wants = state.wants.filter((id) => id !== itemId)
+    if (wanted) state.wants.push(itemId)
+  }
+
+  /** ほかの人の募集の順位。応じられる、出る品がほしい物、渡す品を2個以上持っている */
+  function rank(trade: StoredTrade) {
+    if (trade.by === 'me') return 0
+    const [give, want] = tradeItems(trade)
+    return 4 * Number(!!spare(want)) + 2 * Number(state.wants.includes(give)) + Number(itemJson(want).owned > 1)
   }
 
   const listTrades = (): Trade[] =>
@@ -423,9 +560,9 @@ export function createApi(platform: Platform) {
       .filter((t) => {
         if (t.by === 'me') return !t.acceptedBy || !t.seen
         const items = tradeItems(t)
-        return !t.acceptedBy && items.every(tradable) && !(state.blocked && involvesSeller(items))
+        return !t.acceptedBy && items.every(tradable) && !state.blocked
       })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
+      .sort((a, b) => rank(b) - rank(a) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
       .map((t) => {
         const [give, want] = tradeItems(t)
         const mine = t.by === 'me'
@@ -436,6 +573,7 @@ export function createApi(platform: Platform) {
           want: itemJson(want),
           done: mine && !!t.acceptedBy,
           canAccept: !mine && !!spare(want),
+          nickname: mine ? null : SELLER,
         }
       })
 
@@ -448,21 +586,25 @@ export function createApi(platform: Platform) {
       giveItemId === wantItemId ||
       !tradable(giveItemId) ||
       !tradable(wantItemId) ||
+      findItem(giveItemId)!.item.secret !== findItem(wantItemId)!.item.secret ||
       (state.blocked && involvesSeller([giveItemId, wantItemId]))
     )
       fail('trade_unavailable')
     state.trades.push({ id, by: 'me', capsuleId: capsule.id, wantItemId, createdAt: now(), acceptedBy: null, seen: false })
   }
 
-  function acceptTrade(id: string) {
+  /** 受け取った品を返す */
+  function acceptTrade(id: string): Item {
     signedIn()
-    if (state.trades.some((t) => t.id === id && t.acceptedBy === 'me')) return
+    const done = state.trades.find((t) => t.id === id && t.acceptedBy === 'me')
+    if (done) return itemJson(tradeItems(done)[0])
     const trade = state.trades.find((t) => t.id === id && !t.acceptedBy && t.by !== 'me') ?? fail('trade_unavailable')
-    if (!tradeItems(trade).every(tradable)) fail('trade_unavailable')
+    if (state.blocked || !tradeItems(trade).every(tradable)) fail('trade_unavailable')
     const capsule = spare(trade.wantItemId) ?? fail('not_owned')
     state.capsules.find((c) => c.id === trade.capsuleId)!.owner = 'me'
     capsule.owner = trade.by
     trade.acceptedBy = 'me'
+    return itemJson(tradeItems(trade)[0])
   }
 
   function cancelTrade(id: string) {
@@ -522,6 +664,7 @@ export function createApi(platform: Platform) {
     startSession: reply(() => {}),
     signInWithApple: reply(() => {
       state.anonymous = false
+      gift()
       return { leftBehind: 0 }
     }),
     deleteAccount: reply(() => {
@@ -547,6 +690,14 @@ export function createApi(platform: Platform) {
     submitSet: reply(submitSet),
     reportMachine: reply(reportMachine),
     blockCreator: reply(blockCreator),
+    myProfile: reply(myProfile),
+    setNickname: reply(setNickname),
+    addFriend: reply(addFriend),
+    listFriends: reply(listFriends),
+    friendShelf: reply(friendShelf),
+    removeFriend: reply(removeFriend),
+    blockFriend: reply(blockFriend),
+    setWant: reply(setWant),
     listTrades: reply(listTrades),
     offerTrade: reply(offerTrade),
     acceptTrade: reply(acceptTrade),

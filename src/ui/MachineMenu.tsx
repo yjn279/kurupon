@@ -2,8 +2,8 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Text } from 'react-native'
 import { ApiError, blockCreator, reportMachine } from '@/lib'
-import { Button, Sheet, words } from './Controls'
-import { messages } from './messages'
+import { Button, Phrases, Sheet, words } from './Controls'
+import { blockParts, messages } from './messages'
 
 export function MachineMenu({ id }: { id: string }) {
   const [mode, setMode] = useState<'menu' | 'block' | 'reported'>()
@@ -46,8 +46,8 @@ export function MachineMenu({ id }: { id: string }) {
         >
           {mode === 'block' ? (
             <>
-              <Text style={words.body}>この人の機械と、その品の交換を隠します。取り消せません。</Text>
-              <Text style={words.note}>品やカプセルがある機械は残り、まわせます。</Text>
+              <Phrases parts={blockParts} />
+              <Phrases note parts={['品やカプセルがある', '機械は残り、', 'まわせます。']} />
               <Button label="ブロックする" primary onPress={submit} disabled={busy} />
             </>
           ) : mode === 'reported' ? (

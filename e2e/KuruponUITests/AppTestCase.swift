@@ -44,7 +44,7 @@ class AppTestCase: XCTestCase {
         let capsules = items.map {
             #"{"id":"\#($0)","itemId":"\#($0)","owner":"me","pulled":false,"freeOn":null,"yen":0,"createdAt":"2027-01-01T00:00:00Z","opened":true}"#
         }.joined(separator: ",")
-        let state = #"{"anonymous":true,"sets":[\#(sets)],"capsules":[\#(capsules)],"purchases":[],"trades":[],"makes":{},"payouts":{},"blocked":false,"made":0}"#
+        let state = #"{"anonymous":true,"sets":[\#(sets)],"capsules":[\#(capsules)],"purchases":[],"trades":[],"makes":{},"payouts":{},"blocked":false,"wants":[],"friend":true,"made":0}"#
         let folder = ProcessInfo.processInfo.environment["APP_DATA"]! + "/Documents/SQLite"
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         var database: OpaquePointer?

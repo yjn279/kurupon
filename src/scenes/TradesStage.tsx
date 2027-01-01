@@ -6,7 +6,8 @@ import { useLive, type Common } from './live'
 import { Pictures } from './Picture'
 import { Arrows, listCss, Side, Swap, type SwapView } from './Swap'
 
-type Pair = { id: string; give: SceneItem; get: SceneItem; count: number }
+/** from は、募集を出した人の呼び名 */
+type Pair = { id: string; give: SceneItem; get: SceneItem; count: number; from?: string }
 type Props = Common & {
   title: string
   lead: string
@@ -20,12 +21,18 @@ type Props = Common & {
   onShelf: () => Promise<void>
   onSwap: () => Promise<void>
   onBack: () => Promise<void>
+  onFriends: () => Promise<void>
 }
 
 const css =
   stageCss +
   listCss +
   `
+.play .head { display:flex; align-items:center; justify-content:space-between; gap:${space.small}px }
+.play .head h1 { flex:1 1 0; min-width:0 }
+.play .head button { flex-shrink:0; white-space:nowrap }
+.play .from { margin:0; padding:${space.small}px 0 0; color:${color.quiet}; font-size:.88em; text-align:center }
+.trades li:has(.from) { padding-top:${space.small}px }
 .trades { width:100%; margin:0; padding:0; list-style:none }
 .trades li { border-bottom:1px solid ${color.line} }
 .trades li:has(div.pair) { padding:${space.medium}px 0 }
@@ -56,6 +63,12 @@ export default function TradesStage(props: Props) {
       <Side item={get} />
     </>
   )
+  const who = ({ id, from }: Pair) =>
+    from && (
+      <p className="from" id={`from-${id}`}>
+        {from}
+      </p>
+    )
   return (
     <Pictures drawing={props.drawing} onError={props.onError}>
       <style>{css}</style>
@@ -74,7 +87,12 @@ export default function TradesStage(props: Props) {
         <div className="play column list" style={{ height: '100%', fontSize: size.machine * fontScale }} inert={!!swap}>
           <section className="scroll">
             <div className="top">
-              <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
+              <div className="head">
+                <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
+                <button style={{ fontSize: size.body * fontScale }} onClick={() => run(props.onFriends())}>
+                  友だち
+                </button>
+              </div>
               <p style={{ fontSize: size.note * fontScale }}>{lead}</p>
             </div>
             {none ? (
@@ -89,9 +107,11 @@ export default function TradesStage(props: Props) {
             <ul className="trades">
               {ready.map((pair) => (
                 <li key={pair.id}>
+                  {who(pair)}
                   <button
                     className="pair"
-                    aria-label={`${pair.give.label}を出して、${pair.get.label}をもらう${pair.count > 1 ? ` ${pair.count}件` : ''}`}
+                    aria-describedby={pair.from && `from-${pair.id}`}
+                    aria-label={`${pair.give.label}を出して、${pair.get.label}をもらう${pair.get.wanted ? '（ほしい物）' : ''}${pair.count > 1 ? ` ${pair.count}件` : ''}`}
                     onClick={() => {
                       feel('soft')
                       run(props.onPick(pair.id))
@@ -121,6 +141,7 @@ export default function TradesStage(props: Props) {
             <ul className="trades">
               {others.map((pair) => (
                 <li key={pair.id}>
+                  {who(pair)}
                   <div className="pair">{inside(pair, false)}</div>
                 </li>
               ))}

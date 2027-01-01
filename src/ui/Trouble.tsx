@@ -7,14 +7,22 @@ import { Button } from './Controls'
 import { messages } from './messages'
 import { color, size, space } from './theme'
 
-/** 画面を出せなかったとき。言葉と、もう一度のボタン */
-export function Trouble({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
+/** 画面を出せなかったとき。言葉と、次に押すボタン */
+export function Trouble({
+  error,
+  onRetry,
+  retry = 'もう一度',
+}: {
+  error: ApiError
+  onRetry: () => void
+  retry?: string
+}) {
   return (
     <View style={styles.page}>
       <Text accessibilityRole="alert" style={styles.words}>
         {messages[error.code]}
       </Text>
-      <Button primary label="もう一度" onPress={onRetry} />
+      <Button primary label={retry} onPress={onRetry} />
     </View>
   )
 }

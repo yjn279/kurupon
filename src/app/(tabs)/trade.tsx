@@ -2,9 +2,9 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { acceptTrade, ApiError, cancelTrade, listTrades, replyLost, type Trade } from '@/lib'
+import { acceptTrade, ApiError, cancelTrade, listTrades, nicknameText, replyLost, type Trade } from '@/lib'
 import TradesStage from '@/scenes/TradesStage'
-import { farewell, getting, giving, toScene } from '@/ui/items'
+import { farewell, getting, giving, toScene, wished } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
@@ -35,18 +35,19 @@ export default function Trades() {
   const { me, tell } = useSession()
   const [picked, setPicked] = useState<Trade>()
   const [step, setStep] = useState<keyof typeof words>('ask')
-  const [signIn, setSignIn] = useState(false)
+  /** サインインの案内を出した理由。済んだら、その続きへ進む */
+  const [signIn, setSignIn] = useState<'accept' | 'friends'>()
   const [height, setHeight] = useState(0)
   const { data, setData, load, scene, trouble, notice, setNotice } = useLoaded(listTrades)
   const swapped = useSwapped(picked ? undefined : data, load, setNotice)
 
   async function accept(trade: Trade) {
-    if (me.anonymous) return setSignIn(true)
+    if (me.anonymous) return setSignIn('accept')
     setStep('busy')
     try {
-      await acceptTrade(trade.id)
-      const { id, give, want } = trade
-      const mine = { ...trade, give: want, want: { ...give, owned: give.owned + 1 }, done: true }
+      const got = await acceptTrade(trade.id)
+      const { id, want } = trade
+      const mine = { ...trade, give: want, want: got, done: true }
       setData((trades = []) => [mine, ...trades.filter((other) => other.id !== id)])
       setPicked(undefined)
     } catch (e) {
@@ -85,7 +86,7 @@ export default function Trades() {
     const trades = await load()
     const again = trades?.find((trade) => trade.id === id && trade.canAccept)
     setPicked(again)
-    setSignIn(false)
+    setSignIn(undefined)
     if (trades && !again) setNotice(new ApiError('trade_unavailable'))
   }
 
@@ -111,19 +112,27 @@ export default function Trades() {
                     ? 'いまあるのは、自分が出した物だけです'
                     : 'いまは、だれも出していません。\n最初のひとりに、なりませんか'
             }
-            ready={bundle(ready).map(([t, count]) => ({ id: t.id, give: giving(t.want), get: getting(t.give), count }))}
-            mine={mine.map((t) => ({ id: t.id, give: toScene(t.give), get: toScene(t.want), count: 1 }))}
+            ready={bundle(ready).map(([t, count]) => ({
+              id: t.id,
+              give: giving(t.want),
+              get: getting(t.give),
+              count,
+              from: from(t),
+            }))}
+            mine={mine.map((t) => ({ id: t.id, give: toScene(t.give), get: wished(t.want), count: 1 }))}
             others={bundle(others).map(([t, count]) => ({
               id: t.id,
               give: toScene(t.want),
-              get: toScene(t.give),
+              get: wished(t.give),
               count,
+              from: from(t),
             }))}
             onPick={async (id) => {
               setStep('ask')
               setPicked(trades.find((trade) => trade.id === id))
             }}
             onCancel={cancel}
+            onFriends={async () => (me.anonymous ? setSignIn('friends') : router.push('/friends'))}
             onShelf={async () => router.navigate('/shelf')}
             {...(swapped ?? {
               swap: picked && {
@@ -141,11 +150,22 @@ export default function Trades() {
           />
         )}
       </View>
-      {signIn && <SignIn close={() => setSignIn(false)} onSignedIn={() => void signedIn(picked!.id)} />}
+      {signIn && (
+        <SignIn
+          close={() => setSignIn(undefined)}
+          onSignedIn={() => {
+            if (signIn === 'accept') return void signedIn(picked!.id)
+            setSignIn(undefined)
+            router.push('/friends')
+          }}
+        />
+      )}
       {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
   )
 }
+
+const from = ({ nickname }: Trade) => (nickname ? nicknameText(nickname) : undefined)
 
 /** 同じ組み合わせは、いちばん古い1つにまとめ、件数を添える */
 function bundle(trades: Trade[]) {
