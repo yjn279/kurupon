@@ -377,8 +377,6 @@ final class KuruponUITests: AppTestCase {
         let sheet = app.otherElements["ActivityListView"]
         Thread.sleep(forTimeInterval: 3)
         shot("11-08-share")
-        try app.debugDescription.write(
-            toFile: ProcessInfo.processInfo.environment["SHOTS"]! + "/share.txt", atomically: true, encoding: .utf8)
         wait(sheet)
         sheet.swipeDown(velocity: .fast)
         waitUntil("共有の画面が閉じる") { !sheet.exists }
