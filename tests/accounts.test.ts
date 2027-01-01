@@ -141,7 +141,7 @@ test('G19 匿名の持ち物が口座へ移り、匿名の利用者は消える'
   assert.equal(exists(anonymous), false)
   assert.deepEqual((await call<any[]>(account, 'list_capsules')).map((c) => c.id), [capsule.id])
   // きょう匿名で使った1回は、口座の回数から引く
-  assert.equal((await me(account)).freeRolls, 2)
+  assert.equal((await me(account)).freeRolls, 9)
   assert.ok(!(await listedIds(account)).includes(blocked.id))
   const items = (await machineOf(account, set.id)).items
   assert.deepEqual(items.filter((i: any) => i.wanted).map((i: any) => i.id), [set.items[0].id, set.items[1].id])

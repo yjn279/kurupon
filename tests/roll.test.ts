@@ -23,17 +23,17 @@ const times = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => v
 const me = (user: User) => call(user, 'my_state')
 const machine = (user: User, id: string) => machineOf(user, id)
 
-test('同時に20回呼んでも、無料は初めての日の3回だけ。機械を変えても同じ', async () => {
+test('同時に20回呼んでも、無料は初めての日の10回だけ。機械を変えても同じ', async () => {
   const user = await anonymousUser()
   const creator = await registeredUser()
   const [a, b] = [await placeSet({ creator }), await placeSet({ creator })]
-  assert.equal((await me(user)).freeRolls, 3)
+  assert.equal((await me(user)).freeRolls, 10)
 
   const calls = [a, b].flatMap((set) => times(10, ['roll', { machine_id: set.id, pay: 'free' }] as [string, object]))
   const result = await race(user, calls as [string, Record<string, unknown>][])
-  assert.equal(result.succeeded, 3)
-  assert.deepEqual(result.errors, times(17, 'free_roll_used'))
-  assert.equal(await pulledCount(user), 3)
+  assert.equal(result.succeeded, 10)
+  assert.deepEqual(result.errors, times(10, 'free_roll_used'))
+  assert.equal(await pulledCount(user), 10)
   assert.equal((await me(user)).freeRolls, 0)
 })
 

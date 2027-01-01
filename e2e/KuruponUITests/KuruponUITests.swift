@@ -425,12 +425,13 @@ final class KuruponUITests: AppTestCase {
 
     /// 無料を使い切ると、機械の画面と「つくる」でコインを買えて、元の画面にもどる。
     func test6Shop() throws {
+        executionTimeAllowance = 600
         try launchFresh()
         let ticket = { (left: Int, days: Int) in self.element("きょうの無料、あと\(left)回。あと\(days)日で1回ふえます") }
-        wait(ticket(3, 7))
-        // 初めての日の無料は3回。回すごとに札のコインが減り、たまった日数は1日ぶんだけ増える
-        for left in [2, 1, 0] {
-            if left < 2 {
+        wait(ticket(10, 7))
+        // 初めての日の無料は10回。回すごとに札の数が減り、たまった日数は1日ぶんだけ増える
+        for left in (0...9).reversed() {
+            if left < 9 {
                 tap(button("もう一度まわす"))
                 tap(button("もどる"))
             }

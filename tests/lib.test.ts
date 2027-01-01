@@ -46,9 +46,8 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   const item = await lib.openCapsule(free.id)
   assert.equal(item.machineId, other.id)
   assert.equal(item.owned, 1)
-  // 初めての日の無料は3回
-  await lib.roll(platform.newId(), other.id, 'free')
-  await lib.roll(platform.newId(), other.id, 'free')
+  // 初めての日の無料は10回
+  for (let n = 0; n < 9; n++) await lib.roll(platform.newId(), other.id, 'free')
   await fails(lib.roll(platform.newId(), other.id, 'free'), 'free_roll_used')
   await fails(lib.roll(platform.newId(), other.id, 'coin'), 'sign_in_required')
   await fails(lib.startSet(platform.newId(), '机', look('#193fff')), 'sign_in_required')

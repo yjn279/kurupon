@@ -108,7 +108,7 @@ async function machines(page, shoot) {
     return count
   })
   assert.equal(blank, 0)
-  await page.getByLabel('きょうの無料、あと3回。あと7日で1回ふえます', { exact: true }).waitFor()
+  await page.getByLabel('きょうの無料、あと10回。あと7日で1回ふえます', { exact: true }).waitFor()
   await shoot('machines')
 }
 
@@ -374,8 +374,8 @@ async function byHand(page, shoot) {
 }
 
 async function shop(page, shoot) {
-  // 初めての日の無料は3回。残りの2回を回してから、コインへ進む
-  for (let n = 0; n < 2; n++) {
+  // 初めての日の無料は10回。残りの9回を回してから、コインへ進む
+  for (let n = 0; n < 9; n++) {
     await tap(page, 'もう一度まわす')
     await tap(page, '無料コインを入れる')
     await tap(page, '取っ手をまわす')
@@ -450,7 +450,7 @@ async function resume(page, shoot) {
   await tap(page, 'もう一度あける')
   await wait(page, 'さわる')
   await tap(page, 'たなへ')
-  await reading(page, 'ぜんぶで4個')
+  await reading(page, 'ぜんぶで11個')
   await page.getByText('あけていないカプセル').waitFor({ state: 'hidden' })
   await drawn(page, '.toy')
   await shoot('shelf')
@@ -1020,7 +1020,7 @@ async function stamped(page, shoot) {
     }
   })
   await database('capsules', (capsules) => capsules.insert(rows))
-  const ticket = page.getByLabel('きょうの無料、あと2回。きょうは1回ふえています', { exact: true })
+  const ticket = page.getByLabel('きょうの無料、あと4回。きょうは1回ふえています', { exact: true })
   // 一覧は、開き直すと取り直す
   await tab(page, 'たな')
   await tab(page, 'まわす')
@@ -1112,7 +1112,7 @@ async function about(page, shoot) {
   )
   await tap(page, '退会する')
   const me = await (await fresh).json()
-  assert.ok(me.anonymous && me.freeRolls === 3 && me.coins === 0)
+  assert.ok(me.anonymous && me.freeRolls === 10 && me.coins === 0)
   await reading(page, '退会しました。')
   // 前の人の頼み事と同意は、端末に残らない
   const kept = await page.evaluate(() => ['makes', 'once', 'words-items-and-names-to-ai'].map((key) => localStorage.getItem(key)))
