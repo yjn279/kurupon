@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ApiError } from '@/lib'
 import { Button } from './Controls'
+import { Glass } from './Glass'
 import { messages } from './messages'
 import { color, size, space } from './theme'
 
@@ -71,9 +72,11 @@ export function Notices() {
     <Pressable
       accessibilityRole="alert"
       onPress={next}
-      style={[styles.notice, { bottom: Math.max(space.side, bottom) + size.button + 10 }]}
+      style={[styles.place, { bottom: Math.max(space.side, bottom) + size.button + 10 }]}
     >
-      <Text style={styles.noticeWords}>{first.words}</Text>
+      <Glass style={styles.notice}>
+        <Text style={styles.noticeWords}>{first.words}</Text>
+      </Glass>
     </Pressable>
   )
 }
@@ -81,16 +84,13 @@ export function Notices() {
 const styles = StyleSheet.create({
   page: { flex: 1, justifyContent: 'center', gap: space.large, padding: space.side, backgroundColor: color.ground },
   words: { color: color.ink, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
+  place: { position: 'absolute', left: space.side, right: space.side },
   notice: {
-    position: 'absolute',
-    left: space.side,
-    right: space.side,
     minHeight: size.button,
     justifyContent: 'center',
     paddingHorizontal: space.large,
     paddingVertical: space.medium,
     borderRadius: size.button / 2,
-    backgroundColor: color.ink,
   },
-  noticeWords: { color: color.ground, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
+  noticeWords: { color: color.ink, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
 })
