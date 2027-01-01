@@ -12,24 +12,16 @@ import {
   verify,
   type KeyObject,
 } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
 
-// 手元だけで使う Apple と Claude API の代役。試験用の認証局と鍵はその場で作る。
-// startStore はメモリに持ち、npm run server は別のプロセスで動く代役のために、git に入らない場所に置く
-const pkiFile = resolve(dirname(fileURLToPath(import.meta.url)), '../supabase/.temp/apple-test.json')
+// 手元だけで使う Apple と Claude API の代役。試験用の認証局と鍵は、起動のたびにメモリに作る
 
 export const KeyUsageFlags = x509.KeyUsageFlags
 const BUNDLE_ID = 'com.yjn279.kurupon'
 const TEAM_ID = 'TESTTEAM01'
 const KEY_ID = 'TESTKEY001'
-const PORT = 8787
-// Edge Function のコンテナから、この代役に届く宛先
-const CONTAINER_URL = `http://host.docker.internal:${PORT}`
 const ANTHROPIC_KEY = 'test-anthropic-key'
 export const LEAF_MARK = '1.2.840.113635.100.6.11.1'
 export const INTERMEDIATE_MARK = '1.2.840.113635.100.6.2.1'
@@ -107,39 +99,14 @@ async function generateTestPki() {
   return { root, intermediate, leaf, expiredRoot, signInKey }
 }
 
-export async function createTestPki() {
-  mkdirSync(dirname(pkiFile), { recursive: true })
-  writeFileSync(pkiFile, JSON.stringify(await generateTestPki()), { mode: 0o600 })
-}
-
 /** startStore が作った物 */
 let generated: Awaited<ReturnType<typeof generateTestPki>> | undefined
 
-export const testPki = (): Awaited<ReturnType<typeof generateTestPki>> =>
-  generated ?? JSON.parse(readFileSync(pkiFile, 'utf8'))
+export const testPki = () => generated!
 
 export function testChain(): Chain {
   const { leaf, intermediate, root } = testPki()
   return [leaf, intermediate, root]
-}
-
-/** 手元の Edge Function に渡す Apple の設定 */
-export function appleEnv() {
-  const { root, expiredRoot, signInKey } = testPki()
-  return {
-    APPLE_ROOT_CERTS: `${root.cert},${expiredRoot.cert}`,
-    APPLE_BUNDLE_ID: BUNDLE_ID,
-    APPLE_TEAM_ID: TEAM_ID,
-    APPLE_KEY_ID: KEY_ID,
-    // 設定ファイルでは、改行を含む値を引用符で囲んで \n と書く
-    APPLE_PRIVATE_KEY: JSON.stringify(signInKey),
-    APPLE_ID_URL: CONTAINER_URL,
-  }
-}
-
-/** 手元の Edge Function に渡す Claude API の設定 */
-export function anthropicEnv() {
-  return { ANTHROPIC_API_KEY: ANTHROPIC_KEY, ANTHROPIC_BASE_URL: CONTAINER_URL }
 }
 
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -446,8 +413,8 @@ const routes: Record<string, (body: string, request: IncomingMessage) => object 
     if (form.get('grant_type') !== 'authorization_code' || !code || code.includes('[交換失敗]')) {
       throw new Refused('invalid_grant')
     }
-    // 利用者番号（sub）は、認可コードの # より前（Web の代役が付ける web: は除く）
-    const sub = code.replace(/^web:/, '').split('#')[0]
+    // 利用者番号（sub）は、認可コードの # より前
+    const sub = code.split('#')[0]
     return { refresh_token: `refresh:${code}`, id_token: `${base64url({ alg: 'none' })}.${base64url({ sub })}.` }
   },
   'POST /auth/revoke': (body) => {
@@ -463,9 +430,6 @@ const routes: Record<string, (body: string, request: IncomingMessage) => object 
 
 const createStore = () =>
   createServer(async (request, response) => {
-    response.setHeader('Access-Control-Allow-Origin', '*')
-    response.setHeader('Access-Control-Allow-Headers', 'content-type')
-    if (request.method === 'OPTIONS') return void response.end()
     const key = `${request.method} ${request.url}`
     const route = routes[key]
     if (!route) return void response.writeHead(404).end()
@@ -483,19 +447,19 @@ const createStore = () =>
 /** 代役を空いている番地で起動する。vars は、手元の workerd のサーバーが代役を Apple と Claude API として使う設定 */
 export async function startStore() {
   generated = await generateTestPki()
-  const { APPLE_ROOT_CERTS, APPLE_BUNDLE_ID } = appleEnv()
+  const { root, expiredRoot, signInKey } = generated
   const server = createStore()
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   return {
     url,
     vars: {
-      APPLE_ROOT_CERTS,
-      APPLE_BUNDLE_ID,
+      APPLE_ROOT_CERTS: `${root.cert},${expiredRoot.cert}`,
+      APPLE_BUNDLE_ID: BUNDLE_ID,
       APPLE_ID_URL: url,
       APPLE_TEAM_ID: TEAM_ID,
       APPLE_KEY_ID: KEY_ID,
-      APPLE_PRIVATE_KEY: generated.signInKey,
+      APPLE_PRIVATE_KEY: signInKey,
       ANTHROPIC_API_KEY: ANTHROPIC_KEY,
       ANTHROPIC_BASE_URL: url,
       OPERATOR_KEY: 'test-operator-key',
@@ -505,9 +469,4 @@ export async function startStore() {
       server.close()
     },
   }
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  // Edge Function のコンテナからも届くように、全部の接続元で待つ
-  createStore().listen(PORT, () => console.log(`代役: http://127.0.0.1:${PORT}`))
 }

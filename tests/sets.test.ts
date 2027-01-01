@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { DESIGNS } from '../../scripts/store.ts'
-import seed from '../../src/lib/demo/demo-seed.json' with { type: 'json' }
+import { DESIGNS } from '../scripts/store.ts'
+import seed from '../src/lib/demo/demo-seed.json' with { type: 'json' }
 import {
   aiRequests,
   anonymousUser,

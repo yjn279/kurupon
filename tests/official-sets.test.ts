@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { before, test } from 'node:test'
-import type { Item } from '../../src/lib/model.ts'
-import { buildToy } from '../../src/recipe/model.ts'
-import { checkRecipe } from '../../supabase/functions/_shared/recipe/check.ts'
+import type { Item } from '../src/lib/model.ts'
+import { buildToy } from '../src/recipe/model.ts'
+import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
 import { sql } from './helpers.ts'
 
 type Machine = { name: string; creator_id: string | null; status: string; items: { secret: boolean; recipe: Item['recipe'] }[] }

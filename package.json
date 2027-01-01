@@ -5,11 +5,8 @@
   "main": "expo-router/entry",
   "scripts": {
     "typecheck": "WRANGLER_SEND_METRICS=false wrangler types server/worker-configuration.d.ts --config server/wrangler.json && tsc && tsc -p server",
-    "test": "node --test --test-concurrency=12 \"tests/*.test.ts\"",
-    "test:cf": "WRANGLER_SEND_METRICS=false node --test --test-concurrency=12 \"tests/cf/*.test.ts\"",
-    "server": "node scripts/server.ts",
-    "server:cf": "WRANGLER_SEND_METRICS=false node scripts/server-cf.ts",
-    "store": "node scripts/store.ts",
+    "test": "WRANGLER_SEND_METRICS=false node --test --test-concurrency=12 \"tests/*.test.ts\"",
+    "server": "WRANGLER_SEND_METRICS=false node scripts/server.ts",
     "demo": "node scripts/demo.ts",
     "review": "node --env-file-if-exists=.env scripts/review.ts",
     "walk": "node tests/walk.cjs"

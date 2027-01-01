@@ -1,8 +1,8 @@
 // ラベルの一覧と付け方
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LABELS, labelsOf } from '../../src/lib/demo/labels.ts'
-import seed from '../../src/lib/demo/demo-seed.json' with { type: 'json' }
+import { LABELS, labelsOf } from '../src/lib/demo/labels.ts'
+import seed from '../src/lib/demo/demo-seed.json' with { type: 'json' }
 import { sql } from './helpers.ts'
 
 test('ラベルは大分類7、小分類23の2階層で、サーバーと見本版で同じ', async () => {

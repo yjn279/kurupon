@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, test } from 'node:test'
-import { createApi, type Platform } from '../../src/lib/api.ts'
-import { ApiError } from '../../src/lib/errors.ts'
-import { platform } from '../../src/lib/platform.web.ts'
-import { startFront } from '../../scripts/front.ts'
-import { answerFor } from '../../scripts/store.ts'
+import { createApi, type Platform } from '../src/lib/api.ts'
+import { ApiError } from '../src/lib/errors.ts'
+import { platform } from '../src/lib/platform.web.ts'
+import { startFront } from '../scripts/front.ts'
+import { answerFor } from '../scripts/store.ts'
 import {
   call,
   giveItem,

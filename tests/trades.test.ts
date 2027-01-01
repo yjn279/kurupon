@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { hold, identityToken } from '../../scripts/store.ts'
+import { hold, identityToken } from '../scripts/store.ts'
 import {
   anonymousUser,
   call,

@@ -1,7 +1,7 @@
 // 運営の入口（/ops/pending）。運営の鍵を持つ依頼だけが、審査待ちを読める
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { startServer } from '../../scripts/workerd.ts'
+import { startServer } from '../scripts/workerd.ts'
 import { placeSet, registeredUser, server, sql, store } from './helpers.ts'
 
 const key = store.vars.OPERATOR_KEY

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { jstDate } from '../../server/rules.ts'
+import { jstDate } from '../server/rules.ts'
 import { call, placeSet, registeredUser, sql, type User } from './helpers.ts'
 
 /** 日本の日時を、保存する形（UTC）にする */

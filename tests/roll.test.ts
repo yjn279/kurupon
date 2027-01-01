@@ -15,8 +15,8 @@ import {
   type PlacedSet,
   type User,
 } from './helpers.ts'
-import { draw, jstDate } from '../../server/rules.ts'
-import { CASES, records } from '../free.cases.ts'
+import { draw, jstDate } from '../server/rules.ts'
+import { CASES, records } from './free.cases.ts'
 
 const times = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value)
 const me = (user: User) => call(user, 'my_state')

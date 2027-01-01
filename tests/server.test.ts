@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { startServer } from '../../scripts/workerd.ts'
+import { startServer } from '../scripts/workerd.ts'
 import {
   anonymousUser,
   giveCoins,

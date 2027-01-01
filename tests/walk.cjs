@@ -1,16 +1,17 @@
 // Web 版をスマホの大きさで操作して、画面の画像を残す。
 // まわす側（play）、作る側（make）、機械が多い時（many）に分かれ、それぞれ新しい利用者が始める。
 // ブラウザーのエラーが1件でもあれば失敗する。
-// npm run server、npm run store、npm run demo、npx expo start --web の後に実行する
-const { createClient } = require('@supabase/supabase-js')
+// npm run server、npm run demo、npx expo start --web の後に実行する
 const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
+const { createHash, randomUUID } = require('node:crypto')
 const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { chromium } = require('playwright')
 
 // npm run walk -- <play | make | many | all> <画像の置き場所> <Web 版の URL>。何も付けなければ all
 const [, , part = 'all', shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
+/** 手元のサーバー（npm run server） */
+const SERVER = process.env.EXPO_PUBLIC_SERVER_URL || 'http://127.0.0.1:8788'
 /** この環境では立体を CPU で描くので、長く待つ */
 const DRAWING = 600_000
 
@@ -412,7 +413,7 @@ async function shop(page, shoot) {
   await reading(page, '今月はあと9,000円分、')
   await shoot('pending')
   await page.evaluate(() => localStorage.removeItem('web-store'))
-  await lose(page, '/confirm-purchase', false)
+  await lose(page, '/purchases/confirm', false)
   await tap(page, ten)
   await reading(page, 'お支払いは済んでいます')
   await wait(page, 'コインを受け取る')
@@ -527,14 +528,16 @@ async function trade(page, other, shoot, errors) {
   await tap(other, 'カプセルを取り出す')
   const mine = await named(page)
   // シークレットと定番は交換できないので、開ける前に、2人目の品を1人目の品と同じ種類にする
-  const database = connect()
-  const [capsule] = await database('capsules', (capsules) =>
-    capsules.select('id, items(set_id)').order('created_at', { ascending: false }).limit(1),
+  const [capsule] = await sql(
+    `SELECT c.id, i.set_id FROM capsules c JOIN items i ON i.id = c.item_id ORDER BY c.created_at DESC, c.rowid DESC LIMIT 1`,
   )
-  const [same] = await database('items', (items) =>
-    items.select('id').eq('set_id', capsule.items.set_id).eq('secret', mine.seen === '？？？').order('position').limit(1),
+  await sql(
+    `UPDATE capsules SET item_id = (SELECT id FROM items WHERE set_id = ? AND secret = ? ORDER BY position LIMIT 1)
+     WHERE id = ?`,
+    capsule.set_id,
+    Number(mine.seen === '？？？'),
+    capsule.id,
   )
-  await database('capsules', (capsules) => capsules.update({ item_id: same.id }).eq('id', capsule.id))
   await say(other, 'ひねってあける')
   await wait(other, 'さわる')
   const theirs = await named(other)
@@ -669,7 +672,7 @@ const MINE = '雨やどり商店'
 /** 言葉から品を作り、機械に並べて、審査に出す。機械の番号を返す */
 async function create(page, shoot, errors) {
   let asked = 0
-  page.on('request', (request) => (asked += request.method() === 'POST' && request.url().endsWith('/make-item')))
+  page.on('request', (request) => (asked += request.method() === 'POST' && request.url().endsWith('/make/item')))
   const write = async (words) => {
     await page.locator('textarea').fill(words)
     await tap(page, 'つくる')
@@ -717,7 +720,7 @@ async function create(page, shoot, errors) {
 
   // 返事だけが届かなくても、同じ番号で送り直して、1回分で1品だけができる
   await tap(page, '空いた席')
-  for (let n = 0; n < 3; n++) await lose(page, '/make-item', n === 2)
+  for (let n = 0; n < 3; n++) await lose(page, '/make/item', n === 2)
   await write('正座するたこ')
   await reading(page, '電波が、途中で切れました')
   await shoot('make-lost')
@@ -801,31 +804,22 @@ const chosen = async (page, names) => {
   for (const [i, name] of names.entries()) await radio(page, LOOK[i], name, true).waitFor()
 }
 
-/** 手元のデータベースを、運営として読み書きする */
-function connect() {
-  const { API_URL, SECRET_KEY } = JSON.parse(
-    execFileSync('node_modules/.bin/supabase', ['status', '-o', 'json', '--agent', 'no'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }),
-  )
-  const admin = createClient(API_URL, SECRET_KEY, { auth: { persistSession: false } })
-  return async (table, run) => {
-    const { data, error } = await run(admin.from(table))
-    if (error) throw error
-    return data
-  }
+/** 手元のサーバーのデータを、運営として読み書きする */
+async function sql(query, ...values) {
+  const response = await fetch(`${SERVER}/sql`, { method: 'POST', body: JSON.stringify({ query, values }) })
+  if (!response.ok) throw new Error(`${query}: ${await response.text()}`)
+  return response.json()
 }
 
 /** 運営が審査して並べ、ほかの人にコインで75回まわされて、収益を申請する */
 async function review(page, shoot, machine) {
-  const database = connect()
-  const [{ creator_id }] = await database('sets', (sets) =>
-    sets.update({ status: 'live' }).eq('id', machine).eq('status', 'pending').select('creator_id'),
+  const [{ creator_id }] = await sql(
+    "UPDATE sets SET status = 'live' WHERE id = ? AND status = 'pending' RETURNING creator_id",
+    machine,
   )
-  const [{ id: item_id }] = await database('items', (items) => items.select('id').eq('set_id', machine).limit(1))
-  const rolls = Array.from({ length: 75 }, () => ({ item_id, creator_yen: 40 }))
-  await database('capsules', (capsules) => capsules.insert(rolls))
+  const [{ id: item_id }] = await sql('SELECT id FROM items WHERE set_id = ? LIMIT 1', machine)
+  for (let n = 0; n < 75; n++)
+    await sql('INSERT INTO capsules (id, item_id, creator_yen) VALUES (?, ?, 40)', randomUUID(), item_id)
 
   await tab(page, 'まわす')
   await page.getByRole('button', { name: MINE }).waitFor()
@@ -845,18 +839,17 @@ async function review(page, shoot, machine) {
   await shoot('payout-unsure')
   await reading(page, '申請しました')
   await shoot('paid-out')
-  const payouts = await database('payouts', (payouts) => payouts.select('yen').eq('user_id', creator_id))
-  assert.deepEqual(payouts, [{ yen: 3000 }])
+  assert.deepEqual(await sql('SELECT yen FROM payouts WHERE user_id = ?', creator_id), [{ yen: 3000 }])
   await tap(page, '閉じる')
   await wait(page, '収益　0円')
 
   // 仕掛けが2か所の品「なると増し」を持たせて、2つ目も読み上げから押せることを確かめる
-  await database('capsules', (capsules) =>
-    capsules.insert({
-      item_id: '00000000-0000-4000-8000-000000002005',
-      owner_id: creator_id,
-      opened_at: new Date().toISOString(),
-    }),
+  await sql(
+    'INSERT INTO capsules (id, item_id, owner_id, opened_at) VALUES (?, ?, ?, ?)',
+    randomUUID(),
+    '00000000-0000-4000-8000-000000002005',
+    creator_id,
+    new Date().toISOString(),
   )
   await tab(page, 'たな')
   // 読み直す前の棚には、同じ名前の影があり得る。影は機械へ行くので、持っている絵になってから押す
@@ -927,18 +920,17 @@ async function together(page, shoot, errors) {
   await page.getByRole('button', { name: /名前はまだない/ }).tap()
   await reading(page, 'どんな1台に？')
   // 残りが1台分の10回に足りない機械は、テーマを書く画面を出さず、1品ずつ作る
-  const database = connect()
   const machine = new global.URL(page.url()).pathname.split('/').at(-1)
   const done_at = new Date().toISOString()
-  const used = Array.from({ length: 11 }, () => ({ id: crypto.randomUUID(), set_id: machine, done_at }))
-  await database('makes', (makes) => makes.insert(used))
+  for (let n = 0; n < 11; n++)
+    await sql('INSERT INTO makes (id, set_id, done_at) VALUES (?, ?, ?)', randomUUID(), machine, done_at)
   await page.reload()
   await reading(page, 'なにを、つくる？')
   await button(page, 'もどる').last().tap()
   await page.getByLabel('あと9回つくれます').waitFor()
   assert.equal(await page.getByRole('button', { name: 'テーマからつくる' }).count(), 0)
   await shoot('theme-short')
-  await database('makes', (makes) => makes.delete().eq('set_id', machine))
+  await sql('DELETE FROM makes WHERE set_id = ?', machine)
   await page.reload()
   await reading(page, 'どんな1台に？')
   await page.locator('textarea').fill('お風呂の7つ道具[遅い][一席混雑]')
@@ -953,12 +945,12 @@ async function together(page, shoot, errors) {
   // 品の返事は、離れるまで止めておく
   let answer
   const away = new Promise((resolve) => (answer = resolve))
-  await page.route('**/make-item', async (route) => {
+  await page.route('**/make/item', async (route) => {
     await away
     await route.continue()
   })
   // 題材決めの途中で開き直しても、続きから進む
-  const planned = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/plan-set'))
+  const planned = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/make/plan'))
   await tap(page, 'まとめてつくる')
   await planned
   await page.reload()
@@ -1005,26 +997,27 @@ async function together(page, shoot, errors) {
 
 /** 6日回した人の7日目は、無料が1回多い */
 async function stamped(page, shoot) {
-  const database = connect()
   await page.goto(URL)
   await page.getByRole('button', { name: 'いろいろなカエル' }).waitFor()
-  const id = await page.evaluate(
-    () => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => key.endsWith('-auth-token')))).user.id,
+  const token = await page.evaluate(() => localStorage.getItem('token'))
+  const [{ user_id: id }] = await sql(
+    'SELECT user_id FROM sessions WHERE token_hash = ?',
+    createHash('sha256').update(token).digest('hex'),
   )
-  const [{ id: item_id }] = await database('items', (items) => items.select('id').limit(1))
-  const rows = [1, 2, 3, 4, 5, 6].map((ago) => {
+  const [{ id: item_id }] = await sql('SELECT id FROM items LIMIT 1')
+  for (const ago of [1, 2, 3, 4, 5, 6]) {
     const at = Date.now() - ago * 86_400_000
-    return {
+    await sql(
+      'INSERT INTO capsules (id, item_id, owner_id, pulled_by, created_at, free_on, free_no) VALUES (?, ?, ?, ?, ?, ?, 1)',
+      randomUUID(),
       item_id,
-      owner_id: id,
-      pulled_by: id,
-      created_at: new Date(at).toISOString(),
+      id,
+      id,
+      new Date(at).toISOString(),
       // 日本時間の日付
-      free_on: new Date(at + 9 * 3600_000).toISOString().slice(0, 10),
-      free_no: 1,
-    }
-  })
-  await database('capsules', (capsules) => capsules.insert(rows))
+      new Date(at + 9 * 3600_000).toISOString().slice(0, 10),
+    )
+  }
   const ticket = page.getByLabel('きょうの無料、あと4回。きょうは1回ふえています', { exact: true })
   // 一覧は、開き直すと取り直す
   await tab(page, 'たな')
@@ -1166,43 +1159,35 @@ async function goBack(page) {
  * 並んでいる機械を3000台足す。運営の機械より古くする。偶数はごはんと麺（4で割れる物はおやつも）、奇数はおもちゃ。
  * 立体を CPU で描くと絵は1枚に何十秒もかかるので、どれも同じ色と設計図にして、描く絵を1枚にする
  */
-function addThousands() {
-  const query = `
-    with made as (
-      insert into public.sets (name, color, capsule_color, shape, status, created_at)
-      select 'たくさん' || n, '#193fff', '#193fff', 'box', 'live', timestamptz '2020-01-01' + n * interval '1 second'
-      from generate_series(1, 3000) n
-      returning id, name
-    )
-    insert into public.items (set_id, position, name, recipe)
-    select made.id, 1, 'しな', official.recipe
-    from made, (
-      select recipe from public.items where set_id::text like '00000000-0000-4000-8000-%' order by id limit 1
-    ) official`
-  const run = (sql) => execFileSync('node_modules/.bin/supabase', ['db', 'query', sql, '--agent', 'no'], { stdio: 'pipe' })
-  run(query)
-  run(`
-    with ours as materialized (
-      select id, substr(name, 5)::int as n from public.sets where name like 'たくさん%'
-    )
-    insert into public.set_labels (set_id, label_id)
-    select ours.id, l.id from ours
-    join public.labels l on l.name = any (
-      case
-        when ours.n % 4 = 0 then array['ごはんと麺', 'おやつ']
-        when ours.n % 2 = 0 then array['ごはんと麺']
-        else array['おもちゃ']
-      end
-    )`)
-  // 本番と同じく、表の大きさを分かった上で問い合わせを組み立てさせる
-  run('analyze public.sets, public.items, public.set_labels')
+async function addThousands() {
+  /** UUID の形の番号 */
+  const newId = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2)
+    || '-8' || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`
+  await sql(`
+    WITH RECURSIVE made(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM made WHERE n < 3000)
+    INSERT INTO sets (id, name, color, capsule_color, shape, status, created_at)
+    SELECT ${newId}, 'たくさん' || n, '#193fff', '#193fff', 'box', 'live',
+      strftime('%Y-%m-%dT%H:%M:%fZ', 1577836800 + n, 'unixepoch')
+    FROM made`)
+  await sql(`
+    INSERT INTO items (id, set_id, position, name, recipe)
+    SELECT ${newId}, sets.id, 1, 'しな', official.recipe
+    FROM sets, (SELECT recipe FROM items WHERE set_id GLOB '00000000-0000-4000-8000-*' ORDER BY id LIMIT 1) official
+    WHERE sets.name GLOB 'たくさん*'`)
+  await sql(`
+    INSERT INTO set_labels (set_id, label_id)
+    SELECT s.id, l.id FROM sets s
+    JOIN labels l ON l.name = 'ごはんと麺' AND CAST(substr(s.name, 5) AS INTEGER) % 2 = 0
+      OR l.name = 'おやつ' AND CAST(substr(s.name, 5) AS INTEGER) % 4 = 0
+      OR l.name = 'おもちゃ' AND CAST(substr(s.name, 5) AS INTEGER) % 2 = 1
+    WHERE s.name GLOB 'たくさん*'`)
 }
 
 /**
  * 24台までは、ラベルの列が無い。3000台でも、開いた直後に読むのは1ページで、描くのは画面の近くだけ。送っても、
  * ラベルをたどっても、機械を開いて戻っても、返事が遅れても、続きを読めなくても、壊れない。
  * 一覧が出るまでの時間は起動を含むので、数台の時の1.5倍以内という確認で分かるのは大きな遅れだけ。
- * 返事の速さは tests/cf/thousands.test.ts が確かめる
+ * 返事の速さは tests/thousands.test.ts が確かめる
  */
 async function thousands(browser, shoot, errors) {
   /** 新しい利用者が開いて、一覧の名前が出るまでの時間。3回の真ん中 */
@@ -1222,7 +1207,7 @@ async function thousands(browser, shoot, errors) {
   const few = await opening()
   assert.equal(await button(few.page, 'すべて').count(), 0)
   await few.page.close()
-  addThousands()
+  await addThousands()
   const { page, time } = await opening()
   console.log(`一覧が出るまで: 数台 ${few.time}ミリ秒、3000台 ${time}ミリ秒`)
   assert.ok(time <= few.time * 1.5)

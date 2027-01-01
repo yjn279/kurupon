@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { jstDate } from '../../server/rules.ts'
-import { NICKNAME_FIRST, NICKNAME_SECOND, nicknameText } from '../../src/lib/model.ts'
+import { jstDate } from '../server/rules.ts'
+import { NICKNAME_FIRST, NICKNAME_SECOND, nicknameText } from '../src/lib/model.ts'
 import {
   anonymousUser,
   call,

@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { hold } from '../../scripts/store.ts'
-import { startServer } from '../../scripts/workerd.ts'
+import { hold } from '../scripts/store.ts'
+import { startServer } from '../scripts/workerd.ts'
 import {
   aiRequests,
   anonymousUser,

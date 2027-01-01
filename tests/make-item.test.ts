@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { answerFor, DESIGNS, editFor, saidIn } from '../../scripts/store.ts'
-import { ask, TIMEOUT_MS } from '../../supabase/functions/_shared/make.ts'
-import { answerSchema, editInstructions } from '../../supabase/functions/_shared/recipe/request.ts'
+import { answerFor, DESIGNS, editFor, saidIn } from '../scripts/store.ts'
+import { ask, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
+import { answerSchema, editInstructions } from '../supabase/functions/_shared/recipe/request.ts'
 import {
   aiRequests,
   anonymousUser,

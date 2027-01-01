@@ -1,4 +1,4 @@
-// 無料の回数の表。本番用（tests/cf/roll.test.ts）と見本版（tests/free.test.ts）が、同じ答えを返すことを確かめる
+// 無料の回数の表。本番用（tests/roll.test.ts）と見本版（tests/free.test.ts）が、同じ答えを返すことを確かめる
 
 /** 回した記録1件。ago はきょうから何日前か。pay が無ければ無料の回 */
 type Pull = { ago: number; time?: string; pay?: 'coin' }

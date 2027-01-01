@@ -1,28 +1,28 @@
 // 確認用のデータを手元のサーバーに入れる。別の人が作った並んでいる機械と審査待ちのセット、その人が出している交換2件
-import { createClient } from '@supabase/supabase-js'
-import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { DESIGNS, recolor } from './store.ts'
 
-const status = JSON.parse(
-  execFileSync('node_modules/.bin/supabase', ['status', '-o', 'json', '--agent', 'no'], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }),
-)
-const connect = (key: string) => createClient(status.API_URL, key, { auth: { persistSession: false } })
-const admin = connect(status.SECRET_KEY)
-const seller = connect(status.PUBLISHABLE_KEY)
+const url = process.env.EXPO_PUBLIC_SERVER_URL || 'http://127.0.0.1:8788'
 
-function ok<Data>({ data, error }: { data: Data; error: unknown }): NonNullable<Data> {
-  if (error) throw error
-  return data!
+async function post(path: string, body: object = {}, token?: string): Promise<any> {
+  const response = await fetch(new URL(path, url), {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`)
+  return response.json()
 }
+const sql = (query: string, ...values: (string | number)[]) => post('/sql', { query, values })
 
-const signedUp = ok(await seller.auth.signUp({ email: `${randomUUID()}@example.com`, password: randomUUID() }))
-const creator = signedUp.user!.id
+const { token } = await post('/auth/anonymous')
+const [{ user_id: creator }] = await sql(
+  'SELECT user_id FROM sessions WHERE token_hash = ?',
+  createHash('sha256').update(token).digest('hex'),
+)
+await sql('UPDATE users SET apple_sub = ? WHERE id = ?', randomUUID(), creator)
 
-const [tako, fan, otter, post] = DESIGNS
+const [tako, fan, otter, mailbox] = DESIGNS
 const variant = (design: (typeof DESIGNS)[number], name: string, ink: Parameters<typeof recolor>[1]) => ({
   name,
   recipe: recolor(design.recipe, ink),
@@ -31,44 +31,50 @@ const lineup = [
   tako,
   fan,
   otter,
-  post,
+  mailbox,
   variant(tako, '青い舟のたこ', 'azure'),
   variant(fan, '桃色の扇風機', 'pink'),
   variant(otter, '夕焼けラッコ', 'orange'),
-  variant(post, '速達ポスト', 'blue'),
+  variant(mailbox, '速達ポスト', 'blue'),
   // ここからシークレット
   variant(fan, '真っ赤な扇風機', 'red'),
-  variant(post, '金運ポスト', 'lemon'),
+  variant(mailbox, '金運ポスト', 'lemon'),
 ]
 
 async function addSet(
   name: string,
   color: string,
-  setStatus: 'live' | 'pending',
+  status: 'live' | 'pending',
   items: typeof lineup,
   standard: number,
   labels: number[],
 ) {
-  const set = ok(
-    await admin.from('sets').insert({ creator_id: creator, name, color, capsule_color: color, shape: 'box', status: setStatus }).select('id').single(),
+  const id = randomUUID()
+  await sql(
+    "INSERT INTO sets (id, creator_id, name, color, capsule_color, shape, status) VALUES (?, ?, ?, ?, ?, 'box', ?)",
+    id,
+    creator,
+    name,
+    color,
+    color,
+    status,
   )
-  ok(await admin.from('set_labels').insert(labels.map((label_id) => ({ set_id: set.id, label_id }))).select('set_id'))
-  return ok(
-    await admin
-      .from('items')
-      .insert(
-        items.map((item, position) => ({
-          set_id: set.id,
-          position,
-          name: item.name,
-          recipe: item.recipe,
-          words: item.name,
-          secret: position >= standard,
-        })),
-      )
-      .select('id, position')
-      .order('position'),
-  )
+  for (const label of labels) await sql('INSERT INTO set_labels (set_id, label_id) VALUES (?, ?)', id, label)
+  const ids: string[] = []
+  for (const [position, item] of items.entries()) {
+    ids.push(randomUUID())
+    await sql(
+      'INSERT INTO items (id, set_id, position, name, recipe, words, secret) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ids[position],
+      id,
+      position,
+      item.name,
+      JSON.stringify(item.recipe),
+      item.name,
+      Number(position >= standard),
+    )
+  }
+  return ids
 }
 
 const items = await addSet('まちかど雑貨', '#193fff', 'live', lineup, 8, [8, 18, 24])
@@ -78,17 +84,13 @@ for (const [give, want] of [
   [0, 1],
   [8, 9],
 ]) {
-  ok(
-    await admin
-      .from('capsules')
-      .insert({ item_id: items[give].id, owner_id: creator, opened_at: new Date().toISOString() })
-      .select('id'),
+  await sql(
+    'INSERT INTO capsules (id, item_id, owner_id, opened_at) VALUES (?, ?, ?, ?)',
+    randomUUID(),
+    items[give],
+    creator,
+    new Date().toISOString(),
   )
-  const { error } = await seller.rpc('offer_trade', {
-    id: randomUUID(),
-    give_item_id: items[give].id,
-    want_item_id: items[want].id,
-  })
-  if (error) throw error
+  await post('/rpc/offer_trade', { id: randomUUID(), give_item_id: items[give], want_item_id: items[want] }, token)
 }
 console.log('確認用の機械1台、審査待ち1つ、交換2件を入れました')
