@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Cursor, Look, MachinePage, Recipe } from '@/lib'
 import { color, motion, photoCss, size, space } from '@/ui/theme'
 import { useLive, type Common } from './live'
-import { MACHINE, MachinePicture, Pictures } from './Picture'
+import { LISTED, MACHINE, MachinePicture, Pictures } from './Picture'
 
 const css = `
 ${photoCss}
@@ -15,14 +15,16 @@ ${photoCss}
 .machines .photo { width: min(${MACHINE}px, 100%); margin-bottom: ${-space.small}px; transition: transform ${motion.appear}ms }
 .machines small { display: block; color: ${color.quiet}; font-size: .88em }
 .machines .call { color: ${color.press} }
-/* 上の行を残して、並びだけを送る。いちばん外に幅が無いと、iPhone では中の文字の幅まで縮む */
+/* 送る並び。いちばん外に幅が無いと、iPhone では中の文字の幅まで縮む */
 .list { width: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100% }
-.list .machines { padding-bottom: ${space.large}px }
+.list .machines { row-gap: ${space.large}px }
+.list li { flex-basis: 100% }
+/* 低い画面でも、次の機械の頭が見える大きさにする */
+.list .photo { width: min(${LISTED}px, 100%, 52vh); margin-bottom: ${-space.medium}px }
 `
 
 /** 画面の前後1画面分。ここに入った行の絵を描き、端がここに来たら続きを頼む */
 const NEARBY = '100% 0px'
-
 
 /** sample は、機械の窓に載せる品。note は、名前の下に添える言葉。call は、それが次にできること */
 type Entry = Look & { id: string; name: string; sample: Recipe; note?: string; call?: boolean }
@@ -31,10 +33,13 @@ type Props = Omit<Common, 'height'> & {
   machines: Entry[]
   onPick: (machineId: string) => Promise<void>
   /**
-   * 渡すと、この高さの中で送る並びになる。machines は最初のページで、続きは next を onMore に渡して読む。
+   * 渡すと、この高さの中で機械を1列に大きく並べて送る。machines は最初のページで、続きは next を onMore に渡して読む。
    * 遠い行は絵を外す。渡さなければ、全部を中身の高さで並べる
    */
   height?: number
+  /** 送る並びの上と下に重なる物の高さ。その分を空けて、最初と最後の機械が隠れないようにする */
+  over?: number
+  under?: number
   next?: Cursor | null
   /** 変わると、読んだ続きを捨てて、先頭に戻る */
   epoch?: string
@@ -71,11 +76,26 @@ function useNearby(root: RefObject<HTMLDivElement | null>, change: (near: boolea
 
 type Pressing = (machine: Entry) => void
 
-function Choice({ machine, drawn, pick }: { machine: Entry; drawn: boolean | undefined; pick: Pressing }) {
+/** listed は、送る並びの大きな絵。画素は2倍までにして、描く時間と持つ量を抑える */
+function Choice({
+  machine,
+  drawn,
+  pick,
+  listed,
+}: {
+  machine: Entry
+  drawn: boolean | undefined
+  pick: Pressing
+  listed?: boolean
+}) {
   return (
     <button type="button" onClick={() => pick(machine)}>
       {drawn ? (
-        <MachinePicture look={machine} sample={machine.sample} />
+        <MachinePicture
+          look={machine}
+          sample={machine.sample}
+          {...(listed && { size: LISTED, density: Math.min(devicePixelRatio, 2) })}
+        />
       ) : (
         // data-far は、遠いので描かない絵
         <span className="photo" data-far={drawn === false || undefined} />
@@ -92,7 +112,7 @@ function Row({ root, machine, pick }: { root: RefObject<HTMLDivElement | null>; 
   const place = useNearby(root, setNear)
   return (
     <li ref={place}>
-      <Choice machine={machine} drawn={near} pick={pick} />
+      <Choice machine={machine} drawn={near} pick={pick} listed />
     </li>
   )
 }
@@ -104,7 +124,7 @@ function End({ root, onNear }: { root: RefObject<HTMLDivElement | null>; onNear:
 }
 
 export default function MachinesStage(props: Props) {
-  const { machines, fontScale, drawing, height, next, epoch, onMore, onPick, onError } = props
+  const { machines, fontScale, drawing, height, over, under, next, epoch, onMore, onPick, onError } = props
   // 高さは渡されたまま使うので、持たない
   const { feel, fail, touched } = useLive({ ...props, height: height ?? 0 })
   const root = useRef<HTMLDivElement>(null)
@@ -148,7 +168,7 @@ export default function MachinesStage(props: Props) {
     failed.current = false
     setTries((n) => n + 1)
   }
-  const style = { fontSize: size.machine * fontScale }
+  const style = { fontSize: (height === undefined ? size.machine : size.body) * fontScale }
   return (
     <Pictures drawing={drawing} onError={onError}>
       <style>{css}</style>
@@ -162,7 +182,7 @@ export default function MachinesStage(props: Props) {
         </ul>
       ) : (
         <div ref={root} className="list" style={{ height }} onScroll={retry} {...touched}>
-          <ul className="machines" style={style}>
+          <ul className="machines" style={{ ...style, paddingTop: over, paddingBottom: under }}>
             {listed.machines.map((machine) => (
               <Row key={machine.id} root={root} machine={machine} pick={pick} />
             ))}

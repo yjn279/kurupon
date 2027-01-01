@@ -32,7 +32,6 @@ export function FreeTicket() {
             ×{freeRolls}
           </Text>
         </Pop>
-        <View style={styles.cut} />
         <View style={styles.days}>
           {Array.from({ length: 6 }, (_, i) => (
             <Pop key={i} on={i < stamps} still={still} style={[styles.day, i < stamps && styles.stamped]} />
@@ -64,15 +63,15 @@ function Pop({ on, still, style, children }: { on: number | boolean; still: bool
 }
 
 const styles = StyleSheet.create({
-  ticket: { borderRadius: space.medium },
+  ticket: { minHeight: 48, justifyContent: 'center', borderRadius: 24 },
   row: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: space.small,
-    paddingVertical: space.small,
+    columnGap: 6,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
   },
   mark: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: color.free },
@@ -80,15 +79,14 @@ const styles = StyleSheet.create({
   free: { color: color.ink, fontSize: size.odds, fontWeight: '600' },
   used: { color: color.quiet },
   // 枚数が変わっても、札の大きさは変えない
-  coins: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, width: 64 },
-  coin: { width: 28, height: 28 },
+  coins: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, width: 50 },
+  coin: { width: 22, height: 22 },
   count: { color: color.ink, fontSize: size.odds, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  cut: { width: 1.5, height: 24, backgroundColor: color.line },
-  days: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  day: { width: 11, height: 11, borderRadius: 6, backgroundColor: color.line },
+  days: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  day: { width: 7, height: 7, borderRadius: 4, backgroundColor: color.line },
   stamped: { backgroundColor: color.free },
   bonus: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  prize: { width: 22, height: 22 },
+  prize: { width: 20, height: 20 },
   waiting: { opacity: 0.35 },
   more: { color: color.ink, fontSize: size.note, fontWeight: '700' },
 })
