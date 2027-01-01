@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { ApiError, blockFriend, friendShelf, nicknameText, removeFriend } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
-import { Button, Phrases, Screen, Sheet, words } from '@/ui/Controls'
+import { Button, More, Phrases, Screen, Sheet, words } from '@/ui/Controls'
 import { wished } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { blockParts, messages } from '@/ui/messages'
@@ -60,8 +60,7 @@ export default function FriendShelfScreen() {
       title={data ? nicknameText(data.nickname) : ''}
       tools={
         data && (
-          <Button
-            label="その他"
+          <More
             onPress={() => {
               setError(undefined)
               setMenu('menu')

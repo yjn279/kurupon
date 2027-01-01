@@ -3,6 +3,7 @@ import { useHeaderHeight } from 'expo-router/react-navigation'
 import type { ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Glass } from './Glass'
 import { color, size, space } from './theme'
 
 export function Button({
@@ -86,10 +87,48 @@ export const Waiting = () => (
   </View>
 )
 
+/** 画面の中に置く、一段戻る丸 */
 export const BackButton = ({ onPress }: { onPress: () => void }) => (
-  <Pressable accessibilityRole="button" accessibilityLabel="もどる" style={styles.back} onPress={onPress}>
-    <View style={styles.chevron} />
+  <Pressable accessibilityRole="button" accessibilityLabel="もどる" onPress={onPress}>
+    <Glass style={styles.round}>
+      <View style={styles.chevron} />
+    </Glass>
   </Pressable>
+)
+
+/** 帯に置く「⋯」 */
+export const More = ({ onPress }: { onPress: () => void }) => (
+  <Pressable accessibilityRole="button" accessibilityLabel="その他" hitSlop={8} style={styles.more} onPress={onPress}>
+    <Dots />
+  </Pressable>
+)
+
+export const Dots = () => (
+  <View style={styles.dots}>
+    <View style={styles.dot} />
+    <View style={styles.dot} />
+    <View style={styles.dot} />
+  </View>
+)
+
+/** 押すとなおせる名前 */
+export const Name = ({ value, onPress, disabled }: { value: string; onPress: () => void; disabled?: boolean }) => (
+  <Pressable
+    accessibilityRole="button"
+    accessibilityLabel={`名前「${value}」をなおす`}
+    disabled={disabled}
+    onPress={onPress}
+    style={styles.name}
+  >
+    <Text style={[styles.nameWords, !disabled && styles.editable]}>{value}</Text>
+  </Pressable>
+)
+
+/** 募集や友だちの申し込みを、やめる前に確かめる1枚 */
+export const Quit = ({ title, action, onQuit, close }: { title: string; action: string; onQuit: () => void; close: () => void }) => (
+  <Sheet title={title} close={close}>
+    <Button primary label={action} onPress={onQuit} />
+  </Sheet>
 )
 
 /** 上に標準の帯（戻る、画面名、tools）がある画面。onBack は、画面の中で一段戻る所で渡す */
@@ -115,6 +154,12 @@ export function Screen({
         options={{
           title,
           headerBackVisible: !onBack,
+          // iOS の帯は標準の項目にして、ほかの戻ると同じ丸にする
+          unstable_headerLeftItems:
+            onBack &&
+            (() => [
+              { type: 'button', label: 'もどる', icon: { type: 'sfSymbol', name: 'chevron.backward' }, onPress: onBack },
+            ]),
           headerLeft: onBack && (() => <BackButton onPress={onBack} />),
           headerRight: tools ? () => <View style={styles.tools}>{tools}</View> : undefined,
         }}
@@ -146,8 +191,15 @@ const styles = StyleSheet.create({
   shadow: { width: 120, height: 34, borderRadius: 60, backgroundColor: color.line },
   phrases: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   tools: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.small },
-  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  more: { width: 28, height: 44, alignItems: 'center', justifyContent: 'center' },
+  dots: { flexDirection: 'row', gap: 3 },
+  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: color.ink },
+  name: { alignSelf: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: space.side },
+  nameWords: { ...words.body, fontSize: size.screen, fontWeight: '700' },
+  editable: { borderBottomWidth: 2, borderColor: color.press, paddingBottom: 2 },
   chevron: {
+    marginLeft: 4,
     width: 13,
     height: 13,
     borderLeftWidth: 2.5,
