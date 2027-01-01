@@ -136,7 +136,7 @@ final class KuruponUITests: XCTestCase {
 
     /// たなを開き、サーバーが持たせた品が出るのを待つ。
     func openShelf(_ item: String) {
-        tap(element(containing: "たな, ", in: app.descendants(matching: .any)))
+        tap(app.tabBars.buttons["たな"])
         XCTAssertTrue(element(containing: item, in: app.descendants(matching: .any)).waitForExistence(timeout: patience), "たなに \(item) がありません")
     }
 
