@@ -307,7 +307,7 @@ async function walk(page, shoot) {
   await shoot('prize')
 
   // 4. 棚の品を手に取って回す。品は、交換できる定番にそろえる
-  const [give, want] = prizes.filter(({ secret }) => !secret)
+  const [give, want, extra] = prizes.filter(({ secret }) => !secret)
   if (mode === 'all') {
     await sql('UPDATE capsules SET item_id = ? WHERE id = ?', give.id, opened[0].id)
     await swipe(page, pull(page), 80)
@@ -379,6 +379,8 @@ async function walk(page, shoot) {
   await inHand(page)
   await capsule(page).tap()
   await toy(page).waitFor()
+  // 出る品は選べないので、交換に出す品と重ならない定番にそろえる
+  await sql('UPDATE capsules SET item_id = ? WHERE pulled_by = ? AND free_on IS NULL', extra.id, me)
   await swipe(page, nextCoin(page), -80)
   await wait(page, 'コインを買う')
   if (mode === 'ci') return
