@@ -149,16 +149,13 @@ export default function Withdraw() {
             </Sheet>
           )}
         </>
-      ) : (
-        <Text style={[words.note, styles.waiting]}>持ち物を調べています…</Text>
-      )}
+      ) : null}
     </Screen>
   )
 }
 
 const styles = StyleSheet.create({
   result: { flex: 1, justifyContent: 'center', padding: space.side, gap: space.large },
-  waiting: { padding: space.large },
   action: {
     paddingHorizontal: space.side,
     paddingTop: space.small,

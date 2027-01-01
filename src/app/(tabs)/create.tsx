@@ -7,7 +7,7 @@ import { BLANK } from '@/recipe/blank'
 import { randomLook } from '@/recipe/looks'
 import MachinesStage from '@/scenes/MachinesStage'
 import PaintStage from '@/scenes/PaintStage'
-import { BackButton, Button, Name, Waiting, words } from '@/ui/Controls'
+import { BackButton, Button, Name, words } from '@/ui/Controls'
 import { Earnings } from '@/ui/Earnings'
 import { yen } from '@/ui/format'
 import { useLoaded } from '@/ui/loaded'
@@ -33,7 +33,7 @@ export default function Create() {
   const { load, scene, trouble, notice, setNotice } = useLoaded(() => Promise.all([loadWorkshop(), refreshMe()]))
 
   if (trouble && !(machines && notice)) return <Trouble error={trouble} onRetry={load} />
-  if (!machines) return <Waiting />
+  if (!machines) return null
   if (starting || !machines.length) {
     return (
       <Start

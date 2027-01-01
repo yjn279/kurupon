@@ -4,6 +4,7 @@ import { View } from 'react-native'
 import { ApiError, listCapsules, type Capsule } from '@/lib'
 import ItemStage from '@/scenes/ItemStage'
 import { Screen } from '@/ui/Controls'
+import { useWaiting } from '@/ui/loaded'
 import { openingMessage } from '@/ui/messages'
 import { useOpening } from '@/ui/opening'
 import { useScene } from '@/ui/scene'
@@ -29,6 +30,7 @@ export default function CapsuleScreen() {
       setError(e as ApiError)
     }
   }, [id])
+  useWaiting(!capsule && !error)
   useEffect(() => {
     void load()
   }, [load])

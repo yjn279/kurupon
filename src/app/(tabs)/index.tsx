@@ -149,7 +149,7 @@ export default function Machines() {
           </>
         )}
       </View>
-      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
+      {notice && !trouble && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
   )
 }

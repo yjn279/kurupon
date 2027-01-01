@@ -1,9 +1,11 @@
-import { useSegments } from 'expo-router'
+import { router, useSegments } from 'expo-router'
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Image, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Image, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { type ApiError, getMe, type Me, onNewUser, startSession, watchPurchases } from '@/lib'
+import { type ApiError, getMe, type Me, onNewUser, onSessionLost, startSession, watchPurchases } from '@/lib'
 import { takeArrival } from './arrival'
+import { Glass } from './Glass'
+import { useAnyWaiting } from './loaded'
 import { messages } from './messages'
 import { forgetOnce } from './reply'
 import { buzz } from './scene'
@@ -50,6 +52,23 @@ function Above({ children }: { children: ReactNode }) {
   )
 }
 
+/** 読み込み中の表示。短い待ちでちらつかないように、1秒たってから出す */
+function Loading({ style }: { style?: ViewStyle }) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 1000)
+    return () => clearTimeout(timer)
+  }, [])
+  if (!slow) return null
+  return (
+    <View pointerEvents="none" style={[styles.loading, style]}>
+      <Glass style={styles.spinner}>
+        <ActivityIndicator color={color.quiet} />
+      </Glass>
+    </View>
+  )
+}
+
 /** 利用者の用意ができてから、中の画面を出す */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
@@ -61,6 +80,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     startSession().then(refreshMe).catch(setError)
   }, [refreshMe])
   useEffect(start, [start])
+  // 利用者を始め直す間は中の画面を外し、前の利用者の物が残らない最初の画面から出し直す
+  useEffect(
+    () =>
+      onSessionLost((restarted) => {
+        router.dismissTo('/')
+        setMe(null)
+        setError(null)
+        post(messages.session_lost)
+        restarted.then(refreshMe).catch(setError)
+      }),
+    [refreshMe],
+  )
+  const loading = useAnyWaiting()
 
   // 手持ちのコインが増えたら、枚数の表示が変わるのと同時に手応えを返す
   const coins = me?.coins
@@ -101,15 +133,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.ground }}>
         <Image source={require('../../assets/splash.png')} style={{ width: 160, height: 160 }} />
+        <Loading style={{ top: '50%' }} />
       </View>
     )
   }
   return (
     <Session value={{ me, refreshMe, tell: post, spend, unclaimed, setUnclaimed }}>
       {children}
+      {loading && <Loading />}
       <Above>
         <Notices />
       </Above>
     </Session>
   )
 }
+
+const styles = StyleSheet.create({
+  loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  spinner: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+})
