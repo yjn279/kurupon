@@ -130,7 +130,7 @@ test('日時は +00:00 の形で返し、続きの目印をそのまま渡すと
   const capsule = await call(user, 'roll', { machine_id: set.id, pay: 'free' })
   assert.match(capsule.createdAt, form)
   assert.match((await call(user, 'list_capsules'))[0].createdAt, form)
-  // 1ミリ秒ずつ違う機械と、同じ日時の機械が、ページの境目に並ぶ
+  // 1ミリ秒ずつ違う機械と、同じ日時の機械が、2ページにわたって並ぶ
   const ids: string[] = []
   for (let i = 0; i < 30; i++) {
     const { id } = await placeSet()

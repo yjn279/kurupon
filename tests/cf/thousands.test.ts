@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { before, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { anonymousUser, call, listedIds, registeredUser, server, sql, type User } from './helpers.ts'
 
 const tag = randomUUID().slice(0, 8)
@@ -47,12 +48,12 @@ before(async () => {
   ours = new Map(rows.map(({ id, n }) => [id, n]))
 })
 
-/** サーバーが記録した、直前の呼び出しが読んだ行の数 */
-const rowsRead = (rpc: string): number =>
+/** サーバーが記録した、その関数の呼び出しごとの読んだ行の数 */
+const rowsLogged = (rpc: string): number[] =>
   server
     .logs()
     .flatMap((line) => (line.startsWith('{"rpc"') ? [JSON.parse(line)] : []))
-    .findLast((line) => line.rpc === rpc).rowsRead
+    .flatMap((line) => (line.rpc === rpc ? [line.rowsRead] : []))
 
 /** 1回の呼び出しを確かめる。24台以下、300KB以下、1秒以内 */
 async function page(user: User, args: object) {
@@ -109,11 +110,19 @@ test('手元の機械は、3000台あっても少ないまま', async () => {
   assert.ok(machines.length <= 25, `${machines.length}台`)
 })
 
+async function until(check: () => boolean) {
+  for (const deadline = Date.now() + 10_000; !check(); await sleep(20))
+    assert.ok(Date.now() < deadline, `10秒待っても、真にならない: ${check}`)
+}
+
 test('一覧の返事ごとに読んだ行の数。最初のページは機械の数に比例し、続きは比例しない', async () => {
   const user = await anonymousUser()
   const read = async (rpc: string, args: object = {}) => {
+    const logged = rowsLogged(rpc).length
     const answer = await call(user, rpc, args)
-    const rows = rowsRead(rpc)
+    // 記録は、返事より後に届くことがある
+    await until(() => rowsLogged(rpc).length > logged)
+    const rows = rowsLogged(rpc)[logged]
     console.log(`${rpc} ${JSON.stringify(args)} ${rows}行`)
     return { answer, rows }
   }
