@@ -24,6 +24,8 @@ export type SwapView = {
 type Props = Omit<SwapView, 'id'> & {
   fontScale: number
   reduceMotion: boolean
+  /** 下の移動に隠れる高さ */
+  under?: number
   feel: ReturnType<typeof useLive>['feel']
   onAction: () => void
   onBack: () => void
@@ -120,7 +122,7 @@ export function Swap(props: Props) {
     right.animate([{}, { transform: `translateX(${aside}px) scale(${grow})` }], timing)
   }, [done])
   return (
-    <div className="play column swap" role="dialog" aria-label={title}>
+    <div className="play column swap" role="dialog" aria-label={title} style={{ paddingBottom: props.under }}>
       <div className="scroll">
         <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
         <div ref={pair} className="pair" style={{ fontSize: size.body * fontScale }}>
