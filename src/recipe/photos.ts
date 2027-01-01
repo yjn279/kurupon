@@ -3,12 +3,24 @@ import type { Recipe } from '../../server/recipe/format.ts'
 import type { Look } from '../lib/model.ts'
 import { buildCapsule, buildMachine, CAPSULE_VIEW, MACHINE_VIEW } from './machine.ts'
 import { buildToy, type Model } from './model.ts'
-import { createStudio, TOY_VIEW, type Studio, type View } from './studio.ts'
+import { createStudio, drawable, Lost, TOY_VIEW, type Studio, type View } from './studio.ts'
 
 let studio: Studio | undefined
 export const getStudio = () => (studio ??= createStudio())
 /** 描画が止まっている間の失敗なら真。撮影台を作れなかった失敗は、偽 */
 export const stumbled = () => studio?.stumbled() ?? false
+/** 描画が戻るのを待つ約束。戻らないと分かった後の絵は、待たずに同じ訳で失敗する */
+let returning: Promise<void> | undefined
+/** 描画を失った状態なら、戻ってから撮影台を作る */
+async function openStudio() {
+  try {
+    return getStudio()
+  } catch (error) {
+    if (!(error instanceof Lost)) throw error
+    await (returning ??= drawable())
+    return getStudio()
+  }
+}
 const photos = new Map<string, Promise<string>>()
 /** 端末に残っているかを、まだ調べている絵 */
 const reading = new Set<Promise<unknown>>()
@@ -56,7 +68,7 @@ async function keep<Result>(use: (store: IDBObjectStore) => IDBRequest<Result>):
 async function draw(build: () => Model, view: View, size: number, passes: number): Promise<ArrayBuffer> {
   // 1枚ごとに画面の描き直しを待つ。名前と、触ったときの反応を先に見せる
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
-  const studio = getStudio()
+  const studio = await openStudio()
   await studio.ready()
   const stops = studio.stops()
   let blob: Blob | null = null
