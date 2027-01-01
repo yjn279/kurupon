@@ -20,11 +20,12 @@ import {
   type PlacedSet,
   type User,
   lookArgs,
+  listedIds,
+  machineOf,
 } from './helpers.ts'
 
 const me = (user: User) => call(user, 'my_state')
 const roll = (user: User, set: PlacedSet, pay: 'free' | 'coin') => call(user, 'roll', { machine_id: set.id, pay })
-const machineIds = async (user: User) => (await call<any[]>(user, 'list_machines')).map((m) => m.id)
 
 /** README の SQL のうち、marker を含む物 */
 const readmeSql = (marker: string) =>
@@ -141,8 +142,8 @@ test('G19 匿名の持ち物が口座へ移り、匿名の利用者は消える'
   assert.deepEqual((await call<any[]>(account, 'list_capsules')).map((c) => c.id), [capsule.id])
   // きょう匿名で使った1回は、口座の回数から引く
   assert.equal((await me(account)).freeRolls, 2)
-  assert.ok(!(await machineIds(account)).includes(blocked.id))
-  const items = (await call<any[]>(account, 'list_machines')).find((m) => m.id === set.id).items
+  assert.ok(!(await listedIds(account)).includes(blocked.id))
+  const items = (await machineOf(account, set.id)).items
   assert.deepEqual(items.filter((i: any) => i.wanted).map((i: any) => i.id), [set.items[0].id, set.items[1].id])
 })
 
@@ -240,7 +241,7 @@ test('G20 退会すると、渡した品は残り、並んだ機械は下がり�
   assert.ok((await revoked()).includes(`refresh:${code}`))
   assert.equal(exists(leaver), false)
 
-  assert.equal((await call<any[]>(friend, 'list_machines')).find((m) => m.id === other.id).items[0].owned, 1)
+  assert.equal((await machineOf(friend, other.id)).items[0].owned, 1)
   assert.equal(await statusOf(listed.id), 'closed')
   for (const set of unlisted) assert.equal(await statusOf(set.id), undefined)
   assert.ok((await call<any[]>(friend, 'list_trades')).every((t) => t.want.id !== z))

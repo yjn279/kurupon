@@ -12,11 +12,13 @@ import {
   freeState,
   jstDate,
   type Capsule,
+  type Cursor,
   type Friend,
   type FriendShelf,
   type Item,
   type Look,
   type Machine,
+  type MachinePage,
   type Me,
   NICKNAME_FIRST,
   NICKNAME_SECOND,
@@ -27,6 +29,7 @@ import {
   type Slot,
   type Trade,
 } from '../model.ts'
+import { LABELS, labelsOf } from './labels.ts'
 import seed from './demo-seed.json' with { type: 'json' }
 
 type Who = 'me' | 'seller' | 'official'
@@ -38,6 +41,8 @@ type StoredSet = Look & {
   status: Machine['status']
   createdAt: string
   items: StoredItem[]
+  /** 運営の機械のラベル */
+  labels?: number[]
 }
 type StoredCapsule = {
   id: string
@@ -82,7 +87,46 @@ type State = {
 }
 
 const KEY = 'kurupon-demo'
-const fixedSets = seed.sets as unknown as StoredSet[]
+const seeded = seed.sets as unknown as StoredSet[]
+
+/** 足す機械の色の名前と色 */
+const PAINTS = [
+  ['そらいろ', '#31caff'],
+  ['ももいろ', '#ff6fae'],
+  ['わかくさ', '#8fd14f'],
+  ['ゆうやけ', '#ff8a2a'],
+  ['すみれ', '#8a5cff'],
+  ['あさぎ', '#00a7a0'],
+  ['こはく', '#d99100'],
+]
+const operators = seeded.filter(({ creator }) => creator === 'official')
+/**
+ * ラベルをたどることと続きを読むことを試せるように、運営の機械の色と名前を変えた物を足して40台にする。
+ * 端末には残さず、番号はいつも同じ。運営の5台より古いので、後ろに並ぶ
+ */
+const extraSets: StoredSet[] = Array.from({ length: 34 }, (_, n) => {
+  const source = operators[n % operators.length]
+  const [paint, color] = PAINTS[Math.floor(n / operators.length)]
+  const id = `00000000-0000-4000-a000-${String(n + 1).padStart(12, '0')}`
+  return {
+    ...source,
+    id,
+    name: `${paint}の${source.name}`,
+    color,
+    capsuleColor: color,
+    createdAt: new Date(Date.parse('2026-12-28T00:00:00+09:00') - n * 60_000).toISOString(),
+    items: source.items.map((item, i) => ({ ...item, id: `${id}-${i}` })),
+  }
+})
+const fixedSets = [...seeded, ...extraSets]
+/** 一覧の1ページの台数 */
+const PAGE = 24
+const newestFirst = (a: Pick<StoredSet, 'id' | 'createdAt'>, b: Pick<StoredSet, 'id' | 'createdAt'>) =>
+  Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id)
+const inOrder = (set: StoredSet) => [...set.items].sort((a, b) => Number(a.secret) - Number(b.secret))
+/** 機械に付く小分類と、その大分類の番号 */
+const labelsIn = (set: StoredSet) =>
+  new Set(labelsOf(set).flatMap((id) => [id, LABELS.find((one) => one.id === id)!.parent!]))
 /** 売り手がシークレットを出して、別のシークレットを求めている募集 */
 const secretTrade = (seed.trades as StoredTrade[])[1]
 /** 売り手の呼び名 */
@@ -252,31 +296,83 @@ export function createApi(platform: Platform) {
   const makesLeft = (setId: string) =>
     20 - Object.entries(state.makes).filter(([id, m]) => m.setId === setId && (m.done || running.has(id))).length
 
-  function listMachines(): Machine[] {
-    // 審査に出した物は、次に一覧を読むときに承認する
+  /** 審査に出した物は、次に機械を読むときに承認する */
+  function approve() {
     for (const set of state.sets) if (set.status === 'pending') set.status = 'live'
-    return allSets()
-      .filter(
-        (set) =>
-          set.creator === 'me' ||
-          (set.status === 'live' && !(state.blocked && set.creator === 'seller')) ||
-          state.capsules.some((c) => c.owner === 'me' && findItem(c.itemId)?.set === set),
-      )
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id))
-      .map((set) => ({
-        id: set.id,
-        name: set.name,
-        color: set.color,
-        capsuleColor: set.capsuleColor,
-        shape: set.shape,
-        theme: state.sets.find((own) => own.id === set.id)?.theme ?? null,
-        official: set.creator === 'official',
-        mine: set.creator === 'me',
-        status: set.status,
-        note: null,
-        makesLeft: set.creator === 'me' ? makesLeft(set.id) : null,
-        items: [...set.items].sort((a, b) => Number(a.secret) - Number(b.secret)).map((item) => itemJson(item.id)),
-      }))
+  }
+
+  const blocked = (set: StoredSet) => state.blocked && set.creator === 'seller'
+  const holds = (set: StoredSet) => state.capsules.some((c) => c.owner === 'me' && findItem(c.itemId)?.set === set)
+  /** 見えるのは、自分の、並んでいてブロックしていない、カプセルを持つ機械 */
+  const visible = (set: StoredSet) => set.creator === 'me' || (set.status === 'live' && !blocked(set)) || holds(set)
+
+  function machineJson(set: StoredSet): Machine {
+    const mine = set.creator === 'me'
+    return {
+      id: set.id,
+      name: set.name,
+      color: set.color,
+      capsuleColor: set.capsuleColor,
+      shape: set.shape,
+      theme: state.sets.find((own) => own.id === set.id)?.theme ?? null,
+      official: set.creator === 'official',
+      mine,
+      status: set.status,
+      note: null,
+      makesLeft: mine ? makesLeft(set.id) : null,
+      items: inOrder(set).map((item) => itemJson(item.id)),
+    }
+  }
+
+  function listMachines(label?: number, after?: Cursor): MachinePage {
+    approve()
+    const live = allSets()
+      .filter((set) => set.status === 'live')
+      .sort(newestFirst)
+    // ブロックした人の機械は、カプセルを持つ物だけが残り、ラベルの絞り込みと台数には出ない
+    const found = live.filter(
+      (set) =>
+        (label === undefined ? !blocked(set) || holds(set) : !blocked(set) && labelsIn(set).has(label)) &&
+        (!after || newestFirst({ id: after.id, createdAt: after.at }, set) < 0),
+    )
+    const page = found.slice(0, PAGE)
+    const last = page.at(-1)
+    const machines = page.map((set) => {
+      const { id, name, color, capsuleColor, shape } = set
+      return { id, name, color, capsuleColor, shape, sample: inOrder(set)[0].recipe }
+    })
+    const next = found.length > PAGE ? { at: last!.createdAt, id: last!.id } : null
+    if (after) return { machines, next }
+    const seen = live.filter((set) => !blocked(set))
+    const attached = seen.map(labelsIn)
+    const labels = LABELS.map(({ id, parent, name }) => ({
+      id,
+      parent,
+      name,
+      machines: attached.filter((ids) => ids.has(id)).length,
+    })).filter(({ machines }) => machines)
+    return { machines, next, total: seen.length, labels }
+  }
+
+  function getMachine(id: string): Machine | null {
+    approve()
+    const set = allSets().find((set) => set.id === id)
+    return set && visible(set) ? machineJson(set) : null
+  }
+
+  function myMachines(): Machine[] {
+    approve()
+    const sets = allSets().sort(newestFirst)
+    const live = sets.filter((set) => set.status === 'live' && !blocked(set))
+    // 自分の機械、カプセルか「ほしい」品がある機械、新しい24台、いちばん新しい運営の1台
+    const mine = new Set([
+      ...live.slice(0, PAGE),
+      ...live.filter((set) => set.creator === 'official').slice(0, 1),
+      ...sets.filter(
+        (set) => set.creator === 'me' || holds(set) || set.items.some((item) => state.wants.includes(item.id)),
+      ),
+    ])
+    return sets.filter((set) => mine.has(set) && visible(set)).map(machineJson)
   }
 
   function roll(id: string, machineId: string, pay: 'free' | 'coin'): Capsule {
@@ -676,6 +772,8 @@ export function createApi(platform: Platform) {
     }),
     getMe: reply(getMe),
     listMachines: reply(listMachines),
+    getMachine: reply(getMachine),
+    myMachines: reply(myMachines),
     roll: reply(roll),
     listCapsules: reply(listCapsules),
     openCapsule: reply(openCapsule),

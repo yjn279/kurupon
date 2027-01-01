@@ -95,7 +95,7 @@ test('他人の募集は、応じられる、出る品がほしい物、渡す�
 test('ほしいの印は開き直しても残り、外せて、退会で消える', async () => {
   const app = open()
   const wanted = async (of: typeof app) =>
-    (await of.listMachines()).flatMap((m) => m.items).filter((i) => i.wanted)
+    (await of.myMachines()).flatMap((m) => m.items).filter((i) => i.wanted)
   await app.setWant(official(1, 7), true)
   const reopened = createApi(platform)
   // 持っていないシークレットに付けても、名前は返さない
@@ -183,4 +183,46 @@ test('合言葉は、貼り付けた文や全角からも読み取る', () => {
   assert.equal(readCode('くるポンの合言葉は KAERU234 です。「こうかん」の「友だち」に入れてね。'), 'KAERU234')
   assert.equal(readCode(' ｋａｅｒｕ２３４ '), 'KAERU234')
   assert.equal(readCode('みじかい'), 'みじかい')
+})
+
+test('見本版は40台で、一覧は新しい順に24台ずつ。続きを読むと重なりも抜けもなく、どこに並ぶかは開き直しても同じ', async () => {
+  const app = open()
+  const first = await app.listMachines()
+  assert.deepEqual([first.machines.length, first.total], [24, 40])
+  assert.deepEqual(
+    first.machines.slice(0, 6).map(({ name }) => name),
+    ['まちかど雑貨', 'いろいろなカエル', 'ちいさな食品サンプル', '押したくなるボタン', 'なつかしの遊び', 'コップのお客さん'],
+  )
+  const rest = await app.listMachines(undefined, first.next!)
+  assert.deepEqual([rest.machines.length, rest.next, rest.total, rest.labels], [16, null, undefined, undefined])
+  const ids = [...first.machines, ...rest.machines].map(({ id }) => id)
+  assert.equal(new Set(ids).size, 40)
+  assert.deepEqual((await open().listMachines()).machines, first.machines)
+})
+
+test('見本版は大分類と小分類で絞れて、ブロックした作った人の機械は数にも出ない', async () => {
+  const app = open()
+  const { labels, total } = await app.listMachines()
+  const food = labels!.find(({ name }) => name === 'たべもの')!
+  const sweets = labels!.find(({ name }) => name === 'おやつ')!
+  assert.equal((await app.listMachines(food.id)).machines.length, food.machines)
+  assert.equal((await app.listMachines(sweets.id)).machines.length, sweets.machines)
+  assert.ok(labels!.every(({ machines }) => machines > 0))
+
+  const seller = '00000000-0000-4000-9000-000000000001'
+  await app.blockCreator(seller)
+  const after = await app.listMachines()
+  assert.equal(after.total, total! - 1)
+  assert.ok(!after.machines.some(({ id }) => id === seller))
+  assert.equal(await app.getMachine(seller), null)
+})
+
+test('見本版の手元の機械は、新しい24台と、品を持つか「ほしい」を付けた機械', async () => {
+  const app = open()
+  const { next } = await app.listMachines()
+  const older = (await app.listMachines(undefined, next!)).machines.at(-1)!
+  const mine = async () => (await app.myMachines()).map(({ id }) => id)
+  assert.ok(!(await mine()).includes(older.id))
+  await app.setWant((await app.getMachine(older.id))!.items[0].id, true)
+  assert.ok((await mine()).includes(older.id))
 })

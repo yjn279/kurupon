@@ -10,6 +10,8 @@ export const {
   deleteAccount,
   getMe,
   listMachines,
+  getMachine,
+  myMachines,
   roll,
   listCapsules,
   openCapsule,

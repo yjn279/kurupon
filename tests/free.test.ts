@@ -36,7 +36,7 @@ test('見本版は、本番用と同じ表の答えを返す', async () => {
 test('見本版は、初めての日に3回まで無料で回せる。送り直しは回数を減らさない', async () => {
   stored.clear()
   const app = open()
-  const [{ id: machine }] = (await app.listMachines()).filter((m) => m.status === 'live')
+  const [{ id: machine }] = (await app.listMachines()).machines
   const first = await app.roll('1', machine, 'free')
   assert.deepEqual(await app.roll('1', machine, 'free'), first)
   assert.equal((await app.getMe()).freeRolls, 2)

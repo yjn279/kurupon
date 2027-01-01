@@ -59,7 +59,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
 
   assert.deepEqual(await lib.signInWithApple(), { leftBehind: 0 })
   assert.equal((await lib.getMe()).anonymous, false)
-  assert.equal((await lib.listMachines()).find((m) => m.id === other.id)!.items.reduce((n, i) => n + i.owned, 0), 1)
+  assert.equal((await lib.getMachine(other.id))!.items.reduce((n, i) => n + i.owned, 0), 1)
   await fails(lib.roll(platform.newId(), other.id, 'coin'), 'not_enough_coins')
 
   await lib.buyCoins(10)
@@ -88,7 +88,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
     items: made.slice(0, 4).map((i) => ({ id: i.id, name: i.name!, secret: false })),
   })
   await lib.submitSet(set)
-  const mine = (await lib.listMachines()).find((m) => m.id === set)!
+  const mine = (await lib.myMachines()).find((m) => m.id === set)!
   assert.equal(mine.status, 'pending')
   assert.equal(mine.name, '夜の屋台')
   assert.equal(mine.items.length, 4)
@@ -105,7 +105,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   assert.equal(slots.filter((slot) => !slot.secret).length, 7)
   const hidden = slots.find((slot) => slot.secret)!
   assert.equal((await lib.makeItem(platform.newId(), planned, hidden.words, undefined, hidden.secret)).secret, true)
-  assert.equal((await lib.listMachines()).find((m) => m.id === planned)!.theme, '忍者の7つ道具')
+  assert.equal((await lib.getMachine(planned))!.theme, '忍者の7つ道具')
 
   // 交換: 持っている品を出して取り消し、相手の募集に応じる
   const partner = await registeredUser()

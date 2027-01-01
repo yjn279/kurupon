@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Text } from 'react-native'
 import { ApiError, blockCreator, reportMachine } from '@/lib'
 import { Button, Phrases, Sheet, words } from './Controls'
+import { relist } from './listing'
 import { blockParts, messages } from './messages'
 
 export function MachineMenu({ id }: { id: string }) {
@@ -15,6 +16,7 @@ export function MachineMenu({ id }: { id: string }) {
     try {
       if (mode === 'block') {
         await blockCreator(id)
+        relist()
         setMode(undefined)
         router.dismissTo('/')
       } else {

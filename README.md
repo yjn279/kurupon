@@ -17,7 +17,11 @@ Expo（iPhone）と Supabase でできている。画面は `src/lib` の型つ�
 
 画面の端から右へなぞると、前の画面に戻る。読み上げ（VoiceOver）では「ひねってあける」「回して見る」「さわる」「もうひとつ、さわる」のボタンで同じ操作ができる。「視差効果を減らす」では傾きで動かず、仕掛けの動きは控えめになる。
 
-品は言葉から作る。できた品は「ここを変える」に直し方を書くと、今の姿をもとに直る。どちらも Claude API を使う。送るのは、書いたテーマや言葉と、直す時はその品の品名と設計図。品名と設計図は、サーバーがデータベースから読む。見本版は AI が無く、直すと、いちばん大きい色だけが替わる。
+品は言葉から作る。できた品は「ここを変える」に直し方を書くと、今の姿をもとに直る。どちらも Claude API を使う。送るのは、書いたテーマや言葉、品を入れる機械の名前と、直す時はその品の品名と設計図。機械の名前、品名、設計図は、サーバーがデータベースから読む。見本版は AI が無く、直すと、いちばん大きい色だけが替わる。
+
+機械には、探すためのラベルが自動で付く。ラベルは大分類と小分類の2階層で、機械に付くのは小分類。AI が品ごとに小分類を1つ選び、審査に出す時に、品の小分類の多い順に3つまでが機械に付く。見本版は、機械の名前、品名、作る時の言葉に含まれる言葉で決め、当たる言葉が無ければ付かない。
+
+見える機械が24台より多いと、「まわす」の上にラベルの列が出て、大分類、小分類の順にたどって絞れる。機械が無いラベルは出ない。
 
 ## 2つの版
 
@@ -35,6 +39,8 @@ Node 22.18 以上が要る。はじめに `npm install` を実行する。
 ## 見本版
 
 Mac と Xcode（iPhone 17 のシミュレーターを含む）、CocoaPods が要る。
+
+「まわす」には40台が並ぶ。運営の5台、その色違いの34台、ほかの人の1台。
 
 サインインすると、シークレットの未開封カプセルが1つ届く。開けると、「こうかん」でシークレット同士の交換を試せる。
 
@@ -109,9 +115,10 @@ npx expo start --web
 ```sh
 npm run typecheck
 npm test   # 本番用と見本版の iPhone 向けのまとめも確かめる
+node --test tests/thousands.ts   # 機械が3000台の時の一覧。npm test と同時には流さない
 ```
 
-画面は、Web 版をスマホの大きさで操作して確かめる。操作できない所か、ブラウザーのエラーが1件でもあれば失敗する。まわす側は、初めて開いて、無料の回、本登録、コインの購入、回す、棚、交換、友だち、通報とブロックの順に進む。作る側は、無料の回、本登録、コインの購入の後、言葉から作る、審査、収益の申請、テーマから作る、規約、退会の順に進む。どちらも途中で通信を落とす。
+画面は、Web 版をスマホの大きさで操作して確かめる。操作できない所か、ブラウザーのエラーが1件でもあれば失敗する。まわす側は、初めて開いて、無料の回、本登録、コインの購入、回す、棚、交換、友だち、通報とブロックの順に進む。作る側は、無料の回、本登録、コインの購入の後、言葉から作る、審査、収益の申請、テーマから作る、規約、退会の順に進む。どちらも途中で通信を落とす。機械が多い時の確認は、機械を3000台足して、一覧を送り、ラベルをたどり、機械へ入って戻る。
 
 ```sh
 # 初めての1回だけ。操作に使うブラウザーを入れる
@@ -124,7 +131,7 @@ npx expo start --web   # 起動したままにする
 npm run walk           # 画像は dist/walk に残る
 ```
 
-やり直すときは `npm run server` から始める。通しの確認は、まわす側（`play`）と作る側（`make`）の2つに分かれ、`npm run walk -- play` のように片方だけ流せる。何も付けなければ両方を順に流し、立体を CPU で描く環境では50分ほどかかる。画像の置き場所と Web 版の URL は `npm run walk -- all <置き場所> <URL>` で変えられる。
+やり直すときは `npm run server` から始める。通しの確認は、まわす側（`play`）、作る側（`make`）、機械が多い時（`many`）の3つに分かれ、`npm run walk -- play` のように1つだけ流せる。何も付けなければ全部を順に流し、立体を CPU で描く環境では50分ほどかかる。画像の置き場所と Web 版の URL は `npm run walk -- all <置き場所> <URL>` で変えられる。
 
 ### 確認用の代役
 
@@ -139,7 +146,7 @@ Web 版は iPhone の機能を代役に置き換える。Web 版は公開しな�
 |---|---|---|
 | `[断る]`、`[refusal]` | `words_refused` | 減る |
 | `[max_tokens]`、`[context]`、`[schema]`、`[pause]` | `make_unusable` | 減る |
-| `[形式]`、`[長い名前]` | `make_unusable` | 減る |
+| `[形式]`、`[長い名前]`、`[ラベルなし]`、`[ラベル外]` | `make_unusable` | 減る |
 | `[混雑]`、`[切断]` | `make_failed` | 減らない |
 | `[無応答]` | `make_failed`（約45秒後） | 減らない |
 | `[遅い]` | なし（1.5秒後に答える） | 減る |
@@ -197,8 +204,8 @@ Pull Request と main への push ごとに、秘密の値を使わずに次の2
 
 | 仕事 | 中身 |
 |---|---|
-| `test` | 型の確認と、手元の Supabase と代役を起動しての `npm test`（2つの版のまとめを含む） |
-| `walk` | 手元のサーバーに確認用のデータを入れ、Web 版の画面の通しの確認（`npm run walk`）。`play` と `make` を別々の実行機で同時に流す。失敗すると画像とログが残る |
+| `test` | 型の確認と、手元の Supabase と代役を起動しての `npm test`（2つの版のまとめを含む）と、3000台の一覧の試験 |
+| `walk` | 手元のサーバーに確認用のデータを入れ、Web 版の画面の通しの確認（`npm run walk`）。`play`、`make`、`many` を別々の実行機で同時に流す。失敗すると画像とログが残る |
 
 ## 本番の設定
 
@@ -275,7 +282,7 @@ App Store Connect で次を入れ、ビルドを選んで審査に出す。
 npm run review   # http://127.0.0.1:8790
 ```
 
-見るのは、すでにあるキャラクターや商品に似ていないか、だれかを傷つけないか、個人の情報が無いか。1台ずつ、ページに出ている機械の番号で次のどれかを行う。戻す理由は、作った人の画面にそのまま出る。
+見るのは、すでにあるキャラクターや商品に似ていないか、だれかを傷つけないか、個人の情報が無いか。ページに出るラベルが中身に合わなければ、「ラベル」の手順で直す。1台ずつ、ページに出ている機械の番号で次のどれかを行う。戻す理由は、作った人の画面にそのまま出る。
 
 ```sql
 -- 承認して並べる
@@ -285,6 +292,48 @@ update sets set status = 'returned', note = '<理由>', make_limit = make_limit 
 where id = '<機械の番号>' and status = 'pending';
 -- 並んだ機械を下げる（回せず、交換できず、友だちの棚に出ない。持っている人の棚には残る）
 update sets set status = 'closed' where id = '<機械の番号>' and status = 'live';
+```
+
+### ラベル
+
+付け外しは、承認の前でも、並んだ後でもできる。ラベルの数え直しは審査に出す時だけなので、戻して出し直された機械は付き直す。
+
+ラベルの一覧と、付いている機械の数。`parent` が空の行は大分類。
+
+```sql
+select l.id, p.name as parent, l.name, count(x.set_id)::int as machines
+from labels l
+left join labels p on p.id = l.parent_id
+left join set_labels x on x.label_id = l.id
+group by l.id, p.id
+order by coalesce(p.position, l.position), coalesce(p.id, l.id), p.id is not null, l.position, l.id;
+```
+
+機械ごとの付き方と、審査待ちか並んでいるのにラベルが無い機械。
+
+```sql
+select s.id, s.name, s.status, string_agg(l.name, '、' order by l.id) as labels
+from sets s join set_labels x on x.set_id = s.id join labels l on l.id = x.label_id
+group by s.id
+order by s.created_at desc;
+select s.id, s.name, s.status from sets s
+where s.status in ('pending', 'live') and not exists (select from set_labels x where x.set_id = s.id)
+order by s.created_at desc;
+```
+
+機械に付ける、外す。付けるのは小分類だけ。
+
+```sql
+insert into set_labels (set_id, label_id) values ('<機械の番号>', <小分類の番号>);
+delete from set_labels where set_id = '<機械の番号>' and label_id = <小分類の番号>;
+```
+
+小分類を足す、名前を変える。名前は20字以内で、ほかのラベルと重ねない。足した小分類は、次に作る品から AI が選ぶ。
+
+```sql
+insert into labels (parent_id, name, position)
+select <大分類の番号>, '<名前>', coalesce(max(position), 0) + 1 from labels where parent_id = <大分類の番号>;
+update labels set name = '<名前>' where id = <ラベルの番号>;
 ```
 
 ### 通報

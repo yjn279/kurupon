@@ -8,7 +8,7 @@ import {
   type SupabaseClient,
 } from '@supabase/supabase-js'
 import { ApiError, serverError } from './errors.ts'
-import { COIN_YEN, type Capsule, type Friend, type FriendShelf, type Item, type Look, type Machine, type Me, type Profile, type SetDraft, type Slot, type Trade } from './model.ts'
+import { COIN_YEN, type Capsule, type Cursor, type Friend, type FriendShelf, type Item, type Look, type Machine, type MachinePage, type Me, type Profile, type SetDraft, type Slot, type Trade } from './model.ts'
 
 /** App Store の取引。finish するまで、次の起動でも届く */
 export type Transaction = { jws: string; finish: () => Promise<void> }
@@ -209,7 +209,9 @@ export function createApi(platform: Platform) {
     signInWithApple: guard(signInWithApple),
     deleteAccount: guard(deleteAccount),
     getMe: guard(() => rpc<Me>('my_state')),
-    listMachines: guard(() => rpc<Machine[]>('list_machines')),
+    listMachines: guard((label?: number, after?: Cursor) => rpc<MachinePage>('list_machines', { label, after })),
+    getMachine: guard((id: string) => rpc<Machine | null>('get_machine', { machine_id: id })),
+    myMachines: guard(() => rpc<Machine[]>('my_machines')),
     roll: guard((id: string, machineId: string, pay: 'free' | 'coin') =>
       rpc<Capsule>('roll', { id, machine_id: machineId, pay }),
     ),

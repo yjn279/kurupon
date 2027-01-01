@@ -5,6 +5,7 @@ import { AppleButton } from './AppleButton'
 import { Button, Phrases, Sheet, words } from './Controls'
 import { yen } from './format'
 import { LegalLinks } from './LegalPage'
+import { relist } from './listing'
 import { messages } from './messages'
 import { useSession } from './session'
 
@@ -31,6 +32,8 @@ export function SignIn({
       if (!signed.current) {
         const { leftBehind } = await signInWithApple()
         signed.current = true
+        // 別の利用者に替わると、ブロックで見える機械が変わる
+        relist()
         setLeft(leftBehind)
         if (leftBehind) return
       }

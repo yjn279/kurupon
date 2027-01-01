@@ -72,7 +72,7 @@ test('見本版は、端末に残ったセットに色と形を足し、候補�
     setItem: (key: string, value: string) => void stored.set(key, value),
   } as Storage
   const app = createApi({} as Parameters<typeof createApi>[0])
-  const kept = async () => (await app.listMachines()).find((machine) => machine.id === 'kept')!
+  const kept = async () => (await app.getMachine('kept'))!
   const { color, capsuleColor, shape } = await kept()
   assert.deepEqual([color, capsuleColor, shape], ['#31caff', '#31caff', 'box'])
   await app.saveSet('kept', { name: '名前だけ', color, capsuleColor, shape, items: [] })

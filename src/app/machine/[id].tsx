@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { ApiError, listMachines, roll, COIN_YEN, type Capsule, type Machine } from '@/lib'
+import { ApiError, getMachine, roll, COIN_YEN, type Capsule, type Machine } from '@/lib'
 import MachineStage from '@/scenes/MachineStage'
 import { CoinCount } from '@/ui/CoinCount'
 import { Screen } from '@/ui/Controls'
@@ -55,9 +55,8 @@ export default function MachineScreen() {
   const load = useCallback(async () => {
     setError(undefined)
     try {
-      const [list] = await Promise.all([listMachines(), refreshMe()])
-      const current = list.find((m) => m.id === id && m.status === 'live')
-      if (!current) throw new ApiError('machine_unavailable')
+      const [current] = await Promise.all([getMachine(id), refreshMe()])
+      if (current?.status !== 'live') throw new ApiError('machine_unavailable')
       setMachine(current)
     } catch (e) {
       setError(e as ApiError)

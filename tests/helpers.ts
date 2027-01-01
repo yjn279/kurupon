@@ -121,6 +121,21 @@ export async function call<T = any>(user: User, fn: string, args: Record<string,
   return data as T
 }
 
+/** 1台の中身。見えなければ null */
+export const machineOf = <T = any>(user: User, id: string) => call<T>(user, 'get_machine', { machine_id: id })
+
+/** 一覧を最後まで読んだ、機械の番号 */
+export async function listedIds(user: User, label?: number): Promise<string[]> {
+  const ids: string[] = []
+  let after = null
+  do {
+    const page: any = await call(user, 'list_machines', { label, after })
+    ids.push(...page.machines.map((machine: any) => machine.id))
+    after = page.next
+  } while (after)
+  return ids
+}
+
 /** 関数が決まりどおりのエラー名を返すことを確かめる */
 export async function rejects(user: User, fn: string, args: Record<string, unknown>, name: string) {
   const { error } = await user.client.rpc(fn, numbered(fn, args))
@@ -148,7 +163,11 @@ export async function pulledCount(user: User): Promise<number> {
 }
 
 /** サーバーとして、言葉からの作成1回を成功させる */
-export async function makeItem(setId: string, user: User, { itemId, recipe = {} }: { itemId?: string; recipe?: object } = {}) {
+export async function makeItem(
+  setId: string,
+  user: User,
+  { itemId, recipe = {}, label = 8 }: { itemId?: string; recipe?: object; label?: number } = {},
+) {
   const id = randomUUID()
   const begun = await admin.rpc('begin_make', { id, user_id: user.id, machine_id: setId, words: 'ねるカエル', item_id: itemId })
   assert.ifError(begun.error)
@@ -157,6 +176,7 @@ export async function makeItem(setId: string, user: User, { itemId, recipe = {} 
     name: 'カエル',
     words: 'ねるカエル',
     recipe,
+    label,
     item_id: itemId,
   })
   assert.ifError(made.error)

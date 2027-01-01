@@ -5,18 +5,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { anthropicEnv, answerFor, DESIGNS, editFor, saidIn } from '../scripts/store.ts'
 import { ask, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
-import { ANSWER_SCHEMA, editInstructions } from '../supabase/functions/_shared/recipe/request.ts'
-import {
-  admin,
-  anonymousUser,
-  apiUrl,
-  call,
-  giveItem,
-  placeSet,
-  registeredUser,
-  until,
-  type User,
-} from './helpers.ts'
+import { answerSchema, editInstructions } from '../supabase/functions/_shared/recipe/request.ts'
+import { admin, anonymousUser, apiUrl, call, giveItem, placeSet, registeredUser, until, type User, machineOf } from './helpers.ts'
 
 const storeUrl = 'http://127.0.0.1:8787'
 
@@ -44,12 +34,30 @@ async function draft() {
   return { user, set: await placeSet({ creator: user, status: 'draft' }) }
 }
 
-const machine = async (user: User, id: string) =>
-  (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
+const machine = (user: User, id: string) => machineOf(user, id)
 
 /** 並べた品は設計図が仮の物なので、直す前に本物の設計図にする */
 async function editable(itemId: string, recipe: object = DESIGNS[0].recipe) {
   assert.ifError((await admin.from('items').update({ recipe }).eq('id', itemId)).error)
+}
+
+/**
+ * AI に渡した小分類。README の試験がラベルを足している間があるので、届いた一覧そのものから形を確かめる
+ */
+function shelved(sent: any) {
+  const ids: number[] = sent.output_config.format.schema.properties.label.enum
+  assert.deepEqual(sent.output_config.format, { type: 'json_schema', schema: answerSchema(ids.map((id) => ({ id, name: '' }))) })
+  // 移行が入れる小分類は、8〜30
+  for (let id = 8; id <= 30; id++) assert.ok(ids.includes(id), `小分類 ${id}`)
+  assert.ok(!ids.some((id) => id < 8), '大分類は選べない')
+  assert.ok(sent.system[0].text.includes('\n8 水の生き物\n'))
+  return ids
+}
+
+const labelOf = async (itemId: string) => {
+  const { data, error } = await admin.from('items').select('label_id').eq('id', itemId).single()
+  assert.ifError(error)
+  return data!.label_id
 }
 
 /** 直す依頼で AI に渡した、今の品 */
@@ -73,12 +81,17 @@ test('言葉から品ができる', async () => {
   assert.equal(sent.model, 'claude-sonnet-5-6')
   assert.equal(sent.max_tokens, 8000)
   assert.equal(sent.output_config.effort, 'medium')
-  assert.deepEqual(sent.output_config.format, { type: 'json_schema', schema: ANSWER_SCHEMA })
+  assert.equal(await labelOf(made.body.id), shelved(sent)[0])
   // 固定の指示だけをキャッシュし、利用者の言葉はその後ろに置く
   assert.deepEqual(sent.system[0].cache_control, { type: 'ephemeral' })
   assert.ok(sent.system[0].text.includes('# 設計図の書き方'))
   assert.ok(!sent.system[0].text.includes(said))
-  assert.deepEqual(sent.messages, [{ role: 'user', content: said }])
+  assert.equal(sent.messages.length, 1)
+  assert.deepEqual(
+    sent.messages[0].content.map(({ text }: { text: string }) => text),
+    [`機械の名前（分類にだけ使う）：${set.name}`, said],
+  )
+  assert.ok(!sent.system[0].text.includes(set.name))
   assert.ok(!('fallbacks' in sent) && !('thinking' in sent))
 })
 
@@ -109,13 +122,16 @@ test('言葉で直すと、データベースの品名と設計図をもとに�
   assert.equal(sent.model, 'claude-sonnet-5-6')
   assert.equal(sent.max_tokens, 8000)
   assert.equal(sent.output_config.effort, 'medium')
-  assert.deepEqual(sent.output_config.format, { type: 'json_schema', schema: ANSWER_SCHEMA })
+  assert.equal(await labelOf(made.id), shelved(sent)[0])
+  assert.equal(sent.messages[0].content[1].text, `機械の名前（分類にだけ使う）：${set.name}`)
   assert.deepEqual(current(sent), { name: made.name, recipe: made.recipe })
   assert.equal(sent.system.length, 1)
   assert.deepEqual(sent.system[0].cache_control, { type: 'ephemeral' })
   // 指示は固定の文で、利用者ごとの内容を含まない
   const guide = readFileSync('supabase/functions/_shared/recipe/recipe.md', 'utf8')
-  assert.equal(sent.system[0].text, editInstructions(guide))
+  const [fixed] = editInstructions(guide, []).split('label は、品の分類に使う')
+  assert.ok(sent.system[0].text.startsWith(fixed))
+  assert.ok(!sent.system[0].text.includes(set.name) && !sent.system[0].text.includes(said))
 })
 
 test('直し方や品名に指示を書いても、指示の立て方は変わらず、決まりに合わない答えは使わない', async () => {
@@ -160,6 +176,8 @@ const results: [mark: string, error: 'words_refused' | 'make_unusable' | 'make_f
   ['[形式]', 'make_unusable'],
   ['[仕掛けなし]', 'make_unusable'],
   ['[長い名前]', 'make_unusable'],
+  ['[ラベルなし]', 'make_unusable'],
+  ['[ラベル外]', 'make_unusable'],
   ['[混雑]', 'make_failed'],
   ['[切断]', 'make_failed'],
 ]
@@ -200,7 +218,7 @@ test('時間切れは、答えを待たずに打ち切る', async () => {
   const client = new Anthropic({ apiKey: anthropicEnv().ANTHROPIC_API_KEY, baseURL: storeUrl })
   const said = words('[無応答]')
   const started = Date.now()
-  await assert.rejects(ask(client, said, '', 500) as Promise<unknown>, Anthropic.APIUserAbortError)
+  await assert.rejects(ask(client, said, { machine: 'せっと', labels: [{ id: 8, name: '水の生き物' }] }, '', 500) as Promise<unknown>, Anthropic.APIUserAbortError)
   assert.ok(Date.now() - started < 5000)
   assert.equal((await asked(said)).length, 1)
 })

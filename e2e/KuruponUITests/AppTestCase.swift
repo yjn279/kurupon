@@ -214,7 +214,7 @@ class AppTestCase: XCTestCase {
         note(step, String(format: "%.1f秒", seconds))
     }
 
-    private func note(_ step: String, _ value: String) {
+    func note(_ step: String, _ value: String) {
         let file = shots.deletingLastPathComponent().appendingPathComponent("timings.tsv")
         let line = "\(value)\t\(step)\t\(testName)\n"
         if !FileManager.default.fileExists(atPath: file.path) { FileManager.default.createFile(atPath: file.path, contents: nil) }

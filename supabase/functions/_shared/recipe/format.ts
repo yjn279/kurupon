@@ -110,7 +110,7 @@ const number = { type: 'number' } as const
 
 export const list = <const I>(items: I) => ({ type: 'array', items }) as const
 
-const oneOf = <const V extends readonly (string | number)[]>(type: 'string' | 'integer', values: V) =>
+export const oneOf = <const V extends readonly (string | number)[]>(type: 'string' | 'integer', values: V) =>
   ({ type, enum: values }) as const
 
 /** required に挙げない項目は省ける */

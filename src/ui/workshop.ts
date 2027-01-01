@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { listMachines, makeItem, newId, planSet, type ApiError, type Machine } from '@/lib'
+import { makeItem, myMachines, newId, planSet, type ApiError, type Machine } from '@/lib'
 import { untilReply } from './reply'
 
 // 言葉やテーマから品を作る場所。頼んだ事はすぐに全部を AI に渡し、画面を閉じても続ける。
@@ -31,8 +31,8 @@ export type Job = {
 }
 
 const KEPT = 'makes'
-/** 言葉と直す品を AI に送ることへの同意 */
-const AGREED = 'words-and-items-to-ai'
+/** 言葉、機械の名前、直す品を AI に送ることへの同意 */
+const AGREED = 'words-items-and-names-to-ai'
 export const agreed = () => !!localStorage.getItem(AGREED)
 export const agree = () => localStorage.setItem(AGREED, 'yes')
 
@@ -90,7 +90,7 @@ let shown = 0
 /** 自分の機械を取り直し、同じ時に頼み事も変える。後から頼んだ一覧より遅れて届いた一覧は、使わない */
 async function refresh(update: (jobs: Job[]) => Job[] = (jobs) => jobs) {
   const turn = ++asked
-  const listed = mine(await listMachines())
+  const listed = mine(await myMachines())
   const machines = turn > shown ? ((shown = turn), listed) : state.machines!
   set({ machines, jobs: tidy(update(state.jobs), machines) })
   return machines

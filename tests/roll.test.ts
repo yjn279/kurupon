@@ -2,15 +2,26 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import {
-  admin, anonymousUser, call, giveCoins, giveItem, placeSet, pulledCount, race, registeredUser, rejects, sql,
-  type PlacedSet, type User,
+  admin,
+  anonymousUser,
+  call,
+  giveCoins,
+  giveItem,
+  placeSet,
+  pulledCount,
+  race,
+  registeredUser,
+  rejects,
+  sql,
+  type PlacedSet,
+  type User,
+  machineOf,
 } from './helpers.ts'
 import { CASES, records } from './free.cases.ts'
 
 const times = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value)
 const me = (user: User) => call(user, 'my_state')
-const machine = async (user: User, id: string) =>
-  (await call<any[]>(user, 'list_machines')).find((m) => m.id === id)
+const machine = (user: User, id: string) => machineOf(user, id)
 
 test('同時に20回呼んでも、無料は初めての日の3回だけ。機械を変えても同じ', async () => {
   const user = await anonymousUser()
@@ -151,7 +162,7 @@ test('G7・G8 持っていないシークレットは名前を返さず、言葉
   const capsule = await giveItem(user, first.id, { opened: false })
 
   const hidden = async () => {
-    const responses = [await call<any[]>(user, 'list_machines'), await call(user, 'list_capsules'), await me(user)]
+    const responses = [await call(user, 'my_machines'), await call(user, 'list_capsules'), await me(user)]
     const text = JSON.stringify(responses)
     assert.ok(!text.includes(first.name) && !text.includes(second.name))
     for (const item of (await machine(user, set.id)).items.filter((i: any) => i.secret)) {
@@ -234,7 +245,7 @@ test('退会した人の機械は、品を持つ人にだけ出て、運営の�
 
   const listed = await machine(holder, set.id)
   assert.deepEqual([listed.status, listed.official, listed.mine], ['closed', false, false])
-  assert.equal(await machine(await anonymousUser(), set.id), undefined)
+  assert.equal(await machine(await anonymousUser(), set.id), null)
   for (const fn of ['report_machine', 'block_creator']) {
     await rejects(holder, fn, { machine_id: set.id }, 'machine_unavailable')
   }

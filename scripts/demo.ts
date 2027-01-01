@@ -41,10 +41,18 @@ const lineup = [
   variant(post, '金運ポスト', 'lemon'),
 ]
 
-async function addSet(name: string, color: string, setStatus: 'live' | 'pending', items: typeof lineup, standard: number) {
+async function addSet(
+  name: string,
+  color: string,
+  setStatus: 'live' | 'pending',
+  items: typeof lineup,
+  standard: number,
+  labels: number[],
+) {
   const set = ok(
     await admin.from('sets').insert({ creator_id: creator, name, color, capsule_color: color, shape: 'box', status: setStatus }).select('id').single(),
   )
+  ok(await admin.from('set_labels').insert(labels.map((label_id) => ({ set_id: set.id, label_id }))).select('set_id'))
   return ok(
     await admin
       .from('items')
@@ -63,8 +71,8 @@ async function addSet(name: string, color: string, setStatus: 'live' | 'pending'
   )
 }
 
-const items = await addSet('まちかど雑貨', '#193fff', 'live', lineup, 8)
-await addSet('審査まちの机', '#ff2145', 'pending', lineup.slice(0, 4), 4)
+const items = await addSet('まちかど雑貨', '#193fff', 'live', lineup, 8, [8, 18, 24])
+await addSet('審査まちの机', '#ff2145', 'pending', lineup.slice(0, 4), 4, [8, 18])
 
 for (const [give, want] of [
   [0, 1],

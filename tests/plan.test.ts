@@ -58,7 +58,7 @@ test('指示は、個数の指定か、テーマが示す個数に合わせる�
   const fixed = planInstructions({ standard: 8, secret: 0 })
   assert.ok(fixed.includes('定番の数：8個') && fixed.includes('シークレットの数：0個'))
   assert.ok(!fixed.includes('7つ道具'))
-  for (const text of [free, instructions('')]) assert.ok(text.includes(REFUSALS))
+  for (const text of [free, instructions('', [])]) assert.ok(text.includes(REFUSALS))
 })
 
 test('AI には、テーマだけを利用者の言葉として、少ない考える量と45秒の打ち切りで頼む', async () => {
@@ -99,7 +99,7 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   await app.signInWithApple()
   const set = 'set'
   await app.startSet(set, '風呂', { color: '#193fff', capsuleColor: '#193fff', shape: 'box' })
-  const machine = async () => (await app.listMachines()).find((m) => m.id === set)!
+  const machine = async () => (await app.getMachine(set))!
   assert.equal((await machine()).theme, null)
 
   await fails(app.planSet(platform.newId(), set, ''), 'invalid_set')
@@ -158,5 +158,5 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   stored.set('kurupon-demo', JSON.stringify(kept))
   app = createApi(platform)
   await fails(app.planSet(platform.newId(), 'used', 'お風呂'), 'make_limit')
-  assert.equal((await app.listMachines()).find((m) => m.id === 'used')!.makesLeft, 9)
+  assert.equal((await app.getMachine('used'))!.makesLeft, 9)
 })

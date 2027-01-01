@@ -3,7 +3,7 @@ import { CommonActions, type NavigationProp } from 'expo-router/react-navigation
 import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { type ApiError, deleteAccount, getMe, listCapsules, listFriends, listMachines, listTrades } from '@/lib'
+import { type ApiError, deleteAccount, getMe, listCapsules, listFriends, listTrades, myMachines } from '@/lib'
 import { Button, Phrases, Screen, Sheet, words } from '@/ui/Controls'
 import { lost, published, retained } from '@/ui/legal'
 import { reading } from '@/ui/LegalPage'
@@ -15,7 +15,7 @@ import { Trouble } from '@/ui/Trouble'
 async function belongings() {
   const [me, machines, capsules, trades, friends] = await Promise.all([
     getMe(),
-    listMachines(),
+    myMachines(),
     listCapsules(),
     listTrades(),
     listFriends(),
