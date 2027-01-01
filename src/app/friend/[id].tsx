@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { ApiError, blockFriend, friendShelf, nicknameText, removeFriend } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
-import { Button, Screen, Sheet, words } from '@/ui/Controls'
+import { Button, Phrases, Screen, Sheet, words } from '@/ui/Controls'
 import { wished } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
-import { messages } from '@/ui/messages'
+import { blockParts, messages } from '@/ui/messages'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { useWant } from '@/ui/want'
 
@@ -95,9 +95,7 @@ export default function FriendShelfScreen() {
         <Sheet title={menu === 'block' ? 'ブロックしますか？' : 'この友だち'} busy={busy} close={() => setMenu(undefined)}>
           {menu === 'block' ? (
             <>
-              <Text style={words.body}>
-                友だちではなくなり、交換の募集は互いに出ません。この人の機械も隠します。取り消せません。
-              </Text>
+              <Phrases parts={blockParts} />
               <Button primary label="ブロックする" disabled={busy} onPress={() => leave(blockFriend)} />
             </>
           ) : (

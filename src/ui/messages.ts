@@ -4,6 +4,9 @@ export const capsuleNote = 'カプセルは「たな」にもあります'
 export const openingMessage = (error: ApiError) =>
   error.code === 'network' ? `電波が切れました。\n${capsuleNote}` : messages[error.code]
 
+/** ブロックを確かめる文。語の区切りで分ける */
+export const blockParts = ['友だちではなくなり、', '交換の募集は', '互いに出ません。', 'この人の機械も', '隠します。', '取り消せません。']
+
 /** うまくいかなかったときの言葉 */
 export const messages: Record<ApiError['code'], string> = {
   sign_in_cancelled: 'サインインは、またの機会に。',
