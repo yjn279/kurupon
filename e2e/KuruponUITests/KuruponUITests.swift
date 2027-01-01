@@ -78,14 +78,14 @@ final class KuruponUITests: AppTestCase {
         stroke(from: CGVector(dx: 0.3, dy: 0.55), to: CGVector(dx: 0.6, dy: 0.55))
         Thread.sleep(forTimeInterval: 0.5)
         shot("1-07-turning")
-        wait(button("さわる"))
+        wait(element("さわる"))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52)).tap()
         Thread.sleep(forTimeInterval: 0.3)
         shot("1-08-touched")
         tap(button("たなへ"), then: text("うちのみんな"), "たなへ → たなが出る")
         measurePictures("たなが出た後、絵がそろう")
         shot("1-09-shelf")
-        tap(button(containing: "手元に"), then: button("さわる"), "たなの品を押す → 品の画面")
+        tap(button(containing: "手元に"), then: element("さわる"), "たなの品を押す → 品の画面")
         shot("1-10-item")
         app.terminate()
         launch("起動 → 機械の一覧（2回目）")
@@ -108,6 +108,45 @@ final class KuruponUITests: AppTestCase {
     func recipe(_ name: String) throws -> NSDictionary {
         let items = try XCTUnwrap(try ownSet()["items"] as? [[String: Any]])
         return try XCTUnwrap(items.first { $0["name"] as? String == name }?["recipe"] as? NSDictionary)
+    }
+
+    /// 40台の一覧を端まで送り、ラベルをたどって回し、戻っても札と送った位置が残ることを確かめる。
+    func test12Labels() throws {
+        try launchFresh()
+        measurePictures("40台の一覧の絵がそろう")
+        shot("12-01-all")
+        let floor = tab("たな").frame.minY
+        func scroll(to machine: XCUIElement) {
+            waitUntil("\(machine) まで送る", timeout: 90) {
+                if machine.exists && machine.frame.maxY < floor { return true }
+                app.swipeUp()
+                return false
+            }
+        }
+        let last = button("こはくのなつかしの遊び")
+        timed("一覧を端まで送る", { scroll(to: last) }, until: last)
+        measurePictures("端で絵がそろう")
+        shot("12-02-end")
+
+        let big = button("たべもの")
+        let small = button("おやつ")
+        tap(big, then: button("ごはんと麺"), "大分類を押す → 小分類が出る")
+        tap(small)
+        measurePictures("小分類で絞った後、絵がそろう")
+        shot("12-03-small")
+        let machine = button("ゆうやけのちいさな食品サンプル")
+        scroll(to: machine)
+        measurePictures("絞った一覧を送った後、絵がそろう")
+        shot("12-04-scrolled")
+        let before = machine.frame.minY
+        rollFree(machine.label)
+        tap(button("もう一度まわす"))
+        tap(button("もどる"), then: small, "もどる → 一覧")
+        measurePictures("戻った後、絵がそろう")
+        shot("12-05-back")
+        XCTAssertTrue(big.isSelected && small.isSelected, "選んだ札が残っていません")
+        XCTAssertEqual(machine.frame.minY, before, accuracy: 2, "送った位置が残っていません")
+        note("戻った時の機械の上端", "\(Int(before))pt → \(Int(machine.frame.minY))pt")
     }
 
     func test2Create() throws {
@@ -185,7 +224,7 @@ final class KuruponUITests: AppTestCase {
         app.typeText("ねこの傘")
         shot("2-11-words")
         let put = button("機械に入れる")
-        tap(button("つくる"), then: button("さわる"), "つくる → 品ができる")
+        tap(button("つくる"), then: element("さわる"), "つくる → 品ができる")
         wait(put)
         wait(element("あと12回つくれます"))
         measurePictures("知らせの動きが止まる")
