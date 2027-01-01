@@ -29,7 +29,6 @@ export function useSwapped(trades: Trade[] | undefined, load: () => Promise<unkn
       title: '入れ替わりました',
       note: '',
       action: 'さわってみる',
-      back: 'もどる',
       busy: false,
       done: true,
     },

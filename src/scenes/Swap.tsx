@@ -13,9 +13,8 @@ export type SwapView = {
   /** 取り返しのつかないことを、強く伝える */
   warning?: string
   note: string
-  /** 下の大きなボタンと、その下のボタンの言葉 */
+  /** 下の大きなボタンの言葉 */
   action: string
-  back?: string
   busy: boolean
   /** 入れ替わった後。もらった品だけが残る */
   done: boolean
@@ -28,7 +27,8 @@ type Props = Omit<SwapView, 'id'> & {
   under?: number
   feel: ReturnType<typeof useLive>['feel']
   onAction: () => void
-  onBack: () => void
+  /** 渡すと、左上に戻る丸を出す。上の帯に「戻る」の無い画面で使う */
+  onBack?: () => void
 }
 
 /** 品を並べる画面に共通の見た目 */
@@ -45,6 +45,9 @@ export const listCss = `
 .side small { display:flex; justify-content:center; white-space:nowrap; color:${color.quiet}; font-size:.88em }
 .play .arrows { position:static; width:${size.button}px; height:${size.button}px; border-radius:50% }
 .swap { position:absolute; inset:0; z-index:9; background:${color.ground}; animation:appear ${motion.appear}ms }
+.play button.leave { position:absolute; z-index:1; top:0; left:${space.side}px; width:44px; height:44px; padding:0; border-radius:50%; background:${color.white} }
+.leave::before { content:''; position:absolute; top:16px; left:18px; width:11px; height:11px; border-left:2px solid ${color.ink}; border-bottom:2px solid ${color.ink}; rotate:45deg }
+.swap .leave + .scroll h1 { margin-top:44px }
 /* 低い画面や大きい文字では、言葉を残して絵を縮める */
 .swap .scroll { container-type:size; display:flex; flex-direction:column; align-items:center; padding-top:${space.medium}px }
 .swap .photo { max-width:min(${PICTURE}px, 50cqh - 56px) }
@@ -98,7 +101,7 @@ export function Side({ item, note }: { item: SceneItem; note?: string }) {
 
 /** 出す物ともらう物を見せて、確かめる。済んだら、その場で行き違う */
 export function Swap(props: Props) {
-  const { give, get, title, warning, note, action, back, busy, done, fontScale, reduceMotion, feel } = props
+  const { give, get, title, warning, note, action, busy, done, fontScale, reduceMotion, feel } = props
   const pair = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!done) return
@@ -121,6 +124,7 @@ export function Swap(props: Props) {
   }, [done])
   return (
     <div className="play column swap" role="dialog" aria-label={title} style={{ paddingBottom: props.under }}>
+      {props.onBack && <button className="leave" aria-label="もどる" onClick={props.onBack} />}
       <div className="scroll">
         <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
         <div ref={pair} className="pair" style={{ fontSize: size.body * fontScale }}>
@@ -144,16 +148,6 @@ export function Swap(props: Props) {
         >
           {action}
         </button>
-        {back && (
-          <button
-            className={busy ? 'wait' : undefined}
-            style={{ fontSize: size.body * fontScale }}
-            disabled={busy}
-            onClick={props.onBack}
-          >
-            {back}
-          </button>
-        )}
       </div>
     </div>
   )

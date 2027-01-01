@@ -89,7 +89,7 @@ export default function ItemsStage(props: Props) {
             reduceMotion={props.reduceMotion}
             feel={feel}
             onAction={() => void props.onSwap!().catch(fail)}
-            onBack={() => void props.onBack!().catch(fail)}
+            onBack={props.onBack && (() => void props.onBack!().catch(fail))}
           />
         )}
         <div className="play" style={{ height: '100%' }} inert={!!swap}>
