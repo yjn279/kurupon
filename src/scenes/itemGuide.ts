@@ -103,7 +103,7 @@ export function markOf(
   }
   // 入れ替わりは、代わりに現れる組の場所を指す
   const part = kind === 'swap' ? posed(1) : frameOf(toy, step, project)
-  const { top, bottom, width, height } = part
+  const { top, width, height } = part
   const x = between(60, part.center[0], 330)
   const y = between(60, part.center[1], 330)
   const across = between(34, width / 2, 60)

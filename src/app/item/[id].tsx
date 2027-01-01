@@ -17,7 +17,7 @@ import { Tilted } from '@/ui/tilt'
 import { Notice, Trouble } from '@/ui/Trouble'
 
 const ask = {
-  title: 'これで、いい？',
+  title: '交換に出しますか？',
   note: '相手が応じるまでは、取り消せます。\n入れ替わったら、戻せません。',
   action: '交換に出す',
   back: '選びなおす',

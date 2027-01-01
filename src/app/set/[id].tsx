@@ -82,9 +82,7 @@ export default function SetScreen() {
   const [counts, setCounts] = useState<NonNullable<Job['plan']>>({})
   /** 直している途中の、機械の名前と色と形 */
   const [dress, setDress] = useState<Look & { name: string }>()
-  const [sheet, setSheet] = useState<'more' | 'submit'>()
-  /** 消すかを確かめている品の番号 */
-  const [removing, setRemoving] = useState<string>()
+  const [sheet, setSheet] = useState<'more' | 'remove' | 'submit'>()
   const [busy, setBusy] = useState(false)
   const { data, load, scene, trouble, notice, setNotice } = useLoaded(loadWorkshop)
 
@@ -119,7 +117,6 @@ export default function SetScreen() {
   const { title, lead, ready, end } = standing(machine, jobs)
   const job = jobs.find((one) => one.id === held)
   const item = machine.items.find((one) => one.id === (job ? job.made : held))
-  const doomed = machine.items.find((one) => one.id === removing)
   /** 手に取っている番号。席の品ができて、頼み事が無くなれば、並びに戻る */
   const holding = job || item ? held : undefined
   /** テーマから作っている途中は、ほかの品を足せない */
@@ -196,7 +193,7 @@ export default function SetScreen() {
     await removeItem(target.id).catch(setNotice)
     await loadWorkshop().catch(setNotice)
     setBusy(false)
-    setRemoving(undefined)
+    setSheet(undefined)
   }
 
   /** 返事が届かなくても、取り直した機械が審査中なら、出せている */
@@ -304,7 +301,6 @@ export default function SetScreen() {
                   // 題材を決めている間の席には、まだ見る物が無い
                   if (!jobs.some((one) => one.id === seat && one.plan && isOpen(one))) setHeld(seat)
                 }}
-                onRemove={async (itemId) => setRemoving(itemId)}
                 // できなかった席にはしまう物が無い。作っている間も場所を取り、品が出る時にカプセルを動かさない
                 onPull={holding && job?.state !== 'failed' ? async () => putBack() : undefined}
                 pullWords={job ? '下へ引いて、機械に入れる' : '下へ引いて、機械にもどす'}
@@ -474,19 +470,20 @@ export default function SetScreen() {
               }
             />
           )}
+          <Button label="はずす" disabled={busy} onPress={() => setSheet('remove')} />
         </Sheet>
       )}
-      {doomed && (
+      {sheet === 'remove' && item && (
         <Confirm
           erase
           title="はずしますか？"
           action="はずす"
           busy={busy}
-          onAction={() => remove(doomed)}
-          close={() => setRemoving(undefined)}
+          onAction={() => remove(item)}
+          close={() => setSheet(undefined)}
         >
           <Text style={words.body}>
-            「{doomed.name}」は、もどせません。{'\n'}つくった1回も、もどりません。
+            「{item.name}」は、もどせません。{'\n'}つくった1回も、もどりません。
             {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
           </Text>
         </Confirm>
