@@ -110,6 +110,9 @@ export default function MachinesStage(props: Props) {
   const root = useRef<HTMLDivElement>(null)
   /** 続きを頼んでいる所 */
   const loading = useRef('')
+  /** 続きを読めなかった。次に送ると、終わりの目印を置き直して頼み直す */
+  const failed = useRef(false)
+  const [tries, setTries] = useState(0)
   const [listed, setListed] = useState<Listed>({ epoch, machines, next })
   useEffect(() => {
     setListed((old) => merge(old, { epoch, machines, next }))
@@ -124,6 +127,7 @@ export default function MachinesStage(props: Props) {
     loading.current = asked
     try {
       const page = await onMore!(after)
+      failed.current = !page
       // 待つ間に先頭から読み直した並びには、つながない
       if (page)
         setListed((old) =>
@@ -139,6 +143,11 @@ export default function MachinesStage(props: Props) {
     feel('soft')
     void onPick(machine.id).catch(fail)
   }
+  const retry = () => {
+    if (!failed.current) return
+    failed.current = false
+    setTries((n) => n + 1)
+  }
   const style = { fontSize: size.machine * fontScale }
   return (
     <Pictures drawing={drawing} onError={onError}>
@@ -152,15 +161,15 @@ export default function MachinesStage(props: Props) {
           ))}
         </ul>
       ) : (
-        <div ref={root} className="list" style={{ height }} {...touched}>
+        <div ref={root} className="list" style={{ height }} onScroll={retry} {...touched}>
           <ul className="machines" style={style}>
             {listed.machines.map((machine) => (
               <Row key={machine.id} root={root} machine={machine} pick={pick} />
             ))}
-            {/* 絞り込みを替えたら置き直し、近づいた知らせを新しい並びで受ける */}
+            {/* 絞り込みを替えた時と、読めなかった後に置き直し、近づいた知らせをもう一度受ける */}
             {listed.next && (
               <End
-                key={`${listed.epoch} ${listed.next.id}`}
+                key={`${listed.epoch} ${listed.next.id} ${tries}`}
                 root={root}
                 onNear={() => void more(listed.next!).catch(fail)}
               />

@@ -56,7 +56,7 @@ export default function Machines() {
     // 読めなければ、出ている並びのラベルに戻す
     if ((await load()) === undefined && wanted.current === next) choose(data!.label)
   }
-  /** 続きのページ。読めなければ知らせて null を返し、次に端まで送った時にまた頼む */
+  /** 続きのページ。読めなければ知らせて null を返し、並びを送るとまた頼む */
   const more = (after: Cursor) =>
     listMachines(data!.label, after).catch((error: ApiError) => {
       setNotice(error)

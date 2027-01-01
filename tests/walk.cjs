@@ -1337,5 +1337,19 @@ async function thousands(browser, shoot, errors) {
   await (await late).finished()
   await page.waitForTimeout(1000)
   assert.deepEqual([await chosen(), await rows.allTextContents()], [['あそび'], play])
+
+  // 続きを読めなかったら知らせて、少し送るとまた頼む
+  await choose('すべて', ['すべて'])
+  const first = await rows.count()
+  await lose(page, '/list_machines', false)
+  await list.evaluate((list) => list.scrollTo(0, list.scrollHeight))
+  await reading(page, '電波が、どこかで詰まっています。')
+  assert.equal(await rows.count(), first)
+  await list.evaluate((list) => list.scrollBy(0, -40))
+  await page.waitForFunction(
+    (first) => document.querySelectorAll('.list .machines button').length > first,
+    first,
+    { timeout: DRAWING },
+  )
   console.log('thousands')
 }
