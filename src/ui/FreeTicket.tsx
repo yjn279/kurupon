@@ -3,7 +3,7 @@ import { Animated, Image, StyleSheet, Text, View } from 'react-native'
 import { Glass } from './Glass'
 import { useReduceMotion } from './scene'
 import { useSession } from './session'
-import { color, motion, size } from './theme'
+import { color, motion, size, space } from './theme'
 
 const coin = require('./images/coin.png')
 

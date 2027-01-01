@@ -69,7 +69,7 @@ const css =
 .play.held { position:relative; display:grid; grid-template:minmax(min-content,1fr) minmax(140px, min(100vw, 440px)) auto / 100%; justify-items:center; overflow:hidden auto }
 .play.hand { position:absolute; inset:0 }
 .held .foot { position:relative; background:none }
-.play .question { max-width:480px; display:flex; flex-direction:column; justify-content:center; min-height:2.6em; padding:${space.small}px ${space.side}px; font-weight:850; line-height:1.3 }
+.play .question { max-width:480px; display:flex; flex-direction:column; justify-content:center; min-height:2.6em; padding:${space.small}px ${space.side}px; font-weight:700; line-height:1.3 }
 .question > span { animation:appear ${motion.appear}ms }
 .play .rare { display:block; color:${color.press}; margin-bottom:${space.small}px; font-size:.55em }
 .play .inHand { height:100%; aspect-ratio:1; position:relative; transition:translate ${motion.rise}ms }
