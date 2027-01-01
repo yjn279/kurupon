@@ -137,7 +137,7 @@ export default function MachineScreen() {
         ) : (
           machine &&
           height > 0 && (
-            <Tilted when={taken}>
+            <Tilted when={taken} recipe={opening.item?.recipe}>
               {(ref) => (
                 <MachineStage
                   ref={ref}

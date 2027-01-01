@@ -4,7 +4,7 @@ import { Image, StyleSheet, Text, View } from 'react-native'
 import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Look, type Machine, type SetDraft } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
-import { Button, Name, Screen, words } from '@/ui/Controls'
+import { Button, More, Name, Screen, words } from '@/ui/Controls'
 import { Confirm, Sheet } from '@/ui/Sheet'
 import { percent } from '@/ui/format'
 import { toScene } from '@/ui/items'
@@ -236,15 +236,25 @@ export default function SetScreen() {
     write({ kind: left < SET_MAKES ? 'words' : 'theme' }, words)
   }
 
+  /** 手に取っている品。直せる機械なら、名前と言葉をなおせる */
+  const revisable = editable && !hatching ? item : undefined
+
   return (
     <Screen
       title={machine.name}
       onBack={dress ? () => setDress(undefined) : holding ? putBack : undefined}
-      tools={editable && <Left count={left} />}
+      tools={
+        editable && (
+          <>
+            <Left count={left} />
+            {revisable && <More onPress={() => setSheet('more')} />}
+          </>
+        )
+      }
     >
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
-          <Tilted when={!!holding}>
+          <Tilted when={!!holding} recipe={item?.recipe}>
             {(ref) => (
               <MakeStage
                 ref={ref}
@@ -258,7 +268,7 @@ export default function SetScreen() {
                     ? {
                         id: held,
                         // 書いている間にできた品は、書き終わってから見せる
-                        item: item && !(hatching && writing) ? toScene(item, item.words ? `「${item.words}」` : '') : null,
+                        item: item && !(hatching && writing) ? toScene(item, said(item, editable && left > 0)) : null,
                         secret: !!item?.secret,
                         capsule: job && {
                           color: machine.capsuleColor,
@@ -295,6 +305,15 @@ export default function SetScreen() {
                   if (!jobs.some((one) => one.id === seat && one.plan && isOpen(one))) setHeld(seat)
                 }}
                 onRemove={async (itemId) => setRemoving(itemId)}
+                // できなかった席にはしまう物が無い。作っている間も場所を取り、品が出る時にカプセルを動かさない
+                onPull={holding && job?.state !== 'failed' ? async () => putBack() : undefined}
+                pullWords={job ? '下へ引いて、機械に入れる' : '下へ引いて、機械にもどす'}
+                onName={
+                  revisable && (async () => write({ kind: 'name', itemId: revisable.id }, revisable.name!))
+                }
+                onWords={
+                  revisable && left > 0 ? async () => write({ kind: 'words', itemId: revisable.id }) : undefined
+                }
                 onAdd={left > 0 ? async () => write({ kind: 'words' }) : undefined}
               />
             )}
@@ -336,18 +355,7 @@ export default function SetScreen() {
               {cancel}
             </View>
           </>
-        ) : item ? (
-          <>
-            {editable && (
-              <View style={styles.row}>
-                {left > 0 && <Button label="ここを変える" onPress={() => write({ kind: 'words', itemId: item.id })} />}
-                <Button label="名前" onPress={() => write({ kind: 'name', itemId: item.id }, item.name!)} />
-                <Button label="その他" onPress={() => setSheet('more')} />
-              </View>
-            )}
-            <Button primary label={job ? '機械に入れる' : '機械にもどす'} onPress={putBack} />
-          </>
-        ) : editable && bare && left >= SET_MAKES ? (
+        ) : item ? null : editable && bare && left >= SET_MAKES ? (
           <Button primary label="テーマからつくる" onPress={() => write({ kind: 'theme' })} />
         ) : (
           editable && (
@@ -526,6 +534,9 @@ function explain(code: ApiError['code']) {
   const [title, note] = failures[code] ?? ['できませんでした', messages[code]]
   return { title, note }
 }
+
+/** 手に取った品に添える、作った時の言葉。なおせるのに言葉の無い品は、なおし始める所にする */
+const said = ({ words }: Item, rewritable: boolean) => (words ? `「${words}」` : rewritable ? '言葉でなおす' : '')
 
 /** 定番とシークレットの、いまの割合 */
 function odds({ items }: Machine) {

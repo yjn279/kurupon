@@ -734,7 +734,7 @@ export default function MachineStage(props: Props) {
           origin={origin}
           onTwisted={props.onTwisted}
           onAgain={props.onAgain}
-          onShelf={props.onShelf}
+          onPull={props.onShelf}
         />
       )}
     </div>

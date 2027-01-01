@@ -445,6 +445,14 @@ async function walk(page, shoot) {
   assert.equal(asked, 1)
   const makesLeft = async () => (await asUser(page, 'my_machines')).find(({ id }) => id === machine).makesLeft
   assert.equal(await makesLeft(), 19)
+  // 名前と言葉は、その文字をタップしてなおす。下へ引くと、機械に入る
+  await shoot('made')
+  await tap(page, '「雨やどりするポスト」')
+  await page.getByText('どこを、変える？').waitFor()
+  await back(page)
+  await swipe(page, pull(page), 80)
+  await wait(page, '空いた席')
+  await shoot('making')
 
   // 10. 審査に出し、承認すると一覧に並ぶ
   for (const position of [2, 3, 4])

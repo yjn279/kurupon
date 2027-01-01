@@ -42,7 +42,7 @@ export default function CapsuleScreen() {
         ) : (
           capsule &&
           height > 0 && (
-            <Tilted>
+            <Tilted recipe={opening.item?.recipe}>
               {(ref) => (
                 <ItemStage
                   ref={ref}
@@ -52,7 +52,7 @@ export default function CapsuleScreen() {
                   capsuleColor={capsule.color}
                   making={false}
                   onAgain={async () => router.replace({ pathname: '/machine/[id]', params: { id: capsule.machineId } })}
-                  onShelf={async () => router.dismissTo('/shelf')}
+                  onPull={async () => router.dismissTo('/shelf')}
                 />
               )}
             </Tilted>

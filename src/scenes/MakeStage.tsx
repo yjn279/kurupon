@@ -39,6 +39,11 @@ type Props = Common & {
   onPaint: (change: Partial<Look>) => Promise<void>
   /** 名前と色と形を直す */
   onDress: () => Promise<void>
+  /** 手に取った品を下へ引いて、機械へ。名前と言葉のタップも、品の部品へそのまま渡る */
+  onPull?: () => Promise<void>
+  pullWords?: string
+  onName?: () => Promise<void>
+  onWords?: () => Promise<void>
   /** 機械の絵を押してまわす。並んでいる機械だけ */
   onSpin?: () => Promise<void>
   onPick: (seatId: string) => Promise<void>
@@ -54,13 +59,12 @@ const css =
   `
 @keyframes munch { 0%, 62%, 100% { transform:none } 70% { transform:translateY(-4px) rotate(-7deg) } 78% { transform:rotate(6deg) } 86% { transform:translateY(-3px) rotate(-5deg) } 94% { transform:rotate(3deg) } }
 .play .shopfront { display:flex; align-items:center; width:100%; padding:0 ${space.side}px 0 ${space.small}px; text-align:left }
-.shopfront > .photo, .shopfront > .spin { flex:0 1 ${MACHINE}px; width:45% }
+.shopfront > .photo, .shopfront > .spin { flex:0 1 min(${MACHINE}px, 45%) }
 .play .shopfront .spin { padding:0; text-align:center }
 .spin .photo { width:100% }
 .shopfront > div { flex:1; min-width:0; word-break:keep-all }
 .play h1 { margin:0; white-space:pre-line; font-weight:700; line-height:1.3; letter-spacing:-1px }
 .play .shopfront p { margin:0; padding:${space.small}px 0 0; white-space:pre-line }
-.play .shopfront button { padding:0; text-align:left }
 .play .message { width:100%; margin:0; padding:${space.medium}px ${space.side}px; border-top:1px solid ${color.line}; text-align:left; white-space:pre-line }
 .message small { display:block; color:${color.quiet}; font-size:.88em }
 .play .odds { width:100%; border-top:1px solid ${color.line}; padding:${space.medium}px ${space.medium}px ${space.small}px }
@@ -92,6 +96,12 @@ export default function MakeStage(props: Props) {
     feel('soft')
     void work.catch(fail)
   }
+  /** 機械の絵を押してすること */
+  const touch = props.onSpin
+    ? { words: 'タップでまわす', run: props.onSpin }
+    : editable
+      ? { words: '名前と色と形', run: props.onDress }
+      : undefined
   return (
     <Pictures drawing={props.drawing} onError={props.onError}>
       <style>{css}</style>
@@ -104,23 +114,18 @@ export default function MakeStage(props: Props) {
           ) : (
             <section className={fontScale > 1.1 ? 'wide' : undefined} style={{ fontSize: size.note * fontScale }}>
               <div className="shopfront">
-                {props.onSpin ? (
-                  <button className="spin" aria-label="この機械をまわす" onClick={() => tap(props.onSpin!())}>
+                {touch ? (
+                  <button className="spin" onClick={() => tap(touch.run())}>
                     <MachinePicture look={props.look} sample={sample} />
-                    タップでまわす
+                    {touch.words}
                   </button>
                 ) : (
                   <MachinePicture look={props.look} sample={sample} />
                 )}
                 <div>
                   {/* 機械の横に収まる大きさにとどめる */}
-                  <h1 style={{ fontSize: `min(${size.title}px, 7.4vw)` }}>{title}</h1>
+                  <h1 style={{ fontSize: `min(${size.title}px, 6.6vw)` }}>{title}</h1>
                   <p>{lead}</p>
-                  {editable && (
-                    <button style={{ fontSize: size.machine * fontScale }} onClick={() => tap(props.onDress())}>
-                      名前と色と形
-                    </button>
-                  )}
                 </div>
               </div>
               {note && (
@@ -172,6 +177,7 @@ export default function MakeStage(props: Props) {
                         <span className="place">
                           <span className="plus">＋</span>
                         </span>
+                        つくる
                       </button>
                     ) : (
                       <div className="seat empty">

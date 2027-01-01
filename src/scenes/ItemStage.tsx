@@ -34,9 +34,14 @@ type Props = Common & {
   /** 機械の画面に重ねるときだけ渡す。null の間は隠し、値が入ると、その場所から手元へ来る */
   origin?: Origin | null
   onTwisted: () => Promise<void>
-  /** 出た品の下に置く、次の硬貨と「下へ引いて、たなへ」の行き先 */
+  /** 開いた品の下に置く、次の硬貨の行き先 */
   onAgain?: () => Promise<void>
-  onShelf?: () => Promise<void>
+  /** 開いた品を下へ引いて、しまう。pullWords は、その行き先の言葉 */
+  onPull?: () => Promise<void>
+  pullWords?: string
+  /** 名前と、下に添える言葉を、タップしてなおす */
+  onName?: () => Promise<void>
+  onWords?: () => Promise<void>
 }
 /** 傾きが止まってから、きれいな1枚を描くまでの時間（ミリ秒） */
 const REST = 250
@@ -60,7 +65,7 @@ const css =
   stageCss +
   `
 /* 品は、枠の外の名前やボタンの所まで動いても切れない。全部が入りきらない大きな文字のときだけ、画面ごと送る */
-.play.held { position:relative; display:grid; grid-template:1fr minmax(220px, min(100vw, 440px)) auto / 100%; justify-items:center; overflow:hidden auto }
+.play.held { position:relative; display:grid; grid-template:minmax(min-content,1fr) minmax(220px, min(100vw, 440px)) auto / 100%; justify-items:center; overflow:hidden auto }
 .play.hand { position:absolute; inset:0 }
 .held .foot { position:relative; background:none }
 .play .question { max-width:480px; display:flex; flex-direction:column; justify-content:center; min-height:2.6em; padding:${space.small}px ${space.side}px; font-weight:850; line-height:1.3 }
@@ -78,9 +83,14 @@ const css =
 .next div { position:relative; width:64px; height:64px }
 .next canvas { will-change:transform }
 .next span { white-space:nowrap }
-/* 次の硬貨と、たなへ引く所を置く帯。閉じている間も同じ高さにして、カプセルの位置を変えない */
+/* タップしてなおす文字。品を回す範囲より手前に置く */
+.play button.rewrite { position:relative; z-index:1; padding:0 ${space.small}px; color:inherit; font:inherit; letter-spacing:inherit; line-height:inherit; text-decoration:underline 2px ${color.press}; text-underline-offset:.3em }
+/* 次の硬貨と、下へ引く所を置く帯。閉じている間も同じ高さにして、カプセルの位置を変えない */
 .play .band { height:116px; width:100%; display:grid; grid-template-columns:minmax(64px,1fr) minmax(0,auto) minmax(64px,1fr); align-items:end }
 .band .pull { grid-column:2 }
+/* 次の硬貨が無ければ、引く所に横いっぱいを使う */
+.play .band.alone { height:64px; grid-template-columns:100% }
+.band.alone .pull { grid-column:1 }
 .play .foot:has(.band) .aside { min-height:2.8em; justify-content:center }
 `
 
@@ -824,6 +834,15 @@ export default function ItemStage(props: Props) {
     )
   }
 
+  /** onEdit があれば、押してなおせる文字にする */
+  const editable = (words: ReactNode, onEdit?: () => Promise<void>) =>
+    onEdit ? (
+      <button className="rewrite" onClick={() => void onEdit().catch(fail)}>
+        {words}
+      </button>
+    ) : (
+      words
+    )
   const body = { fontSize: size.body * fontScale }
   const away = origin === null
   const heading = away ? '' : open ? item?.label : scene === 'shade' ? '？？？' : ''
@@ -842,7 +861,7 @@ export default function ItemStage(props: Props) {
         ) : (
           <span key={heading}>
             {open && secret && <span className="rare">シークレット</span>}
-            {heading}
+            {open ? editable(heading, props.onName) : heading}
           </span>
         )}
       </div>
@@ -880,7 +899,11 @@ export default function ItemStage(props: Props) {
       <div className="foot">
         <div className="aside" style={body}>
           {open ? (
-            item?.sub && <div style={{ fontSize: size.note * fontScale }}>{item.sub}</div>
+            item?.sub && (
+              <div style={{ fontSize: size.note * fontScale }}>
+                {editable(item.sub, props.onWords)}
+              </div>
+            )
           ) : making ? (
             <div className="explain" style={{ fontSize: size.machine * fontScale }}>
               {props.lead}
@@ -889,22 +912,24 @@ export default function ItemStage(props: Props) {
             again && <div className="explain">{capsuleNote}</div>
           )}
         </div>
-        {props.onShelf && (
-          <div className="band">
+        {props.onPull && (
+          <div className={props.onAgain ? 'band' : 'band alone'}>
             {open && (
               <>
                 <Pull
                   follow={hand}
                   fontSize={Math.min(size.body * fontScale, 22)}
-                  onPull={() => void props.onShelf!().catch(fail)}
+                  onPull={() => void props.onPull!().catch(fail)}
                 >
-                  下へ引いて、たなへ
+                  {props.pullWords ?? '下へ引いて、たなへ'}
                 </Pull>
-                <NextCoin
-                  fontSize={Math.min(size.note * fontScale, 20)}
-                  onNext={() => void props.onAgain!().catch(fail)}
-                  onError={fail}
-                />
+                {props.onAgain && (
+                  <NextCoin
+                    fontSize={Math.min(size.note * fontScale, 20)}
+                    onNext={() => void props.onAgain!().catch(fail)}
+                    onError={fail}
+                  />
+                )}
               </>
             )}
           </div>
