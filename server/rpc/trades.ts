@@ -130,9 +130,13 @@ export const tradeRpc: Record<string, Rpc> = {
     )
   },
 
+  // give_item_id と want_item_id は、応じる人が一覧で見た募集の give と want。募集の番号は出す側が決め、
+  // 取り消した番号で出し直せるので、今の品と違えば応じない。
   // 受け取った品を返す。持っていなかったシークレットの名前は、手元に来て初めて読めるため
   accept_trade: ({ sql, user, now }, args) => {
     const id = uuid(args.id)
+    const giveId = uuid(args.give_item_id)
+    const wantId = uuid(args.want_item_id)
     registered(user)
     const [sent] = sql.exec('SELECT 1 FROM trades WHERE id = ? AND accepted_by = ?', id, user.id).toArray()
     if (!sent) {
@@ -145,6 +149,8 @@ export const tradeRpc: Record<string, Rpc> = {
         .toArray()
       if (
         !offer ||
+        offer.give !== giveId ||
+        offer.want !== wantId ||
         offer.offered_by === user.id ||
         blockedBetween(sql, user.id, offer.offered_by) ||
         !tradable(sql, offer.give) ||

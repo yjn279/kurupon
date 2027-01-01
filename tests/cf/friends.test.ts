@@ -172,7 +172,7 @@ test('ブロックすると友だちでなくなり、どちらから入れて�
     [b, fromA],
   ] as const) {
     assert.ok((await call<any[]>(viewer, 'list_trades')).every((t) => t.id !== hidden))
-    await rejects(viewer, 'accept_trade', { id: hidden }, 'trade_unavailable')
+    await rejects(viewer, 'accept_trade', { id: hidden, give_item_id: x, want_item_id: y }, 'trade_unavailable')
   }
 })
 
