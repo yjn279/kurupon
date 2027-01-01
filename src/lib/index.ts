@@ -17,6 +17,7 @@ export const {
   claimCoins,
   watchPurchases,
   startSet,
+  planSet,
   makeItem,
   saveSet,
   removeItem,

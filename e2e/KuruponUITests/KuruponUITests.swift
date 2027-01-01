@@ -39,6 +39,24 @@ final class KuruponUITests: AppTestCase {
         }, until: button("さわる"))
     }
 
+    /// テーマの欄は、開いた時から入力できる。
+    func writeTheme(_ theme: String) {
+        wait(app.keyboards.firstMatch)
+        app.typeText(theme)
+    }
+
+    /// 審査に出して、並ぶまで。確認の画面に出る数も確かめる。
+    func submit(_ counts: String, shot name: String) {
+        let submit = button("審査に出す")
+        tap(submit, then: text("これで、いい"), "審査に出す → 確認")
+        wait(text(counts))
+        shot(name)
+        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "審査に出す"))
+        // 下の画面にも同じ名前のボタンがある。確認の側は、上にあるほう
+        let confirm = buttons.allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY }!
+        tap(confirm, then: text("並んでいます"), "審査に出す → 並ぶ")
+    }
+
     func test1Roll() throws {
         try launchFresh()
         measurePictures("一覧が出た後、機械の絵がそろう（初めて）")
@@ -81,53 +99,63 @@ final class KuruponUITests: AppTestCase {
         shot("2-02-name")
         tap(button("これにする"))
         tap(start)
+        signIn(then: text("どんな1台に"))
+        // テーマを1つ書くと、1台分ができる
+        writeTheme("お風呂セット")
+        shot("2-03-theme")
+        let agree = button("同意して、つくる")
+        tap(button("まとめてつくる"), then: agree, "まとめてつくる → 同意の画面")
+        shot("2-04-consent")
+        tap(agree, then: text("考えています"), "同意して、つくる → 題材を考える画面")
+        shot("2-05-planning")
+
+        // 題材を考えている途中でアプリを閉じて開き直しても、続きから進む
+        app.terminate()
+        XCTAssertTrue(try stored("makes").contains(#""plan""#), "閉じた時に、題材を考えている途中でない")
+        launch("起動 → 機械の一覧（作っている途中）")
+        let machine = button(containing: "雨やどり商店")
+        tap(tab("つくる"), then: machine, "つくるのタブ → うちの機械")
+        // 作っている画面は数秒で終わるので、開いた時にできそろっていてもよい
+        let opened = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label MATCHES %@", "(?s).*(あと[1-7]品|そろいました).*")).firstMatch
+        tap(machine, then: opened, "機械を開く → 作っている画面か、そろった画面")
+        if !text("そろいました").exists { shot("2-06-making") }
+        // 作っている間に離れて戻る
+        tap(button("もどる"), then: text("うちの機械"), "もどる → うちの機械（作っている途中）")
+        shot("2-07-away")
+        tap(machine, then: text("そろいました"), "機械を開く → そろう")
+        // 7品で7回。二重に作っていない
+        wait(element("あと13回つくれます"))
+        measurePictures("まとめて作った後、絵がそろう")
+        shot("2-08-lineup")
+
+        // 空いた席から、言葉で1品足す
         let draw = button("言葉をまわす")
-        signIn(then: draw)
+        tap(button("空いた席"), then: draw, "空いた席 → 言葉を書く画面")
         // 短い言葉ほど、画面の中身が縮むと大きく左へ寄る
         app.typeText("ねこの傘")
-        shot("2-03-words")
-        let agree = button("同意して、つくる")
-        tap(button("つくる"), then: agree, "つくる → 同意の画面")
-        shot("2-04-consent")
+        shot("2-09-words")
         let put = button("機械に入れる")
-        tap(agree, then: button("さわる"), "同意して、つくる → 品ができる")
+        tap(button("つくる"), then: button("さわる"), "つくる → 品ができる")
         wait(put)
-        shot("2-05-born")
-        XCTAssertEqual(element("見本の品1").frame.midX, app.frame.midX, accuracy: 2, "品の名前が画面の中心にありません")
-        tap(put, then: button("つぎの品をつくる"), "機械に入れる → ならび")
-        measurePictures("ならびが出た後、絵がそろう")
-        shot("2-06-lineup")
-
-        // 4 つそろえて審査に出し、並んだ機械をまわす
-        for number in 2...4 {
-            tap(button("つぎの品をつくる"), then: draw, "つぎの品をつくる → 書く画面（\(number)つ目）")
-            tap(draw)
-            tap(button("つくる"), then: put, "つくる → 品ができる（\(number)つ目）")
-            tap(put)
-            waitUntil("品を機械に入れる（\(number)つ目）") { !put.exists }
-        }
-        let submit = button("審査に出す")
-        wait(submit)
-        measurePictures("4つそろった後、絵がそろう")
-        shot("2-07-ready")
-        tap(submit, then: text("これで、いい"), "審査に出す → 確認")
-        shot("2-08-submit")
-        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "審査に出す"))
-        // 下の画面にも同じ名前のボタンがある。確認の側は、上にあるほう
-        let confirm = buttons.allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY }!
-        tap(confirm, then: text("並んでいます"), "審査に出す → 並ぶ")
+        shot("2-10-born")
+        XCTAssertEqual(element("見本の品8").frame.midX, app.frame.midX, accuracy: 2, "品の名前が画面の中心にありません")
+        tap(put, then: button("審査に出す"), "機械に入れる → ならび")
+        measurePictures("1品足した後、絵がそろう")
+        shot("2-11-ready")
+        submit("定番7種と、シークレット1種", shot: "2-12-submit")
         wait(button("この機械をまわす"))
         measurePictures("並んだ後、絵がそろう")
-        shot("2-09-live")
+        shot("2-13-live")
         tap(button("もどる"), then: text("うちの機械"), "もどる → うちの機械")
         measurePictures("うちの機械の絵がそろう")
-        shot("2-10-mine")
+        shot("2-14-mine")
         tap(tab("まわす"), then: button("このアプリについて"), "まわすのタブ → 一覧")
         wait(button(containing: "雨やどり商店"))
         measurePictures("自分の機械が並んだ一覧の絵がそろう")
-        shot("2-11-mawasu")
+        shot("2-15-mawasu")
         rollFree("雨やどり商店", shots: false)
-        shot("2-12-prize")
+        shot("2-16-prize")
     }
 
     func test3Coins() throws {
@@ -207,7 +235,7 @@ final class KuruponUITests: AppTestCase {
         tap(ten)
         tap(app.alerts.firstMatch.buttons["受け取る"])
         waitForShopToClose()
-        wait(button("コイン1枚ではじめる"))
+        wait(button("コイン3枚ではじめる"))
         measurePictures("買った後、色を選ぶ画面の絵がそろう")
         shot("6-02-create-bought")
     }
@@ -295,5 +323,35 @@ final class KuruponUITests: AppTestCase {
         // シミュレーターは音の出力の開始が固まると、描画も十数秒止まる。それより長く待つ
         XCTAssertFalse(same(pressed, before), "押している間の絵が変わりません。記録に「Start: RPC timeout」があれば、音の出力の固まりで描画が止まっています")
         waitUntil("離した後、へこみが戻った絵（音の出力の固まりより長く待っても戻らないので、アプリの不具合）") { same(pixels(), before) }
+    }
+
+    /// 個数を指定してまとめて作り、審査に出すまでの押した回数を残す。2台目は3枚かかる。
+    func test9Counts() throws {
+        try launchFresh()
+        let start = button("無料ではじめる")
+        tap(tab("つくる"), then: start, "つくるのタブ → 色を選ぶ画面")
+        tap(start)
+        signIn(then: text("どんな1台に"))
+        writeTheme("文房具の7つ道具")
+        let before = taps
+        tap(button("定番 8"))
+        tap(button("シークレット 2"))
+        shot("9-01-counts")
+        let agree = button("同意して、つくる")
+        tap(button("まとめてつくる"), then: agree, "まとめてつくる → 同意の画面（個数を指定）")
+        tap(agree, then: text("あと10品"), "同意して、つくる → 品を作る画面")
+        shot("9-02-making")
+        wait(text("そろいました"))
+        wait(element("あと10回つくれます"))
+        measurePictures("10品できた後、絵がそろう")
+        shot("9-03-lineup")
+        submit("定番8種と、シークレット2種", shot: "9-04-submit")
+        noteTaps("テーマの画面から審査に出すまで（個数を指定し、同意を含む）", since: before)
+
+        tap(button("もどる"), then: text("うちの機械"), "もどる → うちの機械（2台目の前）")
+        tap(button("もう1台つくる"), then: button("コインを買う"), "もう1台つくる → 値段")
+        wait(text("コイン3枚（300円）"))
+        wait(text("あと3枚"))
+        shot("9-05-second")
     }
 }

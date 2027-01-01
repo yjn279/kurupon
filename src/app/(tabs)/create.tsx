@@ -128,7 +128,7 @@ function Start({
     }, []),
   )
   const free = me.nextSetCoins === 0
-  const short = me.coins < me.nextSetCoins
+  const short = !free && me.coins < me.nextSetCoins
   /** 値段のほかに、伝えることが無い */
   const plain = !starting.unsure && !starting.error && !notice
 
@@ -163,7 +163,7 @@ function Start({
       </View>
       {!onBack && (
         <Text style={[styles.line, styles.lead]}>
-          書いた言葉が、小さな品になります。{'\n'}
+          テーマを1つ書くと、1台分ができます。{'\n'}
           {STANDARD.min}つそろえて審査に通ると、みんながまわせます
         </Text>
       )}
@@ -193,21 +193,27 @@ function Start({
                   ? '\nつながったら、確かめます。'
                   : free
                     ? '\nもう一度おしても、1台だけです。'
-                    : '\nまだなら、コイン1枚で始まります。\n二重には、減りません。')
+                    : `\nまだなら、コイン${me.nextSetCoins}枚で始まります。\n二重には、減りません。`)
               : starting.error
                 ? messages[starting.error.code] + '\nまだ始まっていません。\nコインも減っていません。'
                 : notice
                   ? messages[notice.code]
                   : free
                     ? `1台目は、無料です\n${MAKES}回まで作れます`
-                    : `コイン1枚（${yen(COIN_YEN)}）で、${MAKES}回まで作れます。\nはじめたら、コインは戻りません。\n手持ち　${me.coins}枚`}
+                    : `コイン${me.nextSetCoins}枚（${yen(COIN_YEN * me.nextSetCoins)}）で、${MAKES}回まで作れます。\nはじめたら、コインは戻りません。\n手持ち　${me.coins}枚${short ? `（あと${me.nextSetCoins - me.coins}枚）` : ''}`}
           </Text>
         </View>
         <Button
           primary
           busy={starting.busy}
           label={
-            starting.unsure ? '確かめる' : free ? '無料ではじめる' : short ? 'コインを買う' : 'コイン1枚ではじめる'
+            starting.unsure
+              ? '確かめる'
+              : free
+                ? '無料ではじめる'
+                : short
+                  ? 'コインを買う'
+                  : `コイン${me.nextSetCoins}枚ではじめる`
           }
           onPress={start}
         />

@@ -65,7 +65,7 @@ test('start_set は、同じ番号なら引かずに成功する', async () => {
   const args = { id: randomUUID(), name, color }
   await send10(user, 'start_set', args)
   await call(user, 'start_set', { ...args, name: 'べつの名前' })
-  assert.equal(await coins(user), 2)
+  assert.equal(await coins(user), 0)
   assert.equal((await rows('sets', 'creator_id', user)).length, 2)
 })
 
@@ -97,7 +97,7 @@ test('ほかの利用者の番号は断り、何も使わず、中身も返さ�
   const [owner, other] = [await registeredUser(), await registeredUser()]
   const set = await placeSet({ creator: owner })
   await earn(set, 75)
-  await giveCoins(owner, 1)
+  await giveCoins(owner, 3)
   await giveCoins(other, 2)
   const [capsule, machine, payout] = [randomUUID(), randomUUID(), randomUUID()]
   await call(owner, 'roll', { id: capsule, machine_id: set.id, pay: 'free' })

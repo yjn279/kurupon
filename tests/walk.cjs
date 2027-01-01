@@ -1,5 +1,5 @@
-// Web 版をスマホの大きさで、初めて開いてから退会するまで一続きに操作して、画面の画像を残す。
-// ブラウザーのエラーが1件でもあれば失敗する。
+// Web 版をスマホの大きさで操作して、画面の画像を残す。
+// まわす側（play）と作る側（make）に分かれ、それぞれ新しい利用者が始める。ブラウザーのエラーが1件でもあれば失敗する。
 // npm run server、npm run store、npm run demo、npx expo start --web の後に実行する
 const { createClient } = require('@supabase/supabase-js')
 const assert = require('node:assert/strict')
@@ -8,8 +8,8 @@ const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { chromium } = require('playwright')
 
-// npm run walk -- <画像の置き場所> <Web 版の URL> で変えられる
-const [, , shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
+// npm run walk -- <play | make | all> <画像の置き場所> <Web 版の URL>。何も付けなければ all
+const [, , part = 'all', shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
 /** この環境では立体を CPU で描くので、長く待つ */
 const DRAWING = 600_000
 
@@ -136,35 +136,78 @@ async function visitor(browser, errors) {
   return page
 }
 
+/** まわす側。引いて、買って、眺めて、交換し、通報する */
+async function turning(browser, page, shoot, errors) {
+  for (const step of [machines, emptyShelf, byHand, shop, resume, look]) {
+    await step(page, shoot)
+    console.log(step.name)
+  }
+  await trade(page, await visitor(browser, errors), shoot, errors)
+  console.log('trade')
+  for (const step of [moderation, reduced]) {
+    await step(page, shoot)
+    console.log(step.name)
+  }
+}
+
+/** 作る側の始まり。無料の1回で棚に品を1個持ち、本登録して、コインを9枚持つ。買えると、買う所は閉じる */
+async function register(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(URL)
+  await tap(page, 'ちいさな食品サンプル')
+  await tap(page, '無料コインを入れる')
+  await tap(page, '取っ手をまわす')
+  await tap(page, 'カプセルを取り出す')
+  await say(page, 'ひねってあける')
+  await wait(page, 'さわる')
+  await tap(page, 'たなへ')
+  await tab(page, 'まわす')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  for (let coins = 0; coins < 9; coins++) {
+    await tap(page, `コイン ${coins}枚`)
+    if (!coins) await tap(page, 'Appleでサインイン')
+    await tap(page, '1枚　100円')
+    await wait(page, `コイン ${coins + 1}枚`)
+  }
+}
+
+/** 作る側。機械を作って審査に出し、並んだ後まで進めて、退会する */
+async function making(browser, page, shoot, errors) {
+  await register(page)
+  console.log('register')
+  const machine = await create(page, shoot, errors)
+  console.log('create')
+  await review(page, shoot, machine)
+  console.log('review')
+  await second(page, shoot)
+  console.log('second')
+  await together(page, shoot, errors)
+  console.log('together')
+  await about(page, shoot)
+  console.log('about')
+}
+
 async function main() {
+  const walks = { play: [turning], make: [making], all: [turning, making] }[part]
+  assert.ok(walks, `play、make、all のどれかを指定する: ${part}`)
   mkdirSync(shots, { recursive: true })
   const browser = await chromium.launch()
   try {
     const errors = []
-    const page = await visitor(browser, errors)
-    let before = true
-    page.on('response', async (response) => {
-      if (before && response.url().endsWith('/list_machines') && (await response.text()).includes('おうさまの休日'))
-        errors.push('シークレットの名前')
-      if (response.url().endsWith('/open_capsule')) before = false
-    })
-    const shoot = async (name, of = page) => {
-      await of.screenshot({ path: join(shots, `${name}.png`) })
-      console.log('撮影', name)
-    }
-    for (const step of [machines, emptyShelf, byHand, shop, resume, look]) {
-      await step(page, shoot)
-      console.log(step.name)
-    }
-    await trade(page, await visitor(browser, errors), shoot, errors)
-    console.log('trade')
-    const machine = await create(page, shoot, errors)
-    console.log('create')
-    await review(page, shoot, machine)
-    console.log('review')
-    for (const step of [second, moderation, reduced, about]) {
-      await step(page, shoot)
-      console.log(step.name)
+    for (const walk of walks) {
+      const page = await visitor(browser, errors)
+      let before = true
+      page.on('response', async (response) => {
+        if (before && response.url().endsWith('/list_machines') && (await response.text()).includes('おうさまの休日'))
+          errors.push('シークレットの名前')
+        if (response.url().endsWith('/open_capsule')) before = false
+      })
+      const shoot = async (name, of = page) => {
+        await of.screenshot({ path: join(shots, `${name}.png`) })
+        console.log('撮影', name)
+      }
+      await walk(browser, page, shoot, errors)
+      await page.close()
     }
     assert.deepEqual(errors, [])
   } finally {
@@ -566,8 +609,14 @@ async function create(page, shoot, errors) {
   await reading(page, '20回まで作れます')
   await shoot('make-start')
   await tap(page, '無料ではじめる')
-  await reading(page, 'なにを、つくる？')
+  // 始めた機械はテーマから書ける。1品ずつ作る入口は、空いた席
+  await reading(page, 'どんな1台に？')
   const machine = new global.URL(page.url()).pathname.split('/').at(-1)
+  await button(page, 'もどる').last().tap()
+  await wait(page, 'テーマからつくる')
+  await shoot('make-empty')
+  await tap(page, '空いた席')
+  await reading(page, 'なにを、つくる？')
   await tap(page, '言葉をまわす')
   assert.notEqual(await page.locator('textarea').inputValue(), '')
   await reading(page, 'つくると、1回分使います。')
@@ -706,15 +755,16 @@ async function review(page, shoot, machine) {
   await tab(page, 'つくる')
 }
 
-/** 2台目はコイン1枚。始まったか分からないまま戻り、もう一度始めても、1枚で1台 */
+/** 2台目はコイン3枚。始まったか分からないまま戻り、もう一度始めても、3枚で1台 */
 async function second(page, shoot) {
   await tap(page, 'もう1台つくる')
+  await reading(page, 'コイン3枚（300円）')
   await reading(page, 'コインは戻りません')
   await reading(page, '手持ち　9枚')
   await page.locator('.painted img').waitFor()
   await shoot('make-second')
   for (let n = 0; n < 6; n++) await lose(page, '/start_set', n === 5)
-  await tap(page, 'コイン1枚ではじめる')
+  await tap(page, 'コイン3枚ではじめる')
   await reading(page, 'つながったら、確かめます')
   await page.getByRole('button', { name: '確認中…', exact: true, disabled: true }).waitFor()
   await tap(page, 'もどる')
@@ -723,11 +773,96 @@ async function second(page, shoot) {
   await reading(page, '二重には、減りません。')
   await shoot('make-second-unsure')
   await tap(page, '確かめる')
-  await reading(page, 'なにを、つくる？')
+  await reading(page, 'どんな1台に？')
   await button(page, 'もどる').last().tap()
   await tap(page, 'もどる')
   await tab(page, 'まわす')
-  await wait(page, 'コイン 8枚')
+  await wait(page, 'コイン 6枚')
+}
+
+/**
+ * テーマを1つ書き、個数はおまかせのまま1回押して、1台分を頼む。途中で開き直しても、品を頼んだ後に離れても、
+ * 1席が失敗しても、席は重ならず、消えない
+ */
+async function together(page, shoot, errors) {
+  await tab(page, 'つくる')
+  await page.getByRole('button', { name: /名前はまだない/ }).tap()
+  await reading(page, 'どんな1台に？')
+  // 残りが1台分の10回に足りない機械は、テーマを書く画面を出さず、1品ずつ作る
+  const database = connect()
+  const machine = new global.URL(page.url()).pathname.split('/').at(-1)
+  const done_at = new Date().toISOString()
+  const used = Array.from({ length: 11 }, () => ({ id: crypto.randomUUID(), set_id: machine, done_at }))
+  await database('makes', (makes) => makes.insert(used))
+  await page.reload()
+  await reading(page, 'なにを、つくる？')
+  await button(page, 'もどる').last().tap()
+  await page.getByLabel('あと9回つくれます').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'テーマからつくる' }).count(), 0)
+  await shoot('theme-short')
+  await database('makes', (makes) => makes.delete().eq('set_id', machine))
+  await page.reload()
+  await reading(page, 'どんな1台に？')
+  await page.locator('textarea').fill('お風呂の7つ道具[遅い][一席混雑]')
+  await shoot('theme')
+  // 「あと N回」に出た数を、すべて控える
+  await page.addInitScript(() => {
+    window.lefts = []
+    new MutationObserver(() => {
+      for (const { ariaLabel } of document.querySelectorAll('[aria-label^="あと"]')) window.lefts.push(ariaLabel)
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+  })
+  // 品の返事は、離れるまで止めておく
+  let answer
+  const away = new Promise((resolve) => (answer = resolve))
+  await page.route('**/make-item', async (route) => {
+    await away
+    await route.continue()
+  })
+  // 題材決めの途中で開き直しても、続きから進む
+  const planned = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/plan-set'))
+  await tap(page, 'まとめてつくる')
+  await planned
+  await page.reload()
+  await reading(page, '中身を')
+  await shoot('theme-planning')
+
+  const seats = () =>
+    page.locator('.seats button.seat:not(.empty)').evaluateAll((all) => all.map((one) => one.ariaLabel.trim()))
+  // 品を頼んだ後に離れても作り続け、戻ると、できた分が並んでいる
+  await reading(page, 'あと8品')
+  await tap(page, 'もどる')
+  await tab(page, 'つくる')
+  await reading(page, '作っています')
+  answer()
+  await reading(page, 'できませんでした')
+  await page.getByRole('button', { name: /名前はまだない/ }).tap()
+  await reading(page, '1席、')
+  assert.equal((await seats()).length, 8)
+  await page.getByLabel('あと13回つくれます').waitFor()
+  await drawn(page, '.place:not(.empty .place)')
+  await shoot('theme-missed')
+  await tap(page, 'できません')
+  await reading(page, 'かみきれませんでした')
+  await shoot('theme-failed')
+  await tap(page, 'もう一度つくる')
+  await reading(page, 'そろいました')
+  await page.getByLabel('あと12回つくれます').waitFor()
+  await reading(page, '定番7種')
+  const made = await seats()
+  assert.equal(made.length, 8)
+  assert.equal(new Set(made).size, 8)
+  assert.equal(made.filter((label) => label.endsWith('シークレット')).length, 1)
+  await drawn(page, '.place:not(.empty .place)')
+  await shoot('theme-lineup')
+  // 題材が決まるまでは20回のまま。決まった後は8席分を引いた数で、増えるのは答えの無かった席の分だけ
+  const lefts = await page.evaluate(() => window.lefts)
+  const decided = lefts.findIndex((label) => !label.startsWith('あと20回'))
+  for (const label of lefts.slice(decided)) assert.match(label, /^あと1[23]回/)
+  // 開き直しで作っている途中と分かった回と、答えの無かった回だけが、ブラウザーのエラーに残る
+  for (const error of errors.splice(0)) assert.match(error, /status of (409|502)/)
+  await tap(page, 'もどる')
+  await tab(page, 'まわす')
 }
 
 async function moderation(page, shoot) {

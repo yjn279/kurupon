@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import {
   KeyboardAvoidingView,
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -57,6 +58,37 @@ export const Field = (props: TextInputProps) => (
     style={[styles.field, props.style]}
   />
 )
+
+/** 個数を選ぶ1列。undefined は、おまかせ */
+export function Choice({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: number[]
+  value?: number
+  onChange: (value?: number) => void
+}) {
+  return (
+    <View style={styles.choice}>
+      <Text style={[styles.choiceName, styles.choiceLabel]}>{label}</Text>
+      {[undefined, ...options].map((option) => (
+        <Pressable
+          key={option ?? 'auto'}
+          accessibilityRole="button"
+          accessibilityLabel={`${label} ${option ?? 'おまかせ'}`}
+          aria-selected={option === value}
+          style={[styles.option, option !== undefined && { flex: 1 }, option === value && styles.chosen]}
+          onPress={() => onChange(option)}
+        >
+          <Text style={[styles.choiceName, option === value && { color: color.onPress }]}>{option ?? 'おまかせ'}</Text>
+        </Pressable>
+      ))}
+    </View>
+  )
+}
 
 /** 言葉を1つ書く */
 export function Writer({
@@ -174,4 +206,16 @@ const styles = StyleSheet.create({
     outlineColor: 'transparent',
   },
   foot: { paddingHorizontal: space.side, paddingTop: space.small, gap: space.small },
+  choice: { flexDirection: 'row', alignItems: 'center' },
+  choiceName: { color: color.ink, fontSize: size.note, fontWeight: '700' },
+  // 2つの列の、選ぶ位置をそろえる
+  choiceLabel: { minWidth: 88 },
+  option: {
+    minHeight: 44,
+    paddingHorizontal: space.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
+  },
+  chosen: { backgroundColor: color.press },
 })

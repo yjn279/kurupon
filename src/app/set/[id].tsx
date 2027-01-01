@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Image, StyleSheet, Text, View } from 'react-native'
-import { ApiError, removeItem, saveSet, submitSet, WORDS_MAX, type Item, type Machine, type SetDraft } from '@/lib'
+import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Machine, type SetDraft } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
 import { Button, Screen, Sheet, Waiting, words } from '@/ui/Controls'
@@ -23,17 +23,18 @@ import {
   loadWorkshop,
   makesLeft,
   order,
+  orderSet,
   retry,
   useWorkshop,
   type Job,
 } from '@/ui/workshop'
-import { Writer } from '@/ui/Writer'
+import { Choice, Writer } from '@/ui/Writer'
 
-/** 言葉を AI に送る前に、1度だけ聞く */
+/** テーマや言葉を AI に送る前に、1度だけ聞く */
 const consent = {
   title: 'AIに渡します',
-  body: '書いた言葉は、Anthropic 社の AI に送られて、品の形と名前になります。',
-  note: '送るのは、言葉だけです。\n名前や住所は、\n書かないでください。',
+  body: '書いたテーマや言葉は、Anthropic 社の AI に送られて、品の形と名前になります。',
+  note: '送るのは、テーマや言葉だけです。\n名前や住所は、\n書かないでください。',
   action: '同意して、つくる',
   back: 'やめておく',
 }
@@ -47,8 +48,12 @@ const failures: Partial<Record<ApiError['code'], [title: string, note: string]>>
   unexpected: ['できたか、分かりません', messages.unexpected + '\nもう一度おしても、使うのは1回分です。'],
 }
 
-/** 書いている物。words は言葉、name は品名、dress は機械の名前 */
-type Writing = { kind: 'words'; itemId?: string } | { kind: 'name'; itemId: string } | { kind: 'dress' }
+/** 書いている物。theme はテーマ、words は品の言葉、name は品名、dress は機械の名前 */
+type Writing =
+  | { kind: 'theme' }
+  | { kind: 'words'; itemId?: string; secret?: boolean }
+  | { kind: 'name'; itemId: string }
+  | { kind: 'dress' }
 
 /** 自分の機械。言葉から品を作り、並べて、審査に出す */
 export default function SetScreen() {
@@ -65,6 +70,9 @@ export default function SetScreen() {
   const [text, setText] = useState('')
   /** 書きかけの言葉。書くのをやめても残す */
   const [draft, setDraft] = useState('')
+  const [theme, setTheme] = useState('')
+  /** 定番とシークレットの個数。無ければ、おまかせ */
+  const [counts, setCounts] = useState<NonNullable<Job['plan']>>({})
   /** 直している途中の、機械の名前と色 */
   const [dress, setDress] = useState<{ name: string; color: string }>()
   const [sheet, setSheet] = useState<'more' | 'remove' | 'submit'>()
@@ -75,9 +83,9 @@ export default function SetScreen() {
   const jobs = all.filter((job) => job.machineId === id)
   const started = !!machine && (machine.items.length > 0 || jobs.length > 0)
   const editable = !!machine && canEdit(machine)
-  // 最初の1品は、開いたらすぐに書ける
+  // 始めた機械は、開いたらすぐに書ける
   useEffect(() => {
-    if (machine && editable && !started) write({ kind: 'words' })
+    if (machine && editable && !started) write({ kind: machine.theme === null && makesLeft(machine, jobs) >= SET_MAKES ? 'theme' : 'words' })
   }, [!machine])
 
   /** 審査に出せなかった訳。unsure は、出せたかどうかが分からない */
@@ -102,6 +110,17 @@ export default function SetScreen() {
   const { title, lead, ready, end } = standing(machine, jobs)
   const job = jobs.find((one) => one.id === held)
   const item = machine.items.find((one) => one.id === (job ? job.made : held))
+  /** 手に取っている番号。席の品ができて、頼み事が無くなれば、並びに戻る */
+  const holding = job || item ? held : undefined
+  /** テーマから作っている途中は、ほかの品を足せない */
+  const batching = jobs.some((one) => (one.plan || one.batch) && isOpen(one))
+  /** まだテーマも品も無い */
+  const bare = machine.theme === null && !machine.items.length && !jobs.some(isOpen)
+  /** 品がまだ無い席。できると、品が増える */
+  const coming = jobs.filter((one) => !one.itemId && !one.made)
+  /** 定番の席が残っている */
+  const roomy = standard + coming.filter((one) => !one.secret).length < STANDARD.max
+  const missed = jobs.filter((one) => one.state === 'failed' && !one.itemId).length
   /** 品はできたが、まだカプセルの中 */
   const hatching = job?.state === 'made' && born !== job.id
   // まだカプセルの中の品は、機械の窓にも出さない
@@ -110,17 +129,25 @@ export default function SetScreen() {
   const reword = job?.failure === 'words_refused' || job?.failure === 'make_unusable'
   /** できたかどうかが分からない。同じ番号で確かめるまで、ほかの言葉は勧めない */
   const unknown = job?.failure === 'unexpected'
-  const ripe = jobs.find((one) => one.state === 'made' && one.id !== held)
+  const ripe = jobs.find((one) => one.state === 'made' && one.id !== holding)
 
   function write(next: Writing, words = '') {
     setWriting(next)
-    if (next.kind !== 'words' || next.itemId) setText(words)
+    if (next.kind === 'theme') {
+      if (words) setTheme(words)
+    } else if (next.kind !== 'words' || next.itemId) setText(words)
     else if (words) setDraft(words)
   }
-  function send(said: string, itemId?: string) {
+  function sendTheme(said: string) {
+    agree()
+    orderSet(id, said, counts)
+    setHeld(undefined)
+    setWriting(undefined)
+  }
+  function send(said: string, itemId?: string, secret?: boolean) {
     agree()
     if (job && !isOpen(job)) dismiss(job.id)
-    const next = order(id, said, itemId)
+    const next = order(id, said, itemId, secret)
     setFresh(next)
     setHeld(next)
     setWriting(undefined)
@@ -177,6 +204,8 @@ export default function SetScreen() {
     if (now && !canEdit(now)) {
       buzz('pop')
       setSheet(undefined)
+      // 並んだ後は作り直せないので、できなかった席は片付ける
+      jobs.filter((one) => one.state === 'failed').forEach((one) => dismiss(one.id))
     } else setRefusal({ code: failure ?? (now ? undefined : 'machine_unavailable'), unsure: !now })
   }
 
@@ -189,17 +218,24 @@ export default function SetScreen() {
       }}
     />
   )
-  const again = (words: string, itemId?: string) => write({ kind: 'words', itemId }, words)
+  const again = (words: string, itemId?: string, secret?: boolean) =>
+    write({ kind: 'words', itemId, secret }, words)
+  /** できなかった頼み事の、言葉かテーマを書き直す */
+  function rewrite({ words, itemId, secret, plan }: Job) {
+    if (!plan) return again(words, itemId, secret)
+    setCounts(plan)
+    write({ kind: left < SET_MAKES ? 'words' : 'theme' }, words)
+  }
 
   return (
     <Screen
       title={machine.name}
-      onBack={dress ? () => setDress(undefined) : held ? putBack : undefined}
+      onBack={dress ? () => setDress(undefined) : holding ? putBack : undefined}
       tools={editable && <Left count={left} />}
     >
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
-          <Tilted when={!!held}>
+          <Tilted when={!!holding}>
             {(ref) => (
               <MakeStage
                 ref={ref}
@@ -232,15 +268,18 @@ export default function SetScreen() {
                 odds={odds(machine)}
                 seats={seatsOf(machine, jobs)}
                 vacant={
-                  editable && left > 0
-                    ? Math.max(1, STANDARD.min - standard - jobs.filter((one) => !one.itemId && !one.made).length)
+                  editable && left > 0 && !batching && roomy
+                    ? Math.max(1, STANDARD.min - standard - coming.length)
                     : 0
                 }
                 editable={editable}
                 onBorn={async () => setBorn(held)}
                 onPaint={async (color) => setDress((now) => now && { ...now, color })}
                 onDress={async () => setDress({ name: machine.name, color: machine.color })}
-                onPick={async (seat) => setHeld(seat)}
+                onPick={async (seat) => {
+                  // 題材を決めている間の席には、まだ見る物が無い
+                  if (!jobs.some((one) => one.id === seat && one.plan && isOpen(one))) setHeld(seat)
+                }}
                 onAdd={left > 0 ? async () => write({ kind: 'words' }) : undefined}
               />
             )}
@@ -266,24 +305,23 @@ export default function SetScreen() {
           </>
         ) : job && (isOpen(job) || hatching) ? (
           <>
-            {left > 0 && <Button primary label="つぎの品をつくる" onPress={() => write({ kind: 'words' })} />}
-            <View style={styles.row}>
-              {ripe ? (
-                <Button label="できた品を見る" onPress={() => setHeld(ripe.id)} />
-              ) : (
-                <Button label="ならびを見る" onPress={() => setHeld(undefined)} />
-              )}
-              {job.state === 'waiting' && cancel}
-            </View>
+            {left > 0 && !batching && (
+              <Button primary label="つぎの品をつくる" onPress={() => write({ kind: 'words' })} />
+            )}
+            {ripe ? (
+              <Button label="できた品を見る" onPress={() => setHeld(ripe.id)} />
+            ) : (
+              <Button label="ならびを見る" onPress={() => setHeld(undefined)} />
+            )}
           </>
         ) : job?.state === 'failed' ? (
           <>
             {reword
-              ? left > 0 && <Button primary label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />
+              ? left > 0 && <Button primary label="言葉をなおす" onPress={() => rewrite(job)} />
               : (left > 0 || unknown) && <Button primary label="もう一度つくる" onPress={() => retry(job.id)} />}
             <View style={styles.row}>
               {left > 0 && !reword && !unknown && (
-                <Button label="言葉をなおす" onPress={() => again(job.words, job.itemId)} />
+                <Button label="言葉をなおす" onPress={() => rewrite(job)} />
               )}
               {cancel}
             </View>
@@ -299,10 +337,12 @@ export default function SetScreen() {
             )}
             <Button primary label={job ? '機械に入れる' : '機械にもどす'} onPress={putBack} />
           </>
+        ) : editable && bare && left >= SET_MAKES ? (
+          <Button primary label="テーマからつくる" onPress={() => write({ kind: 'theme' })} />
         ) : editable ? (
           <>
             {left < 1 && !end && <Text style={words.note}>{messages.make_limit}</Text>}
-            {left > 0 && !ready && (
+            {left > 0 && !ready && !batching && (
               <Button
                 primary={standard < STANDARD.min}
                 label="つぎの品をつくる"
@@ -340,6 +380,34 @@ export default function SetScreen() {
         )}
       </View>
 
+      {writing?.kind === 'theme' && (
+        <Writer
+          title="どんな1台に？"
+          value={theme}
+          onChange={setTheme}
+          max={WORDS_MAX}
+          placeholder="例：お風呂セット"
+          note="1品ごとに、1回分使います。"
+          action="まとめてつくる"
+          tools={<Left count={left} />}
+          confirm={agreed() ? undefined : consent}
+          onDone={sendTheme}
+          onClose={() => setWriting(undefined)}
+        >
+          <Choice
+            label="定番"
+            options={[5, 6, 7, 8]}
+            value={counts.standard}
+            onChange={(standard) => setCounts((now) => ({ ...now, standard }))}
+          />
+          <Choice
+            label="シークレット"
+            options={[0, 1, 2]}
+            value={counts.secret}
+            onChange={(secret) => setCounts((now) => ({ ...now, secret }))}
+          />
+        </Writer>
+      )}
       {writing?.kind === 'words' && (
         <Writer
           title={writing.itemId ? 'どう、つくりなおす？' : 'なにを、つくる？'}
@@ -355,7 +423,7 @@ export default function SetScreen() {
           action={writing.itemId ? 'つくりなおす' : 'つくる'}
           tools={<Left count={left} />}
           confirm={agreed() ? undefined : consent}
-          onDone={(said) => send(said, writing.itemId)}
+          onDone={(said) => send(said, writing.itemId, writing.secret)}
           onClose={() => setWriting(undefined)}
         >
           {!writing.itemId && (
@@ -366,7 +434,7 @@ export default function SetScreen() {
           )}
         </Writer>
       )}
-      {writing && writing.kind !== 'words' && (
+      {(writing?.kind === 'name' || writing?.kind === 'dress') && (
         <Writer
           title={writing.kind === 'name' ? 'なんて、よぶ？' : '機械の名前は？'}
           value={text}
@@ -424,6 +492,7 @@ export default function SetScreen() {
         <Sheet title="これで、いい？" busy={busy} close={() => setSheet(undefined)}>
           <Text style={words.body}>
             「{machine.name}」{'\n'}定番{standard}種{secret > 0 && `と、シークレット${secret}種`}
+            {missed > 0 && `\nできなかった${missed}席は、入りません`}
           </Text>
           <Text style={words.note}>
             {!refusal
@@ -463,16 +532,17 @@ function odds({ items }: Machine) {
     const some = items.filter((item) => item.secret === secret)
     return some.length ? [`${name}${some.length}種　${some.length > 1 ? '各 ' : ''}${percent(some[0].rate)}`] : []
   }
-  return [...line(false, '定番'), ...line(true, 'シークレット')].join('　　') || 'まだ、からっぽです'
+  return [...line(false, '定番'), ...line(true, 'シークレット')].join('　　')
 }
 
 /** 機械の中の席。作り直している品の席には、カプセルが着く */
 function seatsOf(machine: Machine, jobs: Job[]) {
-  const capsule = ({ id, state }: Job) => ({
+  const capsule = ({ id, state, plan }: Job) => ({
     id,
-    label: { waiting: '順番待ち', making: 'もぐもぐ中', unsure: '電波待ち', made: 'あけてみる', failed: 'できません' }[
-      state
-    ],
+    label:
+      plan && state === 'making'
+        ? '考え中'
+        : { making: 'もぐもぐ中', unsure: '電波待ち', made: 'あけてみる', failed: 'できません' }[state],
     sub: '',
     capsule: { lively: state === 'making' || state === 'made', ready: state === 'made' },
   })

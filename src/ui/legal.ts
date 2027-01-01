@@ -1,4 +1,4 @@
-import { COIN_YEN, CREATOR_YEN, MONTHLY_LIMIT_YEN, operator, PAYOUT_MIN_YEN } from '@/lib'
+import { COIN_YEN, CREATOR_YEN, MONTHLY_LIMIT_YEN, operator, PAYOUT_MIN_YEN, SET_COINS } from '@/lib'
 
 /** 規約が始まる日（2027-01-31 の形）。空は設定の無い開発中だけ（本番は app.config.ts が止める） */
 const termsStart = process.env.EXPO_PUBLIC_TERMS_START
@@ -48,7 +48,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
         text:
           price +
           '支払いが済んだ月の分として数えます。返金されても、その月に買える額は戻りません。購入が途中で止まったときは、その分の枠が24時間以内に戻ります。' +
-          'コインに期限はありません。1回まわすのに1枚、2つ目からはセットを作り始めるたびに1枚使います。換金や譲渡はできません。',
+          `コインに期限はありません。1回まわすのに1枚、2つ目からはセットを作り始めるたびに${SET_COINS}枚使います。換金や譲渡はできません。`,
       },
       {
         title: '払い戻し',
@@ -62,7 +62,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
       },
       {
         title: 'セットを作る',
-        text: '最初の1セットは無料です。言葉から作れるのは1セット20回まで。運営が差し戻したときは、5回ふえます。AIが断ったり、答えを使えなかったりしても、返答があれば1回に数えます。',
+        text: '最初の1セットは無料です。言葉から作れるのは1セット20回まで。テーマからまとめて作っても、1品につき1回です。運営が差し戻したときは、5回ふえます。AIが断ったり、答えを使えなかったりしても、返答があれば1回に数えます。テーマから品の題材を決める返答も同じで、決まったときは数えません。',
       },
       {
         title: '審査と公開',
@@ -119,7 +119,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
       },
       {
         title: 'セットの作成とAI',
-        text: 'セット名、品名、書いた言葉、品の設計図を作成・保存・審査に使います。立体と品名の案を作るため、書いた言葉をAnthropicのAIに送ります。個人情報は書かないでください。',
+        text: 'セット名、テーマ、品名、書いた言葉、品の設計図を作成・保存・審査に使います。品の題材、立体、品名の案を作るため、テーマと書いた言葉をAnthropicのAIに送ります。個人情報は書かないでください。',
       },
       {
         title: '収益の振り込み',
@@ -148,7 +148,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
     sections: [
       {
         title: '販売する物',
-        text: 'アプリの中で使うコイン。1枚で1回まわすか、2つ目からのセットを1つ作り始められます。',
+        text: `アプリの中で使うコイン。1回まわすのに1枚、2つ目からのセットを作り始めるのに${SET_COINS}枚使います。`,
       },
       { title: '販売価格', text: price },
       { title: '販売者', text: operator?.name ?? unset },
