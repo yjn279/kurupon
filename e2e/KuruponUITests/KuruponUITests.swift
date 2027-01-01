@@ -25,7 +25,7 @@ final class KuruponUITests: AppTestCase {
         tap(ten)
         tap(app.alerts.firstMatch.buttons["受け取る"])
         waitForShopToClose()
-        tap(button("コイン3枚ではじめる"), then: text("どんな1台に"))
+        tap(button("コイン3枚ではじめる"), then: text("どんな1台に"), "コイン3枚ではじめる → テーマの画面")
     }
 
     /// 名前に machine を含む機械を無料で 1 回まわして開け、品の画面まで。shots を渡すと、その文字を頭に付けて各段を撮る。
