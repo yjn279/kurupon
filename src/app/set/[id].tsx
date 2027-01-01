@@ -4,7 +4,7 @@ import { Image, StyleSheet, Text, View } from 'react-native'
 import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Look, type Machine, type SetDraft } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
-import { Button, Name, Screen, Sheet, Waiting, words } from '@/ui/Controls'
+import { Button, Name, Screen, Sheet, words } from '@/ui/Controls'
 import { percent } from '@/ui/format'
 import { toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
@@ -109,7 +109,7 @@ export default function SetScreen() {
     return (
       <Frame>
         {/* 始めたばかりの機械は、取り直すまで並びに無い */}
-        {data ? <Trouble error={new ApiError('machine_unavailable')} onRetry={load} /> : <Waiting />}
+        {data && <Trouble error={new ApiError('machine_unavailable')} onRetry={load} />}
       </Frame>
     )
 

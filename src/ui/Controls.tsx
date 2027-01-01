@@ -79,14 +79,6 @@ export function Sheet({
   )
 }
 
-/** 初めて取ってくる間 */
-export const Waiting = () => (
-  <View style={styles.waiting}>
-    <View style={styles.shadow} />
-    <Text style={words.note}>機械を、はこんでいます</Text>
-  </View>
-)
-
 /** 画面の中に置く、一段戻る丸 */
 export const BackButton = ({ onPress }: { onPress: () => void }) => (
   <Pressable accessibilityRole="button" accessibilityLabel="もどる" onPress={onPress}>
@@ -187,8 +179,6 @@ export const words = StyleSheet.create({
   note: { textAlign: 'center', color: color.quiet, fontWeight: '600', fontSize: size.machine },
 })
 const styles = StyleSheet.create({
-  waiting: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.large },
-  shadow: { width: 120, height: 34, borderRadius: 60, backgroundColor: color.line },
   phrases: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   tools: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.small },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },

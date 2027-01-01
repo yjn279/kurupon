@@ -23,6 +23,8 @@ const CODES = [
   'code_unavailable',
   'friend_unavailable',
   'payout_too_small',
+  'session_lost',
+  'rate_limited',
   'network',
   'unexpected',
 ] as const

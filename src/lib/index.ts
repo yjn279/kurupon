@@ -5,6 +5,7 @@ import { platform } from './platform'
 
 export const {
   onNewUser,
+  onSessionLost,
   startSession,
   signInWithApple,
   deleteAccount,

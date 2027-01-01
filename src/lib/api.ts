@@ -21,26 +21,26 @@ export type Platform = {
   onPurchase: (listener: (transaction: Transaction) => void) => () => void
 }
 
-/** サーバーに、送ったトークンの利用者がいない。起動、サインイン、退会のほかでは unexpected のまま */
+/** サーバーに、送ったトークンの利用者がいない */
 class SessionLost extends ApiError {
-  constructor() {
-    super('unexpected', { cause: 'session_lost' })
+  readonly token: string | null
+
+  constructor(token: string | null) {
+    super('session_lost')
+    this.token = token
   }
 }
 
 const toApiError = (error: unknown) =>
   error instanceof ApiError ? error : new ApiError('unexpected', { cause: error })
 
-/** どの失敗も ApiError で投げる */
-const guard =
-  <Args extends unknown[], Result>(run: (...args: Args) => Promise<Result>) =>
-  (...args: Args) =>
-    run(...args).catch((error: unknown): never => {
-      throw toApiError(error)
-    })
-
 /** トークンの保存先。アプリの中だけの localStorage で、アプリを消すと消える */
 const TOKEN = 'token'
+
+/** 返事を待つ長さ（ミリ秒）。過ぎたら、届かなかった（network）にする */
+const TIMEOUT = 20_000
+/** 言葉やテーマから作る依頼。サーバーは AI を待って50秒まで使う */
+const MAKE_TIMEOUT = 60_000
 
 export function createApi(platform: Platform) {
   const server = process.env.EXPO_PUBLIC_SERVER_URL!
@@ -50,20 +50,25 @@ export function createApi(platform: Platform) {
     const token = localStorage.getItem(TOKEN)
     let response: Response
     let answer: string
+    const abort = new AbortController()
+    const timer = setTimeout(() => abort.abort(), path.startsWith('/make/') ? MAKE_TIMEOUT : TIMEOUT)
     try {
       response = await fetch(server + path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
         body: JSON.stringify(body),
+        signal: abort.signal,
       })
       answer = await response.text()
     } catch (cause) {
       throw new ApiError('network', { cause })
+    } finally {
+      clearTimeout(timer)
     }
     if (response.ok) return JSON.parse(answer) as Result
     // サーバーの失敗（500）などの返事は JSON でなく、読めなければ unexpected になる
     const { error } = JSON.parse(answer)
-    if (response.status === 401 && error === 'session_lost') throw new SessionLost()
+    if (response.status === 401 && error === 'session_lost') throw new SessionLost(token)
     throw serverError(error, `${response.status} ${answer}`)
   }
 
@@ -75,13 +80,34 @@ export function createApi(platform: Platform) {
     forget = listener
   }
 
-  /** 保存しているトークンは、新しい匿名の利用者の物に置き換わる */
-  async function signInAnonymously() {
-    // 失敗しても残らないように、先に捨てる
-    forget()
-    const { token } = await post<{ token: string }>('/auth/anonymous')
-    localStorage.setItem(TOKEN, token)
+  let starting: Promise<void> | undefined
+  /** 保存しているトークンは、新しい匿名の利用者の物に置き換わる。始めている間に呼んでも、作る利用者は1人 */
+  function signInAnonymously() {
+    return (starting ??= (async () => {
+      // 失敗しても残らないように、先に捨てる
+      forget()
+      const { token } = await post<{ token: string }>('/auth/anonymous')
+      localStorage.setItem(TOKEN, token)
+    })().finally(() => {
+      starting = undefined
+    }))
   }
+
+  let lost = (_restarted: Promise<void>) => {}
+  /** 起動、サインイン、退会の確かめのほかで、利用者がサーバーにいないと分かった。restarted は始め直しの結果 */
+  function onSessionLost(listener: typeof lost) {
+    lost = listener
+  }
+
+  /** どの失敗も ApiError で投げる。失敗した依頼は、新しい利用者では送り直さない */
+  const guard =
+    <Args extends unknown[], Result>(run: (...args: Args) => Promise<Result>) =>
+    (...args: Args) =>
+      run(...args).catch((error: unknown): never => {
+        if (error instanceof SessionLost && !starting && localStorage.getItem(TOKEN) === error.token)
+          lost(signInAnonymously())
+        throw toApiError(error)
+      })
 
   /**
    * 保存しているトークンの利用者を返す。トークンが無いか、サーバーに利用者がいなければ、新しい匿名の利用者で始めて
@@ -94,7 +120,7 @@ export function createApi(platform: Platform) {
         return await rpc<Me>('my_state')
       } catch (error) {
         // 返事を待つ間に別のトークンに替わっていれば、それは捨てない
-        if (!(error instanceof SessionLost) || localStorage.getItem(TOKEN) !== token) throw error
+        if (!(error instanceof SessionLost) || localStorage.getItem(TOKEN) !== error.token) throw error
       }
     }
     await signInAnonymously()
@@ -188,6 +214,7 @@ export function createApi(platform: Platform) {
 
   return {
     onNewUser,
+    onSessionLost,
     startSession: guard(startSession),
     signInWithApple: guard(signInWithApple),
     deleteAccount: guard(deleteAccount),
