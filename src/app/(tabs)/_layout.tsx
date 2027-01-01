@@ -29,7 +29,7 @@ export default function TabsLayout() {
           backgroundColor: color.ground,
           borderTopColor: color.line,
         },
-        tabBarLabelStyle: { fontSize: LABEL, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: LABEL, fontWeight: '600' },
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'まわす', tabBarIcon: icon(require('@/ui/images/roll.png')) }} />

@@ -563,6 +563,6 @@ const styles = StyleSheet.create({
     columnGap: space.small,
   },
   roll: { width: 24, height: 24, tintColor: color.press },
-  left: { color: color.ink, fontSize: size.note, fontWeight: '700' },
-  count: { fontSize: size.brand, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  left: { color: color.ink, fontSize: size.note, fontWeight: '600' },
+  count: { fontSize: size.brand, fontWeight: '700', fontVariant: ['tabular-nums'] },
 })

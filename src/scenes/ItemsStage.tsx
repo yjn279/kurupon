@@ -41,7 +41,7 @@ const css =
   listCss +
   `
 .group { width:100%; padding:${space.large}px 0 0 }
-.group h2 { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 ${space.medium}px; margin:0; padding:0 ${space.side}px; font-size:inherit; font-weight:800 }
+.group h2 { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 ${space.medium}px; margin:0; padding:0 ${space.side}px; font-size:inherit; font-weight:700 }
 .group h2 small { color:${color.quiet}; font-size:.88em }
 .from { display:flex; align-items:center; gap:${space.medium}px }
 .from .photo { width:72px; margin:0 }
@@ -62,7 +62,7 @@ const css =
 .away img { filter:brightness(0) invert(.89) ${['2px 0', '-2px 0', '0 2px', '0 -2px'].map((at) => `drop-shadow(${at} ${color.ground})`).join(' ')} }
 .arrived img { animation:appear ${motion.appear}ms, hop ${motion.touch}ms ${motion.appear}ms }
 @keyframes hop { 40% { transform:translateY(-18%) } 75% { transform:scale(1.06, .92) } }
-.toy b { position:absolute; right:-4px; bottom:calc(var(--picture) * .6); padding:0 7px; border-radius:99px; background:${color.ink}; color:${color.ground}; font-size:.88em; line-height:1.6 }
+.toy b { position:absolute; right:-4px; bottom:calc(var(--picture) * .6); padding:0 7px; border-radius:99px; background:${color.ink}; color:${color.white}; font-size:.88em; line-height:1.6 }
 .toy:not(:has(img)) b { visibility:hidden }
 `
 

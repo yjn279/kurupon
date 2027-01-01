@@ -66,6 +66,6 @@ function Count({ value }: { value: number }) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', minHeight: 44, alignItems: 'center', gap: 6 },
   coin: { width: 32, height: 32 },
-  number: { color: color.ink, fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  unit: { color: color.ink, fontSize: size.note, fontWeight: '700' },
+  number: { color: color.ink, fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  unit: { color: color.ink, fontSize: size.note, fontWeight: '600' },
 })

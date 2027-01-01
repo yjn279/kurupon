@@ -173,5 +173,5 @@ const styles = StyleSheet.create({
     borderColor: color.line,
   },
   label: { color: color.ink, fontSize: size.machine, fontWeight: '600' },
-  value: { color: color.ink, fontSize: size.body, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  value: { color: color.ink, fontSize: size.body, fontWeight: '700', fontVariant: ['tabular-nums'] },
 })

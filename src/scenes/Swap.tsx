@@ -31,7 +31,7 @@ type Props = Omit<SwapView, 'id'> & {
 
 /** 品を並べる画面に共通の見た目 */
 export const listCss = `
-.play h1 { margin:0; word-break:keep-all; font-weight:900; line-height:1.3; letter-spacing:-1px }
+.play h1 { margin:0; word-break:keep-all; font-weight:700; line-height:1.3; letter-spacing:-1px }
 .play p { margin:0; word-break:keep-all; padding:${space.small}px ${space.side}px; white-space:pre-line }
 .play .top { width:100%; padding:0 ${space.side}px; text-align:left }
 .play .top p { padding:${space.small}px 0 0 }
@@ -53,7 +53,7 @@ export const listCss = `
 .swap .foot { padding:0 }
 /* 画面を切り替える帯のすぐ上に置くとき */
 .tab .foot:has(.main) { padding-bottom:${space.side}px }
-.swap .foot b { display:block; margin-bottom:${space.small}px; font-weight:800; font-size:1.2em; line-height:1.3 }
+.swap .foot b { display:block; margin-bottom:${space.small}px; font-weight:700; font-size:1.2em; line-height:1.3 }
 @media (prefers-reduced-motion) { .play * { transition:none !important; animation:none !important } }
 `
 

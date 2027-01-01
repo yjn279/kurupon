@@ -187,12 +187,12 @@ const styles = StyleSheet.create({
     ...words.body,
     fontSize: size.title,
     letterSpacing: -1,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   field: {
     color: color.ink,
     fontSize: size.title,
-    fontWeight: '800',
+    fontWeight: '700',
     textAlign: 'center',
     paddingVertical: space.small,
     borderBottomWidth: 2,
@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
   },
   foot: { paddingHorizontal: space.side, paddingTop: space.small, gap: space.small },
   choice: { flexDirection: 'row', alignItems: 'center' },
-  choiceName: { color: color.ink, fontSize: size.note, fontWeight: '700' },
+  choiceName: { color: color.ink, fontSize: size.note, fontWeight: '600' },
   // 2つの列の、選ぶ位置をそろえる
   choiceLabel: { minWidth: 88 },
   option: {

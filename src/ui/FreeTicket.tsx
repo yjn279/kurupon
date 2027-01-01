@@ -76,12 +76,12 @@ const styles = StyleSheet.create({
   mark: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: color.free },
   usedDot: { backgroundColor: color.line },
-  free: { color: color.ink, fontSize: size.odds, fontWeight: '700' },
+  free: { color: color.ink, fontSize: size.odds, fontWeight: '600' },
   used: { color: color.quiet },
   // 枚数が変わっても、札の大きさは変えない
   coins: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, width: 64 },
   coin: { width: 28, height: 28 },
-  count: { color: color.ink, fontSize: size.odds, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  count: { color: color.ink, fontSize: size.odds, fontWeight: '700', fontVariant: ['tabular-nums'] },
   cut: { width: 1.5, height: 24, backgroundColor: color.line },
   days: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   day: { width: 11, height: 11, borderRadius: 6, backgroundColor: color.line },
@@ -89,5 +89,5 @@ const styles = StyleSheet.create({
   bonus: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   prize: { width: 22, height: 22 },
   waiting: { opacity: 0.35 },
-  more: { color: color.ink, fontSize: size.note, fontWeight: '900' },
+  more: { color: color.ink, fontSize: size.note, fontWeight: '700' },
 })

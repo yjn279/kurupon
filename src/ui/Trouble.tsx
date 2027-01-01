@@ -80,7 +80,7 @@ export function Notices() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, justifyContent: 'center', gap: space.large, padding: space.side, backgroundColor: color.ground },
-  words: { color: color.ink, fontSize: size.body, fontWeight: '700', textAlign: 'center' },
+  words: { color: color.ink, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
   notice: {
     position: 'absolute',
     left: space.side,
@@ -92,5 +92,5 @@ const styles = StyleSheet.create({
     borderRadius: size.button / 2,
     backgroundColor: color.ink,
   },
-  noticeWords: { color: color.ground, fontSize: size.body, fontWeight: '700', textAlign: 'center' },
+  noticeWords: { color: color.ground, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
 })
