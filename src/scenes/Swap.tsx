@@ -47,7 +47,8 @@ export const listCss = `
 .swap { position:absolute; inset:0; z-index:9; background:${color.ground}; animation:appear ${motion.appear}ms }
 .play button.leave { position:absolute; z-index:1; top:0; left:${space.side}px; width:44px; height:44px; padding:0; border-radius:50%; background:${color.white} }
 .leave::before { content:''; position:absolute; top:16px; left:18px; width:11px; height:11px; border-left:2px solid ${color.ink}; border-bottom:2px solid ${color.ink}; rotate:45deg }
-.swap .leave + .scroll h1 { margin-top:44px }
+/* タブの画面は上の帯が無いので、戻る丸の分だけ見出しを下げる */
+.tab .swap h1 { margin-top:44px }
 /* 低い画面や大きい文字では、言葉を残して絵を縮める */
 .swap .scroll { container-type:size; display:flex; flex-direction:column; align-items:center; padding-top:${space.medium}px }
 .swap .photo { max-width:min(${PICTURE}px, 50cqh - 56px) }
@@ -124,7 +125,9 @@ export function Swap(props: Props) {
   }, [done])
   return (
     <div className="play column swap" role="dialog" aria-label={title} style={{ paddingBottom: props.under }}>
-      {props.onBack && <button className="leave" aria-label="もどる" onClick={props.onBack} />}
+      {props.onBack && (
+        <button className={busy ? 'leave wait' : 'leave'} aria-label="もどる" disabled={busy} onClick={props.onBack} />
+      )}
       <div className="scroll">
         <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
         <div ref={pair} className="pair" style={{ fontSize: size.body * fontScale }}>

@@ -148,7 +148,7 @@ export default function Trades() {
                 done: false,
               },
               onSwap: () => accept(picked!),
-              onBack: step === 'ask' ? async () => setPicked(undefined) : undefined,
+              onBack: step !== 'unsure' ? async () => setPicked(undefined) : undefined,
             })}
           />
         )}
