@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import {
   anonymousUser,
   call,
+  deleteAccount,
   giveCoins,
   giveItem,
   placeSet,
@@ -248,9 +249,7 @@ test('退会した人の機械は、品を持つ人にだけ出て、運営の�
   const set = await placeSet({ creator })
   const holder = await registeredUser()
   await giveItem(holder, set.items[0].id)
-  // 退会が残す形。機械は下がり、作った人の番号だけが残る
-  await sql("UPDATE sets SET status = 'closed' WHERE creator_id = ?", creator.id)
-  await sql('DELETE FROM users WHERE id = ?', creator.id)
+  assert.deepEqual(await deleteAccount(creator, `${creator.sub}#code`), { status: 200, data: {} })
 
   const listed = await machine(holder, set.id)
   assert.deepEqual([listed.status, listed.official, listed.mine], ['closed', false, false])

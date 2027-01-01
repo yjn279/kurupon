@@ -199,14 +199,16 @@ eas submit --platform ios
 
 ## Cloudflare のサーバー
 
-`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロックを持つ。アプリがつながるのは Supabase のサーバー。
+`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、Apple でサインイン、匿名の持ち物の引き継ぎ、退会、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロックを持つ。アプリがつながるのは Supabase のサーバー。
 
 手元では Docker も Cloudflare のサインインも要らない。
 
 ```sh
-npm run server:cf   # http://127.0.0.1:8788（PORT で変える）。起動のたびに空の状態から始まる
+npm run server:cf   # http://127.0.0.1:8788（PORT で変える）と Apple の代役。起動のたびに空の状態から始まる
 npm run test:cf     # 試験。ファイルごとに自分のサーバーを起動するので、server:cf は要らない
 ```
+
+サインインと退会に使う設定は、バンドル ID と Apple の接続先が `server/wrangler.json`、秘密の値が `APPLE_TEAM_ID`、`APPLE_KEY_ID`、`APPLE_PRIVATE_KEY`（`npx wrangler secret put <名前> --config server/wrangler.json` で入れる）。
 
 ### 費用
 

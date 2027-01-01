@@ -7,10 +7,15 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16)
 const hash = async (token: string) =>
   hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))))
 
+/** 新しいトークンと、表に入れるその SHA-256 */
+export async function newToken() {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)))
+  return { token, hashed: await hash(token) }
+}
+
 /** 匿名の利用者を作り、そのトークンを返す */
 export async function startAnonymous(storage: DurableObjectStorage) {
-  const token = hex(crypto.getRandomValues(new Uint8Array(32)))
-  const hashed = await hash(token)
+  const { token, hashed } = await newToken()
   const id = crypto.randomUUID()
   storage.transactionSync(() => {
     storage.sql.exec('INSERT INTO users (id) VALUES (?)', id)
