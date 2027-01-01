@@ -71,7 +71,12 @@ export default function FriendShelfScreen() {
     >
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {trouble ? (
-          <Trouble error={trouble} onRetry={load} />
+          <Trouble
+            error={trouble}
+            {...(trouble.code === 'friend_unavailable'
+              ? { retry: '友だちの画面へ', onRetry: () => router.dismissTo('/friends') }
+              : { onRetry: load })}
+          />
         ) : (
           data &&
           height > 0 && (

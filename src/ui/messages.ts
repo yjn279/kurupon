@@ -30,7 +30,7 @@ export const messages: Record<ApiError['code'], string> = {
   make_running: 'まだ、作っている途中です。\n使うのは、1回分だけです。',
   trade_unavailable: 'ひと足ちがいで、\n交換は終わっていました。',
   code_unavailable: 'その合言葉は、使えません。\n確かめて、もう一度。',
-  friend_unavailable: 'その人のたなは、\nもう見られません。',
+  friend_unavailable: 'もう友だちではないので、\nたなは見られません。',
   nickname_full: 'その呼び名は、いっぱいです。\n別の言葉で、どうぞ。',
   payout_too_small: '申請できるのは3,000円から。\nもう少しです。',
   network: '電波が、どこかで詰まっています。',
