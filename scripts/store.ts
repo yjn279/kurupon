@@ -256,7 +256,7 @@ export const DESIGNS: { word: string; name: string; recipe: Recipe }[] = [
 const COLORS = ['azure', 'blue', 'mint', 'leaf', 'red', 'lemon', 'aqua', 'violet', 'orange', 'pink'] as const
 
 /** 舟、外装、水面の色だけを替える */
-export const recolor = (recipe: Recipe, ink: (typeof COLORS)[number]): Recipe => ({
+const recolor = (recipe: Recipe, ink: (typeof COLORS)[number]): Recipe => ({
   ...recipe,
   paint: recipe.paint.map((paint) =>
     ['wood', 'body', 'sea', 'r'].includes(paint.id) ? { ...paint, ink } : paint,
