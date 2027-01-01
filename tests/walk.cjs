@@ -70,6 +70,29 @@ const lose = (page, path) =>
     }
   }, path)
 const restore = (page) => page.evaluate(() => window.restore())
+/** path への次の依頼を1回だけ、サーバーに届けずに、サーバーの失敗として返す */
+const breakOnce = (page, path) =>
+  page.evaluate((path) => {
+    const send = window.fetch
+    window.fetch = (input, ...args) => {
+      if (!String(input).endsWith(path)) return send.call(window, input, ...args)
+      window.fetch = send
+      return Promise.resolve(new Response('', { status: 500 }))
+    }
+  }, path)
+
+// 機械の画面の、触る物。触れる時だけ出る
+const coin = (page) => page.locator('.cabinet .coin')
+const handle = (page) => page.locator('.cabinet .handle')
+const outlet = (page) => page.locator('.cabinet .outlet')
+/** 有料の硬貨は、1回目のタップでは入らず、3秒以内の2回目で入る */
+async function payByTap(page) {
+  const again = page.getByText('もう一度タップ')
+  await coin(page).tap()
+  await again.waitFor()
+  // 描画の遅い機械では2回目が3秒を過ぎることがあり、その時は待ちが始め直しになる。入るまで押す
+  while (await coin(page).isVisible()) await coin(page).tap()
+}
 
 /** ページが描画に使う文脈を、止めたり戻したりできるように控える。予約した次の描画も数える */
 function holdDrawing() {
@@ -151,7 +174,7 @@ async function byHand(page) {
   await machine('Move', 250, 230)
   await machine('Move', 190, 238)
   await machine('End')
-  await wait(page, '取っ手をまわす')
+  await handle(page).waitFor()
 
   /** held は、離す前に待つこと */
   const arc = async (from, to, held = async () => {}) => {
@@ -164,13 +187,12 @@ async function byHand(page) {
     await machine('End')
   }
   await arc(0, Math.PI)
-  await wait(page, '取っ手をまわす')
+  await handle(page).waitFor()
   // 回している途中で止まっても、取っ手の角度と操作の段階はそのまま
   await interrupt(page)
   // 玉が落ちて取っ手が動かなくなるまで、持ったままでいる
-  await arc(Math.PI, 4 * Math.PI, () => page.locator('.outlet').waitFor())
-  await wait(page, 'カプセルを取り出す')
-  await page.locator('.outlet').tap()
+  await arc(Math.PI, 4 * Math.PI, () => outlet(page).waitFor())
+  await outlet(page).tap()
   await wait(page, 'ひねってあける')
   const twist = finger('.inHand')
   await twist('Start', 230, 150)
@@ -238,7 +260,8 @@ async function walk(page, shoot) {
 
   // 2. 機械の品は7つ。シークレットの名前は、本文にも一覧の返事にも無い
   await tap(page, new RegExp(frogs.name))
-  await wait(page, '無料コインを入れる')
+  await coin(page).waitFor()
+  await page.getByText('無料 ×10').waitFor()
   await page.waitForFunction(() => document.querySelectorAll('.prizes img').length === 7)
   page.off('response', listed)
   const answers = [await page.locator('body').innerText(), ...(await Promise.all(lists))].join()
@@ -252,9 +275,9 @@ async function walk(page, shoot) {
     await byHand(page)
     await page.emulateMedia({ reducedMotion: 'reduce' })
   } else {
-    await tap(page, '無料コインを入れる')
-    await tap(page, '取っ手をまわす')
-    await tap(page, 'カプセルを取り出す')
+    await coin(page).tap()
+    await handle(page).tap()
+    await outlet(page).tap()
     await say(page, 'ひねってあける')
     await wait(page, 'さわる')
   }
@@ -303,17 +326,21 @@ async function walk(page, shoot) {
   await wait(page, 'コインを受け取る')
   await restore(page)
   await answered(page, '/purchases/confirm', () => tap(page, 'コインを受け取る'))
-  await wait(page, 'コインを1枚入れる')
+  await page.getByText('1枚 100円').and(page.locator('.price')).waitFor()
   assert.equal(await coins(page), 1)
 
-  // 7. 回した返事が届かないまま戻って入り直しても、減るのは1枚で、出るのは1個
+  // 7. 回せたか分からなければ「確かめる」を出す。返事が届かないまま戻って入り直しても、減るのは1枚で、出るのは1個
+  await breakOnce(page, '/roll')
+  await payByTap(page)
+  await wait(page, '確かめる')
   await lose(page, '/roll')
-  await tap(page, 'コインを1枚入れる')
+  await tap(page, '確かめる')
   await page.waitForFunction(() => window.dropped >= 2)
+  await page.getByText('入ったか確かめています').waitFor()
   await back(page)
   await restore(page)
   await answered(page, '/roll', () => tap(page, new RegExp(frogs.name)))
-  await wait(page, '取っ手をまわす')
+  await handle(page).waitFor()
   assert.equal(await coins(page), 0)
   const paid = await sql('SELECT count(*) AS n FROM capsules WHERE pulled_by = ? AND free_on IS NULL', me)
   assert.equal(paid[0].n, 1)
