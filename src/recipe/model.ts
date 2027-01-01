@@ -1,7 +1,7 @@
 // 設計図から立体を作る。部品の木を組み、動く所と塗りの違いだけに分けて数個のメッシュにまとめる
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { checkRecipe } from '../../supabase/functions/_shared/recipe/check.ts'
+import { checkRecipe } from '../../server/recipe/check.ts'
 import {
   INKS,
   type Act,
@@ -9,7 +9,7 @@ import {
   type Group,
   type Part,
   type Recipe,
-} from '../../supabase/functions/_shared/recipe/format.ts'
+} from '../../server/recipe/format.ts'
 import { createStage, surfaceMaterial, VIEWS, type Stage, type SurfaceUniforms } from './light.ts'
 import { inside, solid, type Inside } from './shapes.ts'
 

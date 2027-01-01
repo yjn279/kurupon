@@ -1,6 +1,6 @@
 // 画面が受け取るデータの形と、値の決まり
-import type { Slot } from '../../supabase/functions/_shared/plan.ts'
-import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import type { Slot } from '../../server/plan.ts'
+import type { Recipe } from '../../server/recipe/format.ts'
 
 export type { Recipe, Slot }
 

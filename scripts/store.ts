@@ -14,7 +14,7 @@ import {
 } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
+import type { Recipe } from '../server/recipe/format.ts'
 
 // 手元だけで使う Apple と Claude API の代役。試験用の認証局と鍵は、起動のたびにメモリに作る
 

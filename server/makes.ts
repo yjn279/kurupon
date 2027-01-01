@@ -1,9 +1,9 @@
 // 言葉から品を作り、テーマから題材を決める。AI を呼ぶ前に取引の中で1回分を押さえる。
 // AI から答えが返った回は数え、返らなかった回は数えない。番号はアプリが決め、済んだ回と途中の回では AI を呼ばない
 import Anthropic from '@anthropic-ai/sdk'
-import { ask, askEdit, read, type Client, type Message } from '../supabase/functions/_shared/make.ts'
-import { askPlan, readPlan } from '../supabase/functions/_shared/plan.ts'
-import guide from '../supabase/functions/_shared/recipe/recipe.md'
+import { ask, askEdit, read, type Client, type Message } from './make.ts'
+import { askPlan, readPlan } from './plan.ts'
+import guide from './recipe/recipe.md'
 import { uuid } from './args.ts'
 import type { User } from './auth.ts'
 import { requireEnv } from './env.ts'

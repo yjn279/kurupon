@@ -7,5 +7,5 @@
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["node_modules", "dist", "server", "supabase/functions"]
+  "exclude": ["node_modules", "dist", "server"]
 }

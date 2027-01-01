@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { DESIGNS } from '../scripts/store.ts'
 import official from '../server/official.json' with { type: 'json' }
-import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
-import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
+import { checkRecipe } from '../server/recipe/check.ts'
+import type { Recipe } from '../server/recipe/format.ts'
 
 type Item = { id: string; name: string; secret: boolean; recipe: Recipe }
 const seed: { sets: { items: Item[] }[]; designs: { recipe: Recipe }[] } = JSON.parse(

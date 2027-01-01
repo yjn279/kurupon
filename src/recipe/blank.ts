@@ -1,4 +1,4 @@
-import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import type { Recipe } from '../../server/recipe/format.ts'
 
 /** まだ品の無い機械の窓に置く「？」 */
 export const BLANK: Recipe = {

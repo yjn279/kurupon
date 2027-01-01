@@ -16,6 +16,3 @@ server/worker-configuration.d.ts
 *.p8
 *.crt
 *.der
-
-supabase/.temp/
-supabase/.branches/

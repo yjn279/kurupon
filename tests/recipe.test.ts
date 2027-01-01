@@ -4,12 +4,12 @@ import { test } from 'node:test'
 import { Box3, Ray, Vector3 } from 'three'
 import { DESIGNS, editFor, saidIn } from '../scripts/store.ts'
 import { buildToy, CURVES, pick, type Toy } from '../src/recipe/model.ts'
-import { ask, askEdit, read as readAnswer } from '../supabase/functions/_shared/make.ts'
-import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
-import { FINISHES, MOTIONS, type Act, type Group, type Part, type Recipe } from '../supabase/functions/_shared/recipe/format.ts'
-import { answerSchema, editInstructions, instructions } from '../supabase/functions/_shared/recipe/request.ts'
+import { ask, askEdit, read as readAnswer } from '../server/make.ts'
+import { checkRecipe } from '../server/recipe/check.ts'
+import { FINISHES, MOTIONS, type Act, type Group, type Part, type Recipe } from '../server/recipe/format.ts'
+import { answerSchema, editInstructions, instructions } from '../server/recipe/request.ts'
 
-const guide = readFileSync('supabase/functions/_shared/recipe/recipe.md', 'utf8')
+const guide = readFileSync('server/recipe/recipe.md', 'utf8')
 
 const LABELS = [
   { id: 8, name: '水の生き物' },

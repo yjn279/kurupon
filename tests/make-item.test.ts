@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { answerFor, DESIGNS, editFor, saidIn } from '../scripts/store.ts'
-import { ask, TIMEOUT_MS } from '../supabase/functions/_shared/make.ts'
-import { answerSchema, editInstructions } from '../supabase/functions/_shared/recipe/request.ts'
+import { ask, TIMEOUT_MS } from '../server/make.ts'
+import { answerSchema, editInstructions } from '../server/recipe/request.ts'
 import {
   aiRequests,
   anonymousUser,
@@ -126,7 +126,7 @@ test('言葉で直すと、データベースの品名と設計図をもとに�
   assert.equal(sent.system.length, 1)
   assert.deepEqual(sent.system[0].cache_control, { type: 'ephemeral' })
   // 指示は固定の文で、利用者ごとの内容を含まない
-  const guide = readFileSync('supabase/functions/_shared/recipe/recipe.md', 'utf8')
+  const guide = readFileSync('server/recipe/recipe.md', 'utf8')
   const [fixed] = editInstructions(guide, []).split('label は、品の分類に使う')
   assert.ok(sent.system[0].text.startsWith(fixed))
   assert.ok(!sent.system[0].text.includes(set.name) && !sent.system[0].text.includes(said))

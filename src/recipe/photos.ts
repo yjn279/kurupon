@@ -1,5 +1,5 @@
 // 並べて見せる静止画。描画の場所を1つだけ持ち、見えている物から1枚ずつ描く。同じ絵は1度しか描かず、端末に残して次も使う
-import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import type { Recipe } from '../../server/recipe/format.ts'
 import type { Look } from '../lib/model.ts'
 import { buildCapsule, buildMachine, CAPSULE_VIEW, MACHINE_VIEW } from './machine.ts'
 import { buildToy, type Model } from './model.ts'

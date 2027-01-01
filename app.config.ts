@@ -43,7 +43,7 @@ if (variant === 'live') {
 /** 絵を描く仕組みの指紋。端末に残した絵は、これが変わると使わない */
 function drawing() {
   const files = ['package-lock.json']
-  for (const folder of ['src/recipe', 'supabase/functions/_shared/recipe'])
+  for (const folder of ['src/recipe', 'server/recipe'])
     files.push(...readdirSync(join(import.meta.dirname, folder)).map((file) => join(folder, file)))
   const hash = createHash('sha256')
   for (const file of files.sort()) hash.update(readFileSync(join(import.meta.dirname, file)))

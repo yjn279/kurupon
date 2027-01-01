@@ -4,8 +4,8 @@ import { test } from 'node:test'
 import { planFor } from '../scripts/store.ts'
 import { createApi } from '../src/lib/demo/api.ts'
 import { ApiError } from '../src/lib/errors.ts'
-import { askPlan, PLAN_SCHEMA, planInstructions, readPlan, type Counts } from '../supabase/functions/_shared/plan.ts'
-import { instructions, REFUSALS } from '../supabase/functions/_shared/recipe/request.ts'
+import { askPlan, PLAN_SCHEMA, planInstructions, readPlan, type Counts } from '../server/plan.ts'
+import { instructions, REFUSALS } from '../server/recipe/request.ts'
 
 /** AI の答え */
 const message = (answer: unknown, stop_reason = 'end_turn') => ({

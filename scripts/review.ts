@@ -12,7 +12,7 @@ const { EXPO_PUBLIC_SERVER_URL: url, OPERATOR_KEY: key } = process.env
 if (!url || !key) throw new Error('EXPO_PUBLIC_SERVER_URL と OPERATOR_KEY が要ります')
 
 /** ページが読める物。描く仕組みと、three だけ */
-const OPEN = ['src/recipe', 'supabase/functions/_shared/recipe', 'node_modules/three'].map(
+const OPEN = ['src/recipe', 'server/recipe', 'node_modules/three'].map(
   (path) => resolve(path) + sep,
 )
 
