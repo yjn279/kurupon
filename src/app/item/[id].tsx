@@ -150,7 +150,7 @@ export default function ItemScreen() {
               onBack={async () => setOffer(undefined)}
             />
           ) : (
-            <Tilted>
+            <Tilted recipe={item.recipe}>
               {(ref) => (
                 <ItemStage
                   ref={ref}
