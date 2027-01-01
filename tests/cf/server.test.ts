@@ -75,7 +75,7 @@ test('起動し直しても、表の適用は二重にならない', async () =>
   await server.restart()
   assert.equal((await post('/auth/anonymous')).status, 200)
   assert.deepEqual(await counts(), before)
-  assert.deepEqual(before, [{ migrations: 1, sets: 5, items: 35, labels: 30 }])
+  assert.deepEqual(before, [{ migrations: 2, sets: 5, items: 35, labels: 30 }])
 })
 
 test('前提づくりの行が表の決まりに通り、決まりに反する行は入らない', async () => {

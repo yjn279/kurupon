@@ -1,4 +1,5 @@
 import official from './official.json'
+import operations from './operations.sql'
 import schema from './schema.sql'
 
 /** 表の変更の順番。公開した後は書き換えず、後ろに足す。適用した番号は migrations の表が持つ */
@@ -7,6 +8,7 @@ const migrations: ((sql: SqlStorage) => void)[] = [
     sql.exec(schema)
     seedOfficial(sql)
   },
+  (sql) => void sql.exec(operations),
 ]
 
 /** 運営の5台。品は1行ずつ入れる（SQL の1文は 100KB まで） */
