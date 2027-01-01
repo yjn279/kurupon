@@ -8,13 +8,13 @@ import { test, type TestContext } from 'node:test'
 type SourceMap = { sections: { map: { sources: string[] } }[] }
 
 /** iPhone 向けに書き出して、まとめの元ファイルの一覧を返す */
-function sources(t: TestContext, variant: 'demo' | 'live') {
-  const out = mkdtempSync(join(tmpdir(), `kurupon-${variant}-`))
+function sources(t: TestContext) {
+  const out = mkdtempSync(join(tmpdir(), 'kurupon-bundle-'))
   t.after(() => rmSync(out, { recursive: true, force: true }))
-  // 手元の .env と環境変数に結果が左右されないようにする。サーバーの接続先は渡さない
+  // 手元の .env と環境変数に結果が左右されないようにする。要る接続先は、仮の値を渡す
   const env: NodeJS.ProcessEnv = { ...process.env }
-  for (const key of Object.keys(env)) if (key.startsWith('EXPO_PUBLIC_') || key === 'APP_ENV') delete env[key]
-  Object.assign(env, { EXPO_NO_DOTENV: '1', APP_VARIANT: variant, APP_VERSION: '0.0.0' })
+  for (const key of Object.keys(env)) if (key.startsWith('EXPO_PUBLIC_') || key === 'APP_ENV' || key === 'APP_STANDIN') delete env[key]
+  Object.assign(env, { EXPO_NO_DOTENV: '1', APP_VERSION: '0.0.0', EXPO_PUBLIC_SERVER_URL: 'https://example.com' })
   // Hermes の形にまとめると、地図の一覧から JSON が抜ける
   const result = spawnSync(
     'node_modules/.bin/expo',
@@ -30,17 +30,11 @@ function sources(t: TestContext, variant: 'demo' | 'live') {
 }
 
 const includes = (files: string[], part: string) => files.some((file) => file.includes(part))
-const server = ['/src/lib/api.ts', '/src/lib/platform.ts', '/src/lib/operator.ts', '/@supabase/supabase-js/']
+const server = ['/src/lib/api.ts', '/src/lib/platform.ts', '/src/lib/operator.ts']
+const standin = ['/src/lib/platform.web.ts', '/src/lib/platform.standin.ts']
 
-test('見本版のまとめは、端末の中の代役を使い、サーバーを呼ぶ処理が入らない', (t) => {
-  const files = sources(t, 'demo')
-  for (const name of ['api.ts', 'platform.ts', 'operator.ts', 'demo-seed.json'])
-    assert.ok(includes(files, `/src/lib/demo/${name}`), `${name} がありません`)
-  for (const part of server) assert.ok(!includes(files, part), `${part} が入っています`)
-})
-
-test('本番用のまとめに、見本版が入らない', (t) => {
-  const files = sources(t, 'live')
+test('本番用のまとめに、代役が入らない', (t) => {
+  const files = sources(t)
   for (const part of server) assert.ok(includes(files, part), `${part} がありません`)
-  assert.ok(!includes(files, '/src/lib/demo/'), 'src/lib/demo/ が入っています')
+  for (const part of standin) assert.ok(!includes(files, part), `${part} が入っています`)
 })

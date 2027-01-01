@@ -1,6 +1,6 @@
 // カプセルトイの機械。色と屋根の形を選べる。窓から下はどの形も同じ
 import * as T from 'three'
-import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import type { Recipe } from '../../server/recipe/format.ts'
 import type { Look, Shape } from '../lib/model.ts'
 import { MACHINE_COLORS } from './machineColors.ts'
 import { assemble, Piece, shownBox, toPieces, type Model } from './model.ts'

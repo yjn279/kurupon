@@ -1,5 +1,5 @@
 #!/bin/bash
-# いまの HEAD（コミット済みの中身）の見本版を TestFlight へ送る。使い方と必要な設定は README.md にある。
+# いまの HEAD（コミット済みの中身）の本番用アプリを TestFlight へ送る。使い方と必要な設定は README.md にある。
 set -euo pipefail
 export LANG=en_US.UTF-8
 cd "$(dirname "$0")/.."
@@ -11,16 +11,23 @@ fail() {
 
 version=${1:-}
 [[ $version =~ ^0(\.(0|[1-9][0-9]*)){2}$ && $version != 0.0.0 ]] || fail '使い方: scripts/release.sh 0.<minor>.<patch>'
+# 本番の値は、.env の EXPO_PUBLIC_ の行だけを使う。シェルに残る値と代役の指定は持ち込まない
+[[ -f .env ]] || fail '.env がありません。.env.example を写して、本番の値を入れます'
+unset APP_STANDIN ${!EXPO_PUBLIC_@}
+export APP_ENV=production APP_VERSION="$version"
+while IFS= read -r -d '' pair; do export "$pair"; done < <(node -e '
+  const env = require("node:util").parseEnv(require("node:fs").readFileSync(".env", "utf8"))
+  for (const [name, value] of Object.entries(env))
+    if (name.startsWith("EXPO_PUBLIC_")) process.stdout.write(`${name}=${value}\0`)')
+# 値が欠けるか形が違えば、ここで止まる
+node app.config.ts
+
 missing=
 for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH EXPO_APPLE_TEAM_ID; do
   [[ -n ${!name:-} ]] || missing="$missing $name"
 done
 [[ -z $missing ]] || fail "環境変数が足りません:$missing"
 [[ -f $ASC_KEY_PATH ]] || fail "ASC_KEY_PATH の鍵のファイルがありません: $ASC_KEY_PATH"
-# 見本版は本番の設定を使わない。シェルに残っていても効かないようにする。
-unset APP_ENV
-# app.config.ts を読む所（asc.mjs とビルド）のための指定。
-export APP_VARIANT=demo APP_VERSION="$version"
 
 sha=$(git rev-parse HEAD)
 # アプリが App Store Connect に無ければ、ここで手順を出して止まる。

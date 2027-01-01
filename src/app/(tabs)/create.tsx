@@ -59,9 +59,7 @@ export default function Create() {
     <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: space.large }}>
         <View style={[styles.row, styles.head]}>
-          <Text accessibilityRole="header" style={styles.title}>
-            うちの機械
-          </Text>
+          <Text style={styles.title}>うちの機械</Text>
           <Pressable accessibilityRole="button" style={styles.earned} onPress={() => setEarnings(true)}>
             <Text style={styles.line}>収益　{yen(me.payableYen)}</Text>
             <View style={styles.chevron} />
@@ -160,9 +158,7 @@ function Start({
     <View style={{ flex: 1, paddingTop: top + space.medium }}>
       <View style={[styles.row, { paddingRight: space.side, paddingLeft: onBack ? 0 : space.side }]}>
         {onBack && <BackButton onPress={onBack} />}
-        <Text accessibilityRole="header" style={styles.title}>
-          {onBack ? 'つぎは、どんなの？' : 'どんな機械にする？'}
-        </Text>
+        <Text style={styles.title}>{onBack ? 'つぎは、どんなの？' : 'どんな機械にする？'}</Text>
       </View>
       {!onBack && (
         <Text style={[styles.line, styles.lead]}>
@@ -186,7 +182,7 @@ function Start({
       </View>
       <View style={styles.foot}>
         <Button label={`${name}　なおす`} disabled={!!starting.kept} onPress={() => setText(name)} />
-        <Text style={[words.note, styles.price]} accessibilityLiveRegion="polite">
+        <Text style={[words.note, styles.price]}>
           {starting.unsure
             ? (starting.error ? messages[starting.error.code] : '返事が、届いていません。') +
               '\n始まったかどうか、まだ分かりません。' +

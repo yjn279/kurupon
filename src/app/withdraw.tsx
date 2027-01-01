@@ -113,9 +113,7 @@ export default function Withdraw() {
         <>
           <ScrollView contentContainerStyle={reading.page}>
             <View style={reading.section}>
-              <Text accessibilityRole="header" style={reading.heading}>
-                退会すると失うもの
-              </Text>
+              <Text style={reading.heading}>退会すると失うもの</Text>
               {data.rows.map(({ label, amount }) => (
                 <View key={label} accessible accessibilityLabel={label + '、' + amount} style={styles.row}>
                   <Text style={styles.label}>{label}</Text>
@@ -125,9 +123,7 @@ export default function Withdraw() {
               <Text style={reading.text}>{lost}</Text>
             </View>
             <View style={reading.section}>
-              <Text accessibilityRole="header" style={reading.heading}>
-                退会後に残るもの
-              </Text>
+              <Text style={reading.heading}>退会後に残るもの</Text>
               <Text style={reading.text}>{published}</Text>
               <Text style={reading.text}>{retained}</Text>
             </View>

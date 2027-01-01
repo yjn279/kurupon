@@ -1,6 +1,6 @@
 // 部品の形。寸法から面を作り、部品の奥に埋もれた点を見分ける
 import * as T from 'three'
-import type { Part } from '../../supabase/functions/_shared/recipe/format.ts'
+import type { Part } from '../../server/recipe/format.ts'
 
 export type Point2 = [number, number]
 export type Point3 = [number, number, number]

@@ -1,25 +1,27 @@
-// テーマから題材を決めて、1台分を作る（サーバー）。npm run server と npm run store を使う
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { admin, apiUrl, call, placeSet, registeredUser, rejects, until, type User, machineOf } from './helpers.ts'
-
-const storeUrl = 'http://127.0.0.1:8787'
+import {
+  aiRequests,
+  call,
+  insertMakes,
+  make,
+  placeSet,
+  registeredUser,
+  rejects,
+  sql,
+  until,
+  type User,
+} from './helpers.ts'
 
 /** 呼び出しごとに違うテーマ。代役に届いた依頼を見分ける */
 const themed = (mark = '') => `お風呂${mark}${randomUUID().slice(0, 8)}`
 
-const asked = async (said: string): Promise<any[]> =>
-  (await (await fetch(`${storeUrl}/v1/messages`)).json()).filter((body: any) => body.messages[0].content === said)
+const asked = async (said: string) => (await aiRequests()).filter((body) => body.messages[0].content === said)
 
 async function send(user: User, name: 'plan-set' | 'make-item', body: object) {
-  const { data } = await user.client.auth.getSession()
-  const response = await fetch(`${apiUrl}/functions/v1/${name}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${data.session!.access_token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  return { status: response.status, body: await response.json() }
+  const { status, data } = await make(user, name === 'plan-set' ? 'plan' : 'item', body)
+  return { status, body: data }
 }
 const planSet = (user: User, machineId: string, theme: string, standard?: number, secret?: number) =>
   send(user, 'plan-set', { id: randomUUID(), machineId, theme, standard, secret })
@@ -31,7 +33,7 @@ async function draft() {
   return { user, set: await placeSet({ creator: user, status: 'draft', standard: 0 }) }
 }
 
-const machine = (user: User, id: string) => machineOf(user, id)
+const machine = (user: User, id: string) => call(user, 'get_machine', { machine_id: id })
 
 test('テーマから題材を決めると回数は減らず、送り直しは AI を呼ばずに同じ題材を返す', async () => {
   const { user, set } = await draft()
@@ -50,7 +52,7 @@ test('テーマから題材を決めると回数は減らず、送り直しは A
   // ほかの利用者には、題材もテーマも返さない
   const other = (await draft()).user
   assert.deepEqual((await planSet(other, set.id, themed())).body, { error: 'invalid_set' })
-  assert.ifError((await admin.from('sets').update({ status: 'live' }).eq('id', set.id)).error)
+  await sql("UPDATE sets SET status = 'live' WHERE id = ?", set.id)
   assert.equal((await machine(other, set.id)).theme, null)
 })
 
@@ -145,6 +147,16 @@ test('同時に2回頼んでも AI に届くのは1回で、作っている間�
   assert.equal((await asked(theme)).length, 1)
 })
 
+test('ほかの機械の回の番号で題材は決められず、AI を呼ばない', async () => {
+  const [mine, theirs] = [await draft(), await draft()]
+  const id = randomUUID()
+  await sql('INSERT INTO makes (id, set_id) VALUES (?, ?)', id, theirs.set.id)
+  const theme = themed()
+  const reply = await send(mine.user, 'plan-set', { id, machineId: mine.set.id, theme })
+  assert.deepEqual([reply.status, reply.body], [400, { error: 'invalid_set' }])
+  assert.deepEqual(await asked(theme), [])
+})
+
 test('始められない依頼は、AI を呼ばない', async () => {
   const { user, set } = await draft()
   const theme = themed()
@@ -157,8 +169,7 @@ test('始められない依頼は、AI を呼ばない', async () => {
     assert.deepEqual((await planSet(user, target.id, theme)).body, { error: 'invalid_set' })
   }
   // 残りが1台分の10回に足りない（20回のうち11回を使った）
-  const done_at = new Date().toISOString()
-  assert.ifError((await admin.from('makes').insert(Array.from({ length: 11 }, () => ({ id: randomUUID(), set_id: set.id, done_at })))).error)
+  await insertMakes(set.id, 11, { done: true })
   assert.deepEqual((await planSet(user, set.id, theme)).body, { error: 'make_limit' })
   assert.equal((await asked(theme)).length, 0)
   assert.equal((await machine(user, set.id)).makesLeft, 9)

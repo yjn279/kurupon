@@ -1,32 +1,11 @@
-// 確認用の Web の代役。サインインは手元のサーバーのメール登録、支払いは npm run store が署名する取引
+// Apple と App Store の代役。確認用の Web 版と、iPhone の通しの試験（platform.standin.ts）が使う。
+// identity token と取引は、手元の起動（npm run server）の代役が署名する
 import type { Platform, Transaction } from './api.ts'
 import { ApiError } from './errors.ts'
 import { COIN_YEN } from './model.ts'
 
-const STORE_URL = 'http://127.0.0.1:8787'
-
-/** web-apple-id が同じなら同じ口座。口座の利用者番号（Apple の sub にあたる）は、サインインのときに覚える */
-async function apple() {
-  const id = localStorage.getItem('web-apple-id') ?? crypto.randomUUID()
-  localStorage.setItem('web-apple-id', id)
-  const account = { email: `${id}@web.example.com`, password: `web-${id}` }
-  const subject = `web-apple-sub:${id}`
-  return {
-    authorizationCode: `web:${localStorage.getItem(subject)}`,
-    link: async (client) => {
-      const { data, error } = await client.auth.updateUser(account)
-      if (error?.code === 'email_exists') return false
-      if (error) throw error
-      localStorage.setItem(subject, data.user.id)
-      return true
-    },
-    signIn: async (client) => {
-      const { data, error } = await client.auth.signInWithPassword(account)
-      if (error) throw error
-      localStorage.setItem(subject, data.user.id)
-    },
-  } satisfies Awaited<ReturnType<Platform['apple']>>
-}
+const store = (path: string, body: object) =>
+  fetch(process.env.EXPO_PUBLIC_SERVER_URL + path, { method: 'POST', body: JSON.stringify(body) })
 
 // App Store と同じく、完了していない取引は端末に残る
 const unfinished = (): string[] => JSON.parse(localStorage.getItem('web-unfinished') ?? '[]')
@@ -37,9 +16,19 @@ const toTransaction = (jws: string): Transaction => ({
   finish: async () => keep(unfinished().filter((other) => other !== jws)),
 })
 
-export const platform: Platform = {
-  newId: () => crypto.randomUUID(),
-  apple,
+/** newId は、端末の番号の作り方 */
+export const standin = (newId: () => string): Platform => ({
+  newId,
+  /** web-apple-id が同じなら同じ口座。代役では、Apple の利用者番号（sub）を認可コードにも使う */
+  async apple(nonce) {
+    const id = localStorage.getItem('web-apple-id') ?? newId()
+    localStorage.setItem('web-apple-id', id)
+    const sub = `web-apple-sub:${id}`
+    const response = await store('/identity', { sub, nonce })
+    if (!response.ok) throw new Error(`代役の identity token: ${response.status}`)
+    const { identityToken } = await response.json()
+    return { identityToken, authorizationCode: sub }
+  },
   async product(productId) {
     return { price: Number(productId.replace('com.yjn279.kurupon.coin', '')) * COIN_YEN, currency: 'JPY' }
   },
@@ -47,11 +36,7 @@ export const platform: Platform = {
     const outcome = localStorage.getItem('web-store')
     if (outcome === 'cancel') throw new ApiError('purchase_cancelled')
     if (outcome === 'pending') throw new ApiError('purchase_pending')
-    const response = await fetch(`${STORE_URL}/transaction`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productId, appAccountToken }),
-    }).catch((cause) => {
+    const response = await store('/transaction', { productId, appAccountToken }).catch((cause) => {
       throw new ApiError('store_unavailable', { cause })
     })
     if (!response.ok) throw new ApiError('store_unavailable', { cause: await response.text() })
@@ -63,4 +48,6 @@ export const platform: Platform = {
     return unfinished().map(toTransaction)
   },
   onPurchase: () => () => {},
-}
+})
+
+export const platform = standin(() => crypto.randomUUID())

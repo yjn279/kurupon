@@ -787,13 +787,7 @@ export default function ItemStage(props: Props) {
       {...touched}
     >
       <style>{css}</style>
-      <div
-        className="question"
-        role="heading"
-        aria-level={2}
-        aria-live="polite"
-        style={{ fontSize: `min(${size.reveal * fontScale}px, 12vw)` }}
-      >
+      <div className="question" style={{ fontSize: `min(${size.reveal * fontScale}px, 12vw)` }}>
         {making && !open ? (
           props.title
         ) : (

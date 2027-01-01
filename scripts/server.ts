@@ -1,24 +1,9 @@
-import { execFileSync } from 'node:child_process'
-import { copyFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { anthropicEnv, appleEnv, createTestPki } from './store.ts'
+// 手元のサーバーと Apple、Claude API の代役を起動する。番地は固定（PORT で変える）で、起動のたびに空の状態から始まる
+import { startFront } from './front.ts'
+import { startStore } from './store.ts'
+import { startServer } from './workerd.ts'
 
-const supabase = (...args: string[]) => execFileSync('supabase', args, { stdio: 'inherit' })
-
-// データを消して起動し直すと、マイグレーションが空の状態に当たる
-supabase('stop', '--no-backup')
-
-const functions = resolve('supabase/functions')
-await createTestPki()
-const env = Object.entries({ ...appleEnv(), ...anthropicEnv() }).map(([name, value]) => `${name}=${value}`)
-
-// 独自の認証局を使う環境では、Edge Function の通信にもその証明書が要る。
-// コンテナから読めるのは functions フォルダーの中だけなので写して渡す
-if (process.env.SSL_CERT_FILE) {
-  const ca = resolve(functions, '.ca.crt')
-  copyFileSync(process.env.SSL_CERT_FILE, ca)
-  env.push('DENO_TLS_CA_STORE=system', `SSL_CERT_FILE=${ca}`)
-}
-writeFileSync(resolve(functions, '.env'), env.map((line) => `${line}\n`).join(''))
-
-supabase('start', '-x', 'studio,imgproxy,logflare,vector,supavisor,realtime,postgres-meta,mailpit')
+const store = await startStore()
+const server = await startServer({ vars: store.vars })
+const { url } = await startFront({ server, store, port: Number(process.env.PORT ?? 8788) })
+console.log(url)

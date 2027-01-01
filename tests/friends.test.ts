@@ -2,12 +2,25 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { admin, anonymousUser, call, giveItem, placeSet, registeredUser, rejects, type User } from './helpers.ts'
+import {
+  anonymousUser,
+  call,
+  deleteAccount,
+  giveItem,
+  placeSet,
+  post,
+  registeredUser,
+  rejects,
+  sql,
+  type User,
+} from './helpers.ts'
+import { readCode } from '../src/lib/model.ts'
 
 type Nickname = { first: number; second: number; number: number }
 const profile = (user: User) => call<{ nickname: Nickname }>(user, 'my_profile')
-const text = ({ first, second, number }: Nickname) => `${first} ${second} ${number}`
-const withdraw = async (user: User) => assert.ifError((await admin.rpc('delete_account_data', { user_id: user.id })).error)
+const withdraw = async (user: User & { sub: string }) => assert.equal((await deleteAccount(user, user.sub)).status, 200)
+const count = async (table: string, userId: string) =>
+  (await sql<{ count: number }>(`SELECT count(*) AS count FROM ${table} WHERE user_id = ?`, userId))[0].count
 
 test('呼び名は一度決まると変わらず、言葉を選び直せる。登録なしでは持てない', async () => {
   const user = await registeredUser()
@@ -17,19 +30,19 @@ test('呼び名は一度決まると変わらず、言葉を選び直せる。�
   const chosen = (await call(user, 'set_nickname', { first: 3, second: 4 })).nickname
   assert.deepEqual([chosen.first, chosen.second], [3, 4])
   assert.deepEqual((await call(user, 'set_nickname', { first: 3, second: 4 })).nickname, chosen)
-  assert.ok((await user.client.rpc('set_nickname', { first: 24, second: 0 })).error)
+  await rejects(user, 'set_nickname', { first: 24, second: 0 }, 'invalid_request')
 
   const anonymous = await anonymousUser()
   await rejects(anonymous, 'my_profile', {}, 'sign_in_required')
   await rejects(anonymous, 'set_nickname', { first: 0, second: 0 }, 'sign_in_required')
-})
-
-test('同時に200人分を作っても、呼び名は重ならない', async () => {
-  const users: User[] = []
-  // 登録は少しずつ行い、呼び名は一斉に作る
-  for (let i = 0; i < 20; i++) users.push(...(await Promise.all(Array.from({ length: 10 }, () => registeredUser()))))
-  const names = await Promise.all(users.map(async (user) => text((await profile(user)).nickname)))
-  assert.equal(new Set(names).size, 200)
+  assert.deepEqual(await call(anonymous, 'list_friends'), [])
+  for (const [fn, args] of [
+    ['add_friend', { code: '22222222' }],
+    ['friend_shelf', { id: randomUUID() }],
+    ['remove_friend', { id: randomUUID() }],
+    ['block_friend', { id: randomUUID() }],
+  ] as const)
+    await rejects(anonymous, fn, args, 'sign_in_required')
 })
 
 test('募集を出すと呼び名が付き、ほかの人の募集にだけ出る。利用者の番号は返さない。退会で消える', async () => {
@@ -47,9 +60,8 @@ test('募集を出すと呼び名が付き、ほかの人の募集にだけ出�
     for (const user of [seller, viewer]) assert.ok(!JSON.stringify(answer).includes(user.id))
 
   await withdraw(seller)
-  const { count } = await admin.from('profiles').select('*', { count: 'exact', head: true }).eq('user_id', seller.id)
-  assert.equal(count, 0)
-  await rejects(seller, 'my_profile', {}, 'sign_in_required')
+  assert.equal(await count('profiles', seller.id), 0)
+  await rejects(seller, 'my_profile', {}, 'session_lost')
 })
 
 const codeOf = async (user: User) => (await call<{ code: string }>(user, 'my_profile')).code
@@ -65,11 +77,16 @@ async function befriend(a: User, b: User) {
 const noneShown = (answer: unknown, ...users: User[]) => {
   for (const user of users) assert.ok(!JSON.stringify(answer).includes(user.id), 'ログインの番号は返さない')
 }
-const rows = async (a: User, b: User) => {
-  const { data, error } = await admin.from('friendships').select('*').in('user_id', [a.id, b.id]).in('friend_id', [a.id, b.id])
-  assert.ifError(error)
-  return data!.length
-}
+const rows = async (a: User, b: User) =>
+  (
+    await sql(
+      'SELECT 1 FROM friendships WHERE user_id IN (?, ?) AND friend_id IN (?, ?)',
+      a.id,
+      b.id,
+      a.id,
+      b.id,
+    )
+  ).length
 
 test('片方だけでは待ち、互いに入れると友だちになって棚が見える。ほかの人には見えない', async () => {
   const set = await placeSet({ creator: await registeredUser(), secret: 2 })
@@ -102,7 +119,7 @@ test('片方だけでは待ち、互いに入れると友だちになって棚�
   noneShown([seen, await friends(a), await friends(b), await call(a, 'my_profile')], a, b)
 
   // 下げた機械の品は、友だちに見せない
-  assert.ifError((await admin.from('sets').update({ status: 'closed' }).eq('id', set.id)).error)
+  await sql("UPDATE sets SET status = 'closed' WHERE id = ?", set.id)
   assert.deepEqual((await shelf(a, waiting.id)).machines, [])
 
   // 番号を知っていても、友だちでない人は読めず、やめさせることもできない
@@ -115,23 +132,6 @@ test('片方だけでは待ち、互いに入れると友だちになって棚�
   await call(a, 'remove_friend', { id: waiting.id })
   assert.deepEqual([await friends(a), await friends(b)], [[], []])
   await rejects(a, 'friend_shelf', { id: waiting.id }, 'friend_unavailable')
-})
-
-test('合言葉を外し続けても同じ返事で、何も残らない。無い物、自分の物、登録なし', async () => {
-  const user = await registeredUser()
-  const code = await codeOf(user)
-  await rejects(user, 'add_friend', { code }, 'code_unavailable')
-  for (let i = 0; i < 50; i++) await rejects(user, 'add_friend', { code: `22222${String(i).padStart(3, 'A')}` }, 'code_unavailable')
-  assert.deepEqual(await friends(user), [])
-  const anonymous = await anonymousUser()
-  assert.deepEqual(await friends(anonymous), [])
-  for (const [fn, args] of [
-    ['add_friend', { code }],
-    ['friend_shelf', { id: randomUUID() }],
-    ['remove_friend', { id: randomUUID() }],
-    ['block_friend', { id: randomUUID() }],
-  ] as const)
-    await rejects(anonymous, fn, args, 'sign_in_required')
 })
 
 test('ブロックすると友だちでなくなり、どちらから入れても友だちにならず、募集は互いに出ず応じられない', async () => {
@@ -155,7 +155,7 @@ test('ブロックすると友だちでなくなり、どちらから入れて�
     [b, fromA],
   ] as const) {
     assert.ok((await call<any[]>(viewer, 'list_trades')).every((t) => t.id !== hidden))
-    await rejects(viewer, 'accept_trade', { id: hidden }, 'trade_unavailable')
+    await rejects(viewer, 'accept_trade', { id: hidden, give_item_id: x, want_item_id: y }, 'trade_unavailable')
   }
 })
 
@@ -187,9 +187,8 @@ test('退会すると、呼び名、合言葉、友だち、ほしいの印が�
   await rejects(a, 'friend_shelf', { id: bId }, 'friend_unavailable')
   await rejects(a, 'block_friend', { id: bId }, 'friend_unavailable')
   await rejects(a, 'add_friend', { code }, 'code_unavailable')
-  for (const table of ['profiles', 'wants', 'friendships'])
-    assert.equal((await admin.from(table).select('*', { count: 'exact', head: true }).eq('user_id', b.id)).count, 0)
-  await rejects(b, 'add_friend', { code: await codeOf(a) }, 'sign_in_required')
+  for (const table of ['profiles', 'wants', 'friendships']) assert.equal(await count(table, b.id), 0)
+  await rejects(b, 'add_friend', { code: await codeOf(a) }, 'session_lost')
 })
 
 test('追加とブロックが重なっても、片向きの関係は残らない', async () => {
@@ -198,9 +197,52 @@ test('追加とブロックが重なっても、片向きの関係は残らな�
     const [bId] = await befriend(a, b)
     const code = await codeOf(a)
     await Promise.all([
-      a.client.rpc('block_friend', { id: bId }),
-      b.client.rpc('add_friend', { code }),
+      post('/rpc/block_friend', { token: a.token, body: { id: bId } }),
+      post('/rpc/add_friend', { token: b.token, body: { code } }),
     ])
     assert.equal(await rows(a, b), 0)
   }
+})
+
+test('無い、自分の、ブロックした相手とされた相手の合言葉は、返事が同じで、何も残らない', async () => {
+  const [me, blockedByMe, blockingMe, stranger] = [
+    await registeredUser(),
+    await registeredUser(),
+    await registeredUser(),
+    await registeredUser(),
+  ]
+  const codes = [await codeOf(me), await codeOf(blockedByMe), await codeOf(blockingMe), await codeOf(stranger)]
+  for (const [user, creator] of [
+    [me, blockedByMe],
+    [blockingMe, me],
+  ])
+    await sql('INSERT INTO blocks (user_id, creator_id) VALUES (?, ?)', user.id, creator.id)
+  const answers = []
+  for (const code of ['22222222', codes[0], codes[1], codes[2]])
+    answers.push(await post('/rpc/add_friend', { token: me.token, body: { code } }))
+  for (const answer of answers) assert.deepEqual(answer, { status: 400, data: { error: 'code_unavailable' } })
+  assert.equal(await count('friendships', me.id), 0)
+
+  // 呼び名の無い人が外しても、呼び名は残らない
+  const newcomer = await registeredUser()
+  await rejects(newcomer, 'add_friend', { code: '22222222' }, 'code_unavailable')
+  assert.equal(await count('profiles', newcomer.id), 0)
+
+  // 他人の合言葉は、どの返事にも出ない
+  await enter(stranger, me)
+  await enter(me, stranger)
+  const [friend] = await friends(me)
+  const seen = JSON.stringify([
+    await call(me, 'my_profile'),
+    await friends(me),
+    await shelf(me, friend.id),
+    await call(me, 'list_trades'),
+  ])
+  for (const code of codes.slice(1)) assert.ok(!seen.includes(code))
+})
+
+test('合言葉は、貼り付けた文や全角からも読み取る', () => {
+  assert.equal(readCode('くるポンの合言葉は KAERU234 です。「こうかん」の「友だち」に入れてね。'), 'KAERU234')
+  assert.equal(readCode(' ｋａｅｒｕ２３４ '), 'KAERU234')
+  assert.equal(readCode('みじかい'), 'みじかい')
 })

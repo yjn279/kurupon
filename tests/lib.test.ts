@@ -1,12 +1,23 @@
-// 画面が呼ぶ関数（src/lib）を、確認用の Web の代役で通す。npm run server と npm run store を使う
+// 画面が呼ぶ関数（src/lib）を、端末の代役と手元のサーバーで通す
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { createApi, type Platform } from '../src/lib/api.ts'
 import { ApiError } from '../src/lib/errors.ts'
 import { platform } from '../src/lib/platform.web.ts'
+import { startFront } from '../scripts/front.ts'
 import { answerFor } from '../scripts/store.ts'
-import { admin, apiUrl, call, giveItem, placeSet, publishableKey, registeredUser, look } from './helpers.ts'
+import {
+  call,
+  giveItem,
+  insertMakes,
+  placeSet,
+  registeredUser,
+  server,
+  sql,
+  store,
+  tokenHash,
+} from './helpers.ts'
 
 const stored = new Map<string, string>()
 globalThis.localStorage = {
@@ -15,12 +26,44 @@ globalThis.localStorage = {
   removeItem: (key: string) => void stored.delete(key),
 } as Storage
 
-process.env.EXPO_PUBLIC_SUPABASE_URL = apiUrl
-process.env.EXPO_PUBLIC_SUPABASE_KEY = publishableKey
+const front = await startFront({ server, store })
+after(front.close)
+process.env.EXPO_PUBLIC_SERVER_URL = front.url
 const lib = createApi(platform)
+
+const look = (color: string) => ({ color, capsuleColor: color, shape: 'box' as const })
 
 const fails = (run: Promise<unknown>, code: ApiError['code']) =>
   assert.rejects(run, (error) => error instanceof ApiError && error.code === code, code)
+
+/** 端末に保存しているトークンと、その利用者の番号 */
+async function saved() {
+  const token = stored.get('token')!
+  const [row] = await sql<{ id: string }>('SELECT user_id AS id FROM sessions WHERE token_hash = ?', tokenHash(token))
+  return { token, userId: row?.id }
+}
+const usersOf = async (id: string) => await sql('SELECT id FROM users WHERE id = ?', id)
+
+/** その受け口への依頼を横取りする。send は、サーバーに届けて返事を受け取る */
+async function intercept(
+  path: string,
+  answer: (send: () => Promise<Response>) => Promise<Response>,
+  run: () => Promise<void>,
+) {
+  const real = globalThis.fetch
+  globalThis.fetch = async (input, init) =>
+    String(input).endsWith(path) ? answer(() => real(input, init)) : real(input, init)
+  try {
+    await run()
+  } finally {
+    globalThis.fetch = real
+  }
+}
+/** サーバーには届くが、返事は届かない */
+const unheard = async (send: () => Promise<Response>): Promise<Response> => {
+  await send()
+  throw new TypeError('offline')
+}
 
 /** 別の端末として、ログインの無い状態にする。Apple の口座は引き継ぐ */
 function newDevice() {
@@ -88,7 +131,7 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   const spent = platform.newId()
   await lib.startSet(spent, '二台目', look('#193fff'))
   assert.equal((await lib.getMe()).coins, 3)
-  await admin.from('makes').insert(Array.from({ length: 20 }, () => ({ id: randomUUID(), set_id: spent, done_at: new Date().toISOString() })))
+  await insertMakes(spent, 20, { done: true })
   await fails(lib.makeItem(platform.newId(), spent, 'たこ焼き'), 'make_limit')
 
   const planned = platform.newId()
@@ -101,10 +144,9 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
 
   // 交換: 持っている品を出して取り消し、相手の募集に応じる
   const partner = await registeredUser()
-  const me = saved().userId
+  const { userId } = await saved()
   const [give, want] = other.items
-  const { error } = await admin.from('capsules').insert({ item_id: give.id, owner_id: me, opened_at: new Date().toISOString() })
-  assert.ifError(error)
+  await giveItem({ id: userId, token: stored.get('token')! }, give.id)
   const id = platform.newId()
   await lib.offerTrade(id, give.id, want.id)
   await lib.offerTrade(id, give.id, want.id)
@@ -117,13 +159,16 @@ test('匿名の無料の1回から、本登録、購入、作る、交換、退�
   await call(partner, 'offer_trade', { id: randomUUID(), give_item_id: want.id, want_item_id: give.id })
   const theirs = (await lib.listTrades()).find((t) => !t.mine && t.give.id === want.id)!
   assert.equal(theirs.canAccept, true)
-  await lib.acceptTrade(theirs.id)
-  await lib.acceptTrade(theirs.id)
+  // 一覧で見た品と、募集の品が違えば、成立しない
+  await fails(lib.acceptTrade(theirs.id, give.id, give.id), 'trade_unavailable')
+  const got = await lib.acceptTrade(theirs.id, theirs.give.id, theirs.want.id)
+  assert.equal(got.id, want.id)
+  assert.deepEqual(await lib.acceptTrade(theirs.id, theirs.give.id, theirs.want.id), got)
 
   // 自分の募集が成立すると、見たことにするまで一覧に出る
   const sent = platform.newId()
   await lib.offerTrade(sent, want.id, give.id)
-  await call(partner, 'accept_trade', { id: sent })
+  await call(partner, 'accept_trade', { id: sent, give_item_id: want.id, want_item_id: give.id })
   assert.equal((await lib.listTrades()).find((t) => t.id === sent)!.done, true)
   await lib.seeTrade(sent)
   assert.ok((await lib.listTrades()).every((t) => t.id !== sent))
@@ -145,7 +190,7 @@ test('使用中の口座でサインインすると、匿名の持ち物を引�
   await lib.startSession()
   await lib.openCapsule((await lib.roll(platform.newId(), machine.id, 'free')).id)
   await lib.signInWithApple()
-  const id = saved().userId
+  const { userId: id } = await saved()
 
   newDevice()
   await lib.startSession()
@@ -153,8 +198,8 @@ test('使用中の口座でサインインすると、匿名の持ち物を引�
   // 同じ日の無料が重なった1個は引き継がない
   assert.deepEqual(await lib.signInWithApple(), { leftBehind: 1 })
   assert.equal((await lib.getMe()).anonymous, false)
-  const { count } = await admin.from('capsules').select('*', { count: 'exact', head: true }).eq('owner_id', id)
-  assert.equal(count, 1)
+  assert.equal((await saved()).userId, id)
+  assert.equal((await sql('SELECT id FROM capsules WHERE owner_id = ?', id)).length, 1)
 })
 
 test('引き継ぎの直後に通信が切れても、サインインをやり直せば口座に入れる', async () => {
@@ -162,65 +207,68 @@ test('引き継ぎの直後に通信が切れても、サインインをやり�
   stored.clear()
   await lib.startSession()
   await lib.signInWithApple()
+  const { userId: account } = await saved()
 
-  newDevice()
-  await lib.startSession()
-  await lib.roll(platform.newId(), machine.id, 'free')
-  const real = globalThis.fetch
-  globalThis.fetch = async (input, init) => {
-    const response = await real(input, init)
-    if (String(input).endsWith('/rpc/adopt_anonymous')) throw new TypeError('offline')
-    return response
+  // 返事を失ったまま、そのままやり直すか、開き直してからやり直す
+  for (const reopen of [false, true]) {
+    newDevice()
+    await lib.startSession()
+    await lib.roll(platform.newId(), machine.id, 'free')
+    const { userId: anonymous } = await saved()
+    await intercept('/auth/apple', unheard, () => fails(lib.signInWithApple(), 'network'))
+    assert.deepEqual(await usersOf(anonymous), [])
+    if (reopen) {
+      await createApi(platform).startSession()
+      assert.equal((await lib.getMe()).anonymous, true)
+    }
+    assert.deepEqual(await lib.signInWithApple(), { leftBehind: 0 })
+    assert.equal((await saved()).userId, account)
+    assert.equal((await lib.getMe()).anonymous, false)
   }
-  try {
-    await fails(lib.signInWithApple(), 'network')
-  } finally {
-    globalThis.fetch = real
-  }
-  assert.deepEqual(await lib.signInWithApple(), { leftBehind: 0 })
-  assert.equal((await lib.getMe()).anonymous, false)
+  // 口座が回した日の無料の品は、1日1個まで
   assert.equal((await lib.listCapsules()).length, 1)
 })
 
-/** 端末に保存しているログイン */
-const saved = () => {
-  const [key, value] = [...stored].find(([key]) => key.endsWith('-auth-token'))!
-  return { key, value, userId: JSON.parse(value).user.id as string }
-}
+test('本登録の返事だけが届かなくても、やり直すと同じ利用者のまま本登録になる', async () => {
+  stored.clear()
+  await lib.startSession()
+  const before = await saved()
+  await intercept('/auth/apple', unheard, () => fails(lib.signInWithApple(), 'network'))
+  assert.deepEqual(await lib.signInWithApple(), { leftBehind: 0 })
+  assert.deepEqual(await saved(), before)
+  assert.equal((await lib.getMe()).anonymous, false)
+})
 
-/** 保存しているログインの期限を切らす */
-function expire() {
-  const { key, value } = saved()
-  stored.set(key, JSON.stringify({ ...JSON.parse(value), expires_at: 1 }))
-}
+/** 退会の返事だけを失う */
+const withdrawUnheard = (app: typeof lib) =>
+  intercept('/account/delete', unheard, () => fails(app.deleteAccount(), 'network'))
 
 test('退会の返事だけが届かなくても、もう一度呼べば終わる', async () => {
   stored.clear()
   await lib.startSession()
   await lib.signInWithApple()
-  const { userId } = saved()
+  const { userId } = await saved()
 
   let sent = 0
-  const real = globalThis.fetch
-  globalThis.fetch = async (input, init) => {
-    const response = await real(input, init)
-    if (String(input).endsWith('/delete-account')) {
-      sent++
-      throw new TypeError('offline')
-    }
-    return response
-  }
   const apple = platform.apple
-  try {
-    await fails(lib.deleteAccount(), 'network')
-    platform.apple = () => assert.fail('利用者が消えた後は、Apple の確認をしない')
-    await lib.deleteAccount()
-  } finally {
-    globalThis.fetch = real
-    platform.apple = apple
-  }
+  await intercept(
+    '/account/delete',
+    async (send) => {
+      sent++
+      return unheard(send)
+    },
+    async () => {
+      await fails(lib.deleteAccount(), 'network')
+      platform.apple = () => assert.fail('利用者が消えた後は、Apple の確認をしない')
+      try {
+        await lib.deleteAccount()
+      } finally {
+        platform.apple = apple
+      }
+    },
+  )
   assert.equal(sent, 1)
-  assert.notEqual(saved().userId, userId)
+  assert.notEqual((await saved()).userId, userId)
   assert.equal((await lib.getMe()).anonymous, true)
 })
 
@@ -243,7 +291,7 @@ test('購入の失敗は名前で分かれ、確認に失敗した取引は次�
 
   const real = globalThis.fetch
   globalThis.fetch = (input, init) =>
-    String(input).endsWith('/confirm-purchase') ? Promise.reject(new TypeError('offline')) : real(input, init)
+    String(input).endsWith('/purchases/confirm') ? Promise.reject(new TypeError('offline')) : real(input, init)
   try {
     await fails(lib.buyCoins(1), 'purchase_unconfirmed')
   } finally {
@@ -265,16 +313,21 @@ test('購入の失敗は名前で分かれ、確認に失敗した取引は次�
   assert.equal(error.code, 'purchase_invalid')
   assert.equal((await platform.unfinished()).length, 1)
 
-  const id = saved().userId
-  const paid_at = new Date().toISOString()
-  await admin.from('purchases').insert(Array.from({ length: 10 }, () => ({ user_id: id, coins: 10, paid_at })))
+  const { userId } = await saved()
+  for (let i = 0; i < 10; i++)
+    await sql(
+      'INSERT INTO purchases (id, user_id, coins, paid_at) VALUES (?, ?, 10, ?)',
+      randomUUID(),
+      userId,
+      new Date().toISOString(),
+    )
   await fails(lib.buyCoins(1), 'monthly_limit')
 })
 
-// confirm-purchase は、実行環境の上限で打ち切られたり、応答が届かなかったりする
+// 購入の確認は、実行環境の上限で打ち切られたり、応答が届かなかったりする
 const lost: [name: string, reaches: boolean, answer: () => Response][] = [
-  ['残高に入れる前に打ち切られる', false, () => new Response(null, { status: 546 })],
-  ['残高に入れた後に打ち切られる', true, () => new Response(null, { status: 546 })],
+  ['残高に入れる前に打ち切られる', false, () => new Response(null, { status: 503 })],
+  ['残高に入れた後に打ち切られる', true, () => new Response('Internal Server Error', { status: 500 })],
   ['残高に入れた後に応答が届かない', true, () => { throw new TypeError('offline') }],
 ]
 
@@ -286,7 +339,7 @@ for (const [name, reaches, answer] of lost) {
 
     const real = globalThis.fetch
     globalThis.fetch = async (input, init) => {
-      if (!String(input).endsWith('/confirm-purchase')) return real(input, init)
+      if (!String(input).endsWith('/purchases/confirm')) return real(input, init)
       if (reaches) assert.equal((await real(input, init)).status, 200)
       return answer()
     }
@@ -329,23 +382,13 @@ test('利用者を作り直すときだけ、端末に残した物を捨てる�
   assert.equal(forgotten, 0)
 
   // 退会の返事が届かずに閉じて、開き直す
-  const real = globalThis.fetch
-  globalThis.fetch = async (input, init) => {
-    const response = await real(input, init)
-    if (String(input).endsWith('/delete-account')) throw new TypeError('offline')
-    return response
-  }
-  try {
-    await fails(app.deleteAccount(), 'network')
-  } finally {
-    globalThis.fetch = real
-  }
+  await withdrawUnheard(app)
   assert.equal(forgotten, 0)
   await launch().startSession()
   assert.equal(forgotten, 1)
 
   // 別の端末で退会した
-  assert.ifError((await admin.auth.admin.deleteUser(saved().userId)).error)
+  await sql('DELETE FROM users WHERE id = ?', (await saved()).userId)
   await launch().startSession()
   assert.equal(forgotten, 2)
 
@@ -356,69 +399,131 @@ test('利用者を作り直すときだけ、端末に残した物を捨てる�
   assert.equal(forgotten, 3)
 })
 
-test('サーバーが返した失敗は unexpected で、network と分ける', async () => {
+test('サーバーが返した失敗は unexpected で、network と分け、トークンは残る', async () => {
   stored.clear()
   await lib.startSession()
+  const token = stored.get('token')
   const real = globalThis.fetch
-  globalThis.fetch = async () => new Response('{}', { status: 503 })
-  try {
-    // ログインの確かめ、データベースの関数、Edge Function
-    for (const run of [lib.startSession, lib.getMe, () => lib.makeItem(randomUUID(), randomUUID(), 'たこ焼き')]) {
-      await fails(run(), 'unexpected')
-    }
-  } finally {
-    globalThis.fetch = real
-  }
-})
-
-test('サーバーに届かなければ network', async () => {
-  stored.clear()
-  await lib.startSession()
-  // 接続先の名前が同じなので、保存したログインは読める
-  process.env.EXPO_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:1'
-  const offline = createApi(platform)
-  process.env.EXPO_PUBLIC_SUPABASE_URL = apiUrl
-  await fails(offline.startSession(), 'network')
-  await fails(offline.getMe(), 'network')
-  await fails(offline.makeItem(randomUUID(), randomUUID(), 'たこ焼き'), 'network')
-  stored.clear()
-  await fails(offline.startSession(), 'network')
-})
-
-// ここから下は最後に置く。期限切れのまま電波が無いと、lib の自動の更新が試し直しを続けて、後の試験に混ざる
-// 起動は、端末の保存を読み直す createApi で表す
-for (const [when, age] of [
-  ['期限内', () => {}],
-  ['期限切れ', expire],
-] as const) {
-  test(`消えた利用者のログイン（${when}）で起動すると、新しい匿名の利用者で始まる`, async () => {
-    for (const launch of [() => createApi(platform), () => lib]) {
-      stored.clear()
-      await lib.startSession()
-      const { userId } = saved()
-      assert.ifError((await admin.auth.admin.deleteUser(userId)).error)
-      age()
-      const app = launch()
-      await app.startSession()
-      assert.notEqual(saved().userId, userId)
-      assert.equal((await app.getMe()).anonymous, true)
-    }
-  })
-
-  test(`電波が無い起動（${when}）では、network を投げてログインを残す`, async () => {
-    stored.clear()
-    await lib.startSession()
-    age()
-    const { value } = saved()
-    const real = globalThis.fetch
-    globalThis.fetch = async () => {
-      throw new TypeError('offline')
-    }
+  const replies: [string, number][] = [
+    ['Internal Server Error', 500],
+    // session_lost は、401 の時だけ
+    ['{"error":"session_lost"}', 503],
+    ['{"error":"sign_in_required"}', 401],
+  ]
+  for (const [body, status] of replies) {
+    globalThis.fetch = async () => new Response(body, { status })
     try {
-      await fails(createApi(platform).startSession(), 'network')
+      const runs = [lib.startSession, lib.getMe, () => lib.makeItem(randomUUID(), randomUUID(), 'たこ焼き')]
+      for (const run of runs) {
+        await fails(run(), body.includes('sign_in') ? 'sign_in_required' : 'unexpected')
+      }
     } finally {
       globalThis.fetch = real
     }
-    assert.equal(saved().value, value)
-  })
-}
+    assert.equal(stored.get('token'), token)
+  }
+})
+
+test('サーバーに届かなければ network で、トークンは残る', async () => {
+  stored.clear()
+  await lib.startSession()
+  const token = stored.get('token')
+  process.env.EXPO_PUBLIC_SERVER_URL = 'http://127.0.0.1:1'
+  const offline = createApi(platform)
+  process.env.EXPO_PUBLIC_SERVER_URL = front.url
+  await fails(offline.startSession(), 'network')
+  await fails(offline.getMe(), 'network')
+  await fails(offline.makeItem(randomUUID(), randomUUID(), 'たこ焼き'), 'network')
+  // 返事の途中で切れても network
+  await intercept(
+    '/rpc/my_state',
+    async () => new Response(new ReadableStream({ start: (body) => body.error(new TypeError('offline')) })),
+    () => fails(lib.startSession(), 'network'),
+  )
+  assert.equal(stored.get('token'), token)
+  stored.clear()
+  await fails(offline.startSession(), 'network')
+})
+
+test('消えた利用者のログインで起動すると、新しい匿名の利用者で始まる', async () => {
+  // 起動は、端末の保存を読み直す createApi で表す
+  for (const launch of [() => createApi(platform), () => lib]) {
+    stored.clear()
+    await lib.startSession()
+    await lib.signInWithApple()
+    const { userId } = await saved()
+    await sql('DELETE FROM users WHERE id = ?', userId)
+    // 起動の前の呼び出しは、失敗するだけでトークンを残す
+    const token = stored.get('token')
+    await fails(lib.getMe(), 'unexpected')
+    assert.equal(stored.get('token'), token)
+    const app = launch()
+    await app.startSession()
+    assert.notEqual((await saved()).userId, userId)
+    assert.equal((await app.getMe()).anonymous, true)
+  }
+})
+
+test('電波が無い起動では、network を投げてログインを残す', async () => {
+  stored.clear()
+  await lib.startSession()
+  await lib.signInWithApple()
+  const before = await saved()
+  const real = globalThis.fetch
+  globalThis.fetch = async () => {
+    throw new TypeError('offline')
+  }
+  try {
+    await fails(createApi(platform).startSession(), 'network')
+  } finally {
+    globalThis.fetch = real
+  }
+  assert.deepEqual(await saved(), before)
+  await createApi(platform).startSession()
+  assert.deepEqual(await saved(), before)
+})
+
+test('返事を待つ間に別のトークンに替わっていれば、そのトークンは捨てない', async () => {
+  stored.clear()
+  await lib.startSession()
+  const { userId, token: other } = await saved()
+  stored.set('token', '0'.repeat(64))
+  await intercept(
+    '/rpc/my_state',
+    async (send) => {
+      const reply = await send()
+      stored.set('token', other)
+      return reply
+    },
+    () => fails(lib.startSession(), 'unexpected'),
+  )
+  assert.deepEqual(await saved(), { token: other, userId })
+})
+
+test('トークンは Authorization ヘッダーだけで送り、URL、本文、エラー、サーバーの記録に出ない', async () => {
+  stored.clear()
+  const tokens = new Set<string>()
+  const sent: string[] = []
+  const errors: unknown[] = []
+  const real = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    sent.push(String(input), String(init?.body))
+    const header = new Headers(init?.headers).get('Authorization')
+    if (header) tokens.add(header.slice('Bearer '.length))
+    return real(input, init)
+  }
+  try {
+    await lib.startSession()
+    await lib.signInWithApple()
+    await lib.getMe()
+    await lib.openCapsule(randomUUID()).catch((error) => errors.push(error, error.cause))
+    await lib.deleteAccount()
+    await lib.getMe()
+  } finally {
+    globalThis.fetch = real
+  }
+  assert.equal(errors.length, 2)
+  assert.equal(tokens.size, 2)
+  const seen = [...sent, ...errors.map(String), ...server.logs()].join('\n')
+  for (const token of tokens) assert.ok(!seen.includes(token))
+})

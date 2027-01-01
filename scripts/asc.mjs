@@ -1,5 +1,5 @@
 // App Store Connect API で、このアプリのビルドを調べる。環境変数 ASC_KEY_ID・ASC_ISSUER_ID・ASC_KEY_PATH と、
-// app.config.ts を読むための APP_VARIANT・APP_VERSION が要る。
+// app.config.ts を読むための APP_VERSION と EXPO_PUBLIC_SERVER_URL が要る。
 //   node scripts/asc.mjs next-build              次に使うビルド番号（全ビルドの最大 + 1）を出す
 //   node scripts/asc.mjs wait <version> <build>  ビルドの処理が VALID になるまで待つ
 import { Buffer } from 'node:buffer';

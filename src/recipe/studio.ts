@@ -1,6 +1,6 @@
 // 撮影台。立体に光を当てて、動かせる1枚か、一覧に置く静止画にする
 import * as T from 'three'
-import { LIMITS } from '../../supabase/functions/_shared/recipe/format.ts'
+import { LIMITS } from '../../server/recipe/format.ts'
 import { DIRECTIONS, floorMaterial, GRID, heightMaterial, PEEK, turnLamps, VIEWS } from './light.ts'
 import { CASTERS, type Model, type Toy } from './model.ts'
 

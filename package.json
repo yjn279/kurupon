@@ -4,16 +4,13 @@
   "type": "module",
   "main": "expo-router/entry",
   "scripts": {
-    "typecheck": "tsc",
-    "test": "node --test --test-concurrency=12 \"tests/*.test.ts\"",
-    "server": "node scripts/server.ts",
-    "store": "node scripts/store.ts",
-    "demo": "node scripts/demo.ts",
-    "review": "node scripts/review.ts",
+    "typecheck": "WRANGLER_SEND_METRICS=false wrangler types server/worker-configuration.d.ts --config server/wrangler.json && tsc && tsc -p server",
+    "test": "WRANGLER_SEND_METRICS=false node --test --test-concurrency=12 \"tests/*.test.ts\"",
+    "server": "WRANGLER_SEND_METRICS=false node scripts/server.ts",
+    "review": "node --env-file-if-exists=.env scripts/review.ts",
     "walk": "node tests/walk.cjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.121.0",
     "expo": "~58.1.5",
     "expo-apple-authentication": "~58.0.3",
     "expo-constants": "~58.0.16",
@@ -39,8 +36,9 @@
     "@peculiar/x509": "3.1.1",
     "@types/react": "~19.3.0",
     "@types/three": "~0.188.0",
+    "jose": "6.3.1",
     "reflect-metadata": "0.2.2",
-    "supabase": "3.8.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "wrangler": "4.177.0"
   }
 }

@@ -141,9 +141,7 @@ export function Writer({
           </>
         }
       >
-        <Text style={styles.title} accessibilityRole="header">
-          {confirm.title}
-        </Text>
+        <Text style={styles.title}>{confirm.title}</Text>
         <Text style={words.body}>{confirm.body}</Text>
         <Text style={words.note}>{confirm.note}</Text>
       </Page>
@@ -155,9 +153,7 @@ export function Writer({
       foot={
         <>
           {(over > 0 || note) && (
-            <Text style={words.note} accessibilityLiveRegion="polite">
-              {over > 0 ? `${max}文字まで。あと${over}文字、けずってください` : note}
-            </Text>
+            <Text style={words.note}>{over > 0 ? `${max}文字まで。あと${over}文字、けずってください` : note}</Text>
           )}
           <Button
             primary
@@ -168,9 +164,7 @@ export function Writer({
         </>
       }
     >
-      <Text style={styles.title} accessibilityRole="header">
-        {title}
-      </Text>
+      <Text style={styles.title}>{title}</Text>
       <Field
         autoFocus
         accessibilityLabel={title}

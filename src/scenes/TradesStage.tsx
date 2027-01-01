@@ -63,12 +63,7 @@ export default function TradesStage(props: Props) {
       <Side item={get} />
     </>
   )
-  const who = ({ id, from }: Pair) =>
-    from && (
-      <p className="from" id={`from-${id}`}>
-        {from}
-      </p>
-    )
+  const who = ({ from }: Pair) => from && <p className="from">{from}</p>
   return (
     <Pictures drawing={props.drawing} onError={props.onError}>
       <style>{css}</style>
@@ -110,7 +105,6 @@ export default function TradesStage(props: Props) {
                   {who(pair)}
                   <button
                     className="pair"
-                    aria-describedby={pair.from && `from-${pair.id}`}
                     aria-label={`${pair.give.label}を出して、${pair.get.label}をもらう${pair.get.wanted ? '（ほしい物）' : ''}${pair.count > 1 ? ` ${pair.count}件` : ''}`}
                     onClick={() => {
                       feel('soft')

@@ -1,23 +1,27 @@
 // @peculiar/x509 より先に読み込む
 import 'reflect-metadata'
 import * as x509 from '@peculiar/x509'
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  createHash,
+  createHmac,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomUUID,
+  sign,
+  verify,
+  type KeyObject,
+} from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
+import type { AddressInfo } from 'node:net'
+import type { Recipe } from '../server/recipe/format.ts'
 
-// 手元だけで使う Apple と Claude API の代役。試験用の認証局と鍵は npm run server が毎回作り、git に入らない場所に置く
-const pkiFile = resolve(dirname(fileURLToPath(import.meta.url)), '../supabase/.temp/apple-test.json')
+// 手元だけで使う Apple と Claude API の代役。試験用の認証局と鍵は、起動のたびにメモリに作る
 
 export const KeyUsageFlags = x509.KeyUsageFlags
 const BUNDLE_ID = 'com.yjn279.kurupon'
 const TEAM_ID = 'TESTTEAM01'
 const KEY_ID = 'TESTKEY001'
-const PORT = 8787
-// Edge Function のコンテナから、この代役に届く宛先
-const CONTAINER_URL = `http://host.docker.internal:${PORT}`
 const ANTHROPIC_KEY = 'test-anthropic-key'
 export const LEAF_MARK = '1.2.840.113635.100.6.11.1'
 export const INTERMEDIATE_MARK = '1.2.840.113635.100.6.2.1'
@@ -79,7 +83,7 @@ export async function issue(name: string, options: CertificateOptions = {}): Pro
   }
 }
 
-export async function createTestPki() {
+async function generateTestPki() {
   const root = await issue('Root')
   const intermediate = await issue('Intermediate', { issuer: root, mark: INTERMEDIATE_MARK })
   const leaf = await issue('Leaf', { issuer: intermediate, ca: false, mark: LEAF_MARK })
@@ -92,35 +96,17 @@ export async function createTestPki() {
   const signInKey = generateKeyPairSync('ec', { namedCurve: 'P-256' })
     .privateKey.export({ format: 'pem', type: 'pkcs8' })
     .toString()
-  mkdirSync(dirname(pkiFile), { recursive: true })
-  writeFileSync(pkiFile, JSON.stringify({ root, intermediate, leaf, expiredRoot, signInKey }), { mode: 0o600 })
+  return { root, intermediate, leaf, expiredRoot, signInKey }
 }
 
-export const testPki = (): Record<'root' | 'intermediate' | 'leaf' | 'expiredRoot', Issued> & { signInKey: string } =>
-  JSON.parse(readFileSync(pkiFile, 'utf8'))
+/** startStore が作った物 */
+let generated: Awaited<ReturnType<typeof generateTestPki>> | undefined
+
+export const testPki = () => generated!
 
 export function testChain(): Chain {
   const { leaf, intermediate, root } = testPki()
   return [leaf, intermediate, root]
-}
-
-/** 手元の Edge Function に渡す Apple の設定 */
-export function appleEnv() {
-  const { root, expiredRoot, signInKey } = testPki()
-  return {
-    APPLE_ROOT_CERTS: `${root.cert},${expiredRoot.cert}`,
-    APPLE_BUNDLE_ID: BUNDLE_ID,
-    APPLE_TEAM_ID: TEAM_ID,
-    APPLE_KEY_ID: KEY_ID,
-    // 設定ファイルでは、改行を含む値を引用符で囲んで \n と書く
-    APPLE_PRIVATE_KEY: JSON.stringify(signInKey),
-    APPLE_ID_URL: CONTAINER_URL,
-  }
-}
-
-/** 手元の Edge Function に渡す Claude API の設定 */
-export function anthropicEnv() {
-  return { ANTHROPIC_API_KEY: ANTHROPIC_KEY, ANTHROPIC_BASE_URL: CONTAINER_URL }
 }
 
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -157,6 +143,51 @@ export function notificationPayload(
     notificationUUID: randomUUID(),
     data: { bundleId: BUNDLE_ID, environment: 'Production', signedTransactionInfo, ...data },
     signedDate: Date.now(),
+  }
+}
+
+// identity token に署名する鍵。起動ごとに作る
+let identityKeys: { publicKey: KeyObject; privateKey: KeyObject } | undefined
+const identityKey = () => (identityKeys ??= generateKeyPairSync('rsa', { modulusLength: 2048 }))
+const IDENTITY_KID = 'TESTIDENTITY'
+
+/**
+ * Apple が端末に返すのと同じ形の identity token。claims で中身を差し替え、値が undefined の項目は入れない。
+ * alg が none か HS256 の物と、別の鍵で署名した物も作れる
+ */
+export function identityToken(
+  claims: Record<string, unknown>,
+  { key = identityKey().privateKey, alg = 'RS256', kid = IDENTITY_KID } = {},
+) {
+  const now = Math.floor(Date.now() / 1000)
+  const payload = { iss: 'https://appleid.apple.com', aud: BUNDLE_ID, iat: now, exp: now + 600, ...claims }
+  const input = `${base64url({ alg, kid })}.${base64url(payload)}`
+  const publicPem = () => identityKey().publicKey.export({ format: 'pem', type: 'spki' })
+  const signature =
+    alg === 'none'
+      ? ''
+      : alg === 'HS256'
+        ? createHmac('sha256', publicPem()).update(input).digest('base64url')
+        : sign('sha256', Buffer.from(input), key).toString('base64url')
+  return `${input}.${signature}`
+}
+
+const held = new Map<string, () => Promise<void>>()
+
+/** 次に release するまで、その受け口の返事を止める。arrived は依頼が届くと終わる */
+export function hold(route: 'GET /auth/keys' | 'POST /auth/token' | 'POST /auth/revoke' | 'POST /v1/messages') {
+  const arrived = Promise.withResolvers<void>()
+  const released = Promise.withResolvers<void>()
+  held.set(route, () => {
+    arrived.resolve()
+    return released.promise
+  })
+  return {
+    arrived: arrived.promise,
+    release: () => {
+      held.delete(route)
+      released.resolve()
+    },
   }
 }
 
@@ -225,7 +256,7 @@ export const DESIGNS: { word: string; name: string; recipe: Recipe }[] = [
 const COLORS = ['azure', 'blue', 'mint', 'leaf', 'red', 'lemon', 'aqua', 'violet', 'orange', 'pink'] as const
 
 /** 舟、外装、水面の色だけを替える */
-export const recolor = (recipe: Recipe, ink: (typeof COLORS)[number]): Recipe => ({
+const recolor = (recipe: Recipe, ink: (typeof COLORS)[number]): Recipe => ({
   ...recipe,
   paint: recipe.paint.map((paint) =>
     ['wood', 'body', 'sea', 'r'].includes(paint.id) ? { ...paint, ink } : paint,
@@ -275,7 +306,7 @@ const asked: unknown[] = []
  * 題材決めの答え。個数は指示のとおりで、おまかせの定番は「7つ道具」のような数か6個、シークレットは1個。
  * テーマの印で、指定や決まりに合わない答えと、作れない1席を起こせる
  */
-export function planFor(theme: string, system: string) {
+function planFor(theme: string, system: string) {
   const marked = (mark: string) => theme.match(new RegExp(`\\[${mark}(\\d+)\\]`))?.[1]
   const subject = [...theme.replace(/\[[^\]]*\]/g, '').trim()].slice(0, 40).join('')
   const standard = Number(
@@ -304,6 +335,7 @@ async function messages(body: string, request: IncomingMessage) {
   const { content } = sent.messages.at(-1)
   const has = (mark: string) => words.includes(mark)
   if (has('[混雑]')) throw new Refused('overloaded_error', 529)
+  if (has('[残高切れ]')) throw new Refused('Your credit balance is too low to access the Anthropic API.')
   // 同じ言葉の1回目だけ答えない
   const first = () => asked.filter((body: any) => saidIn(body) === words).length === 1
   if (has('[一度混雑]') && first()) throw new Refused('overloaded_error', 529)
@@ -320,7 +352,7 @@ async function messages(body: string, request: IncomingMessage) {
     return {
       refused: false,
       name: has('[長い名前]') ? 'あ'.repeat(21) : made.name,
-      label: has('[ラベルなし]') ? undefined : has('[ラベル外]') ? 0 : properties.label.enum[0],
+      label: has('[ラベルなし]') ? undefined : has('[ラベル外]') ? 0 : Number(words.match(/\[ラベル(\d+)\]/)?.[1] ?? properties.label.enum[0]),
       recipe: has('[形式]')
         ? { ...made.recipe, parts: [] }
         : has('[仕掛けなし]')
@@ -348,25 +380,26 @@ async function messages(body: string, request: IncomingMessage) {
   }
 }
 
+// GET /auth/keys は Apple の公開鍵（JWKS）と同じ形。POST /identity { sub, nonce } → { identityToken }
 // POST /transaction { productId, appAccountToken } → { transaction }
-// POST /notification { notificationType, transaction } → { signedPayload }
 // POST /auth/token、/auth/revoke は Apple と同じ形。認可コードに [交換失敗] か [取消失敗] があれば、そこで断る
 // /auth/token の id_token の sub は、認可コードの # より前
 // GET /auth/revoked → 取り消したトークン
 // POST /v1/messages は Claude API と同じ形。直す依頼には、受け取った品名のまま、設計図の色を替えて返す。言葉に [断る] があれば AI が断る印、[形式] があれば決まりに合わない設計図、[仕掛けなし] があれば仕掛けの無い設計図、
-// [長い名前] があれば長すぎる品名、[ラベルなし] があれば小分類の無い答え、[ラベル外] があれば一覧の外の小分類、[一度混雑] は同じ言葉の1回目だけ 529。題材決めの依頼には席の一覧を答え、[定番N]、[シークレットN] はその個数、
-// [重なり]、[空の題材]、[長い題材] は決まりに合わない題材、[一席混雑] は2席目の題材に [一度混雑] を付ける。STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
+// [長い名前] があれば長すぎる品名、[ラベルなし] があれば小分類の無い答え、[ラベル外] があれば一覧の外の小分類、[ラベルN] はその小分類、[一度混雑] は同じ言葉の1回目だけ 529。題材決めの依頼には席の一覧を答え、[定番N]、[シークレットN] はその個数、
+// [重なり]、[空の題材]、[長い題材] は決まりに合わない題材、[一席混雑] は2席目の題材に [一度混雑] を付ける。STOP_REASONS の印があればその stop_reason、[混雑] は 529、[残高切れ] は 400、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
 // GET /v1/messages → 受け取った依頼の本文
 const routes: Record<string, (body: string, request: IncomingMessage) => object | Promise<object>> = {
+  'GET /auth/keys': () => {
+    const jwk = identityKey().publicKey.export({ format: 'jwk' })
+    return { keys: [{ ...jwk, kid: IDENTITY_KID, alg: 'RS256', use: 'sig' }] }
+  },
+  'POST /identity': (body) => ({ identityToken: identityToken(JSON.parse(body)) }),
   'POST /v1/messages': messages,
   'GET /v1/messages': () => asked,
   'POST /transaction': (body) => {
     const { productId, appAccountToken } = JSON.parse(body)
     return { transaction: signJws(transactionPayload({ productId, appAccountToken })) }
-  },
-  'POST /notification': (body) => {
-    const { notificationType, transaction } = JSON.parse(body)
-    return { signedPayload: signJws(notificationPayload(notificationType, transaction)) }
   },
   'POST /auth/token': (body) => {
     const form = new URLSearchParams(body)
@@ -375,8 +408,8 @@ const routes: Record<string, (body: string, request: IncomingMessage) => object 
     if (form.get('grant_type') !== 'authorization_code' || !code || code.includes('[交換失敗]')) {
       throw new Refused('invalid_grant')
     }
-    // 利用者番号（sub）は、認可コードの # より前（Web の代役が付ける web: は除く）
-    const sub = code.replace(/^web:/, '').split('#')[0]
+    // 利用者番号（sub）は、認可コードの # より前
+    const sub = code.split('#')[0]
     return { refresh_token: `refresh:${code}`, id_token: `${base64url({ alg: 'none' })}.${base64url({ sub })}.` }
   },
   'POST /auth/revoke': (body) => {
@@ -390,20 +423,45 @@ const routes: Record<string, (body: string, request: IncomingMessage) => object 
   'GET /auth/revoked': () => revoked,
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  // Edge Function のコンテナからも届くように、全部の接続元で待つ
+const createStore = () =>
   createServer(async (request, response) => {
-    response.setHeader('Access-Control-Allow-Origin', '*')
-    response.setHeader('Access-Control-Allow-Headers', 'content-type')
-    if (request.method === 'OPTIONS') return void response.end()
-    const route = routes[`${request.method} ${request.url}`]
+    const key = `${request.method} ${request.url}`
+    const route = routes[key]
     if (!route) return void response.writeHead(404).end()
     try {
-      const result = await route(Buffer.concat(await request.toArray()).toString(), request)
+      const body = Buffer.concat(await request.toArray()).toString()
+      await held.get(key)?.()
+      const result = await route(body, request)
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
     } catch (error) {
       console.error(error)
       response.writeHead(error instanceof Refused ? error.status : 500).end(String(error))
     }
-  }).listen(PORT, () => console.log(`代役: http://127.0.0.1:${PORT}`))
+  })
+
+/** 代役を空いている番地で起動する。vars は、手元の workerd のサーバーが代役を Apple と Claude API として使う設定 */
+export async function startStore() {
+  generated = await generateTestPki()
+  const { root, expiredRoot, signInKey } = generated
+  const server = createStore()
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  return {
+    url,
+    vars: {
+      APPLE_ROOT_CERTS: `${root.cert},${expiredRoot.cert}`,
+      APPLE_BUNDLE_ID: BUNDLE_ID,
+      APPLE_ID_URL: url,
+      APPLE_TEAM_ID: TEAM_ID,
+      APPLE_KEY_ID: KEY_ID,
+      APPLE_PRIVATE_KEY: signInKey,
+      ANTHROPIC_API_KEY: ANTHROPIC_KEY,
+      ANTHROPIC_BASE_URL: url,
+      OPERATOR_KEY: 'test-operator-key',
+    },
+    close: () => {
+      server.closeAllConnections()
+      server.close()
+    },
+  }
 }

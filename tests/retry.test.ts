@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import {
-  admin,
   anonymousUser,
   call,
   giveCoins,
@@ -11,20 +10,18 @@ import {
   race,
   registeredUser,
   rejects,
+  sql,
   type PlacedSet,
   type User,
-  lookArgs,
 } from './helpers.ts'
 
+const lookArgs = () => ({ color: '#22aa88', capsule_color: '#22aa88', shape: 'box' })
 const coins = async (user: User) => (await call(user, 'my_state')).coins
-const rows = async (table: string, column: string, user: User) => {
-  const { data, error } = await admin.from(table).select('id').eq(column, user.id)
-  assert.ifError(error)
-  return data!.map(({ id }) => id as string)
-}
+const rows = async (table: string, column: string, user: User) =>
+  (await sql<{ id: string }>(`SELECT id FROM ${table} WHERE ${column} = ?`, user.id)).map(({ id }) => id)
 /** 同時に10回送って、全部成功する */
 const send10 = async (user: User, fn: string, args: Record<string, unknown>) => {
-  const calls = Array.from({ length: 10 }, () => [fn, args] as [string, Record<string, unknown>])
+  const calls = Array.from({ length: 10 }, () => [fn, args] as [string, object])
   assert.deepEqual(await race(user, calls), { succeeded: 10, errors: [] })
 }
 
@@ -53,7 +50,7 @@ test('roll は、コインを使い切り機械が下がった後に届いても
   const args = { id: randomUUID(), machine_id: set.id, pay: 'coin' }
   const first = await call(user, 'roll', args)
   await call(user, 'open_capsule', { capsule_id: first.id })
-  assert.ifError((await admin.from('sets').update({ status: 'closed' }).eq('id', set.id)).error)
+  await sql("UPDATE sets SET status = 'closed' WHERE id = ?", set.id)
   assert.deepEqual(await call(user, 'roll', args), first)
   assert.equal(await coins(user), 0)
 })
@@ -71,8 +68,8 @@ test('start_set は、同じ番号なら引かずに成功する', async () => {
 
 /** 40円の収益を count 回分 */
 async function earn(set: PlacedSet, count: number) {
-  const row = { item_id: set.items[0].id, creator_yen: 40 }
-  assert.ifError((await admin.from('capsules').insert(Array.from({ length: count }, () => row))).error)
+  for (let i = 0; i < count; i++)
+    await sql('INSERT INTO capsules (id, item_id, creator_yen) VALUES (?, ?, 40)', randomUUID(), set.items[0].id)
 }
 
 test('request_payout は、同じ番号なら増やさず、最初に記録した額を返す', async () => {

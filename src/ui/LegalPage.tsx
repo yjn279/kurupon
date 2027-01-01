@@ -18,14 +18,11 @@ export function LegalPage({ id, onBack }: { id: PageId; onBack?: () => void }) {
       <ScrollView contentContainerStyle={[reading.page, { paddingBottom: bottom + space.large }]}>
         {sections.map(({ title, text, mail }) => (
           <View key={title} style={reading.section}>
-            <Text accessibilityRole="header" style={reading.heading}>
-              {title}
-            </Text>
+            <Text style={reading.heading}>{title}</Text>
             {mail ? (
               <Text
                 selectable
                 accessibilityRole="link"
-                accessibilityHint="メールを書きます"
                 onPress={() => Linking.openURL('mailto:' + text).catch(() => tell('メールを開けませんでした。'))}
                 style={[reading.text, styles.mail]}
               >

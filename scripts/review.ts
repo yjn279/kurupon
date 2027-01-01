@@ -1,6 +1,6 @@
 // 審査待ちのセットを、アプリと同じ描き方で並べたページを手元に出す。
-// 運営の鍵は .env の SUPABASE_SECRET_KEY から読み、このスクリプトの中だけで使う
-import { createClient } from '@supabase/supabase-js'
+// サーバーの番地（EXPO_PUBLIC_SERVER_URL）と運営の鍵（OPERATOR_KEY）は環境変数か .env から読む。
+// 鍵はこのスクリプトの中だけで使い、ページには渡さない
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { stripTypeScriptTypes } from 'node:module'
@@ -8,26 +8,18 @@ import { resolve, sep } from 'node:path'
 
 const PORT = 8790
 
-process.loadEnvFile()
-const { EXPO_PUBLIC_SUPABASE_URL: url, SUPABASE_SECRET_KEY: key } = process.env
-if (!url || !key) throw new Error('.env に EXPO_PUBLIC_SUPABASE_URL と SUPABASE_SECRET_KEY が要ります')
-const admin = createClient(url, key, { auth: { persistSession: false } })
+const { EXPO_PUBLIC_SERVER_URL: url, OPERATOR_KEY: key } = process.env
+if (!url || !key) throw new Error('EXPO_PUBLIC_SERVER_URL と OPERATOR_KEY が要ります')
 
 /** ページが読める物。描く仕組みと、three だけ */
-const OPEN = ['src/recipe', 'supabase/functions/_shared/recipe', 'node_modules/three'].map(
+const OPEN = ['src/recipe', 'server/recipe', 'node_modules/three'].map(
   (path) => resolve(path) + sep,
 )
 
 async function pending() {
-  const { data, error } = await admin
-    .from('sets')
-    .select('id, name, color, capsule_color, shape, set_labels (labels (id, name)), items (id, name, words, secret, recipe)')
-    .eq('status', 'pending')
-    .order('created_at')
-    .order('secret', { referencedTable: 'items' })
-    .order('position', { referencedTable: 'items' })
-  if (error) throw error
-  return data
+  const response = await fetch(new URL('/ops/pending', url), { headers: { Authorization: `Bearer ${key}` } })
+  if (!response.ok) throw new Error(`審査待ちを読めません: ${response.status} ${await response.text()}`)
+  return response.json()
 }
 
 const page = (sets: unknown) => `<!doctype html>
@@ -66,14 +58,14 @@ const add = (parent, tag, text = '') => {
 document.querySelector('h1').textContent = sets.length ? '審査待ち ' + sets.length + '台' : '審査待ちは、ありません'
 
 const drawings = []
-for (const { id, name, color, capsule_color: capsuleColor, shape, set_labels: labels, items } of sets) {
+for (const { id, name, color, capsuleColor, shape, labels, items } of sets) {
   const section = add(document.body, 'section')
   const header = add(section, 'header')
   const machine = add(header, 'img')
   const words = add(header, 'div')
   add(words, 'h2', name)
   add(words, 'code', id)
-  add(words, 'p', 'ラベル：' + (labels.map((label) => label.labels.name).join('、') || 'なし'))
+  add(words, 'p', 'ラベル：' + (labels.join('、') || 'なし'))
   drawings.push([words, async () => (machine.src = await machinePhoto({ color, capsuleColor, shape }, items[0].recipe, 344))])
   const list = add(section, 'ul')
   for (const item of items) {

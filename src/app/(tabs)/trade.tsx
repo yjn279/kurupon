@@ -45,7 +45,7 @@ export default function Trades() {
     if (me.anonymous) return setSignIn('accept')
     setStep('busy')
     try {
-      const got = await acceptTrade(trade.id)
+      const got = await acceptTrade(trade.id, trade.give.id, trade.want.id)
       const { id, want } = trade
       const mine = { ...trade, give: want, want: got, done: true }
       setData((trades = []) => [mine, ...trades.filter((other) => other.id !== id)])

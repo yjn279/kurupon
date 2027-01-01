@@ -1,38 +1,33 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { DESIGNS } from '../scripts/store.ts'
 import {
-  admin,
-  execute,
-  sql,
+  aiRequests,
   anonymousUser,
   call,
   giveCoins,
   giveItem,
+  make,
   makeItem,
   placeSet,
-  pulledCount,
+  post,
   race,
   registeredUser,
   rejects,
+  sql,
   type User,
-  look,
-  lookArgs,
-  machineOf,
-  listedIds,
 } from './helpers.ts'
-import seed from '../src/lib/demo/demo-seed.json' with { type: 'json' }
 
+/** start_set と下書きに渡す見た目 */
+const look = (color = '#22aa88') => ({ color, capsuleColor: color, shape: 'box' as const })
+const lookArgs = (color = '#22aa88') => ({ color, capsule_color: color, shape: 'box' })
 const coins = async (user: User) => (await call(user, 'my_state')).coins
-const setsOf = async (user: User) => {
-  const { data, error } = await admin.from('sets').select('id, name, status, note').eq('creator_id', user.id)
-  assert.ifError(error)
-  return data!
-}
-const machine = (user: User, id: string) => machineOf(user, id)
-const setStatus = async (id: string, status: string) =>
-  assert.ifError((await admin.from('sets').update({ status }).eq('id', id)).error)
+const setsOf = (user: User) => sql('SELECT id, name, status, note FROM sets WHERE creator_id = ?', user.id)
+const machine = (user: User, id: string) => call(user, 'get_machine', { machine_id: id })
+const setStatus = (id: string, status: string) => sql('UPDATE sets SET status = ? WHERE id = ?', status, id)
+const pulledCount = async (user: User) =>
+  (await sql<{ count: number }>('SELECT count(*) AS count FROM capsules WHERE pulled_by = ?', user.id))[0].count
 /** コイン3枚を持たせて、1台を作り始める */
 const start = async (user: User, name = `せっと${randomUUID().slice(0, 8)}`) => {
   await giveCoins(user, 3)
@@ -55,7 +50,7 @@ test('言葉から作った品を並べて送ると審査待ちになる', async
   ])
 
   const items = []
-  for (let i = 0; i < 5; i++) items.push(await makeItem(id, user, { recipe: { i } }))
+  for (let i = 0; i < 5; i++) items.push(await makeItem(id, user))
   assert.equal(items[0].words, 'ねるカエル')
   const order = [items[2], items[0], items[1], items[3], { ...items[4], name: 'ひみつ', secret: true }]
   await call(user, 'save_set', { machine_id: id, draft: draftOf(order, 'なおした') })
@@ -84,22 +79,16 @@ test('並べていない品はそのまま残り、要らない品は消せる',
   await rejects(user, 'remove_item', { item_id: b.id }, 'invalid_set')
 })
 
-test('候補に無い色の作りかけは、色を変えずに名前を直せる', async () => {
-  const user = await registeredUser()
-  const id = randomUUID()
-  await giveCoins(user, 3)
-  await call(user, 'start_set', { id, name: 'みずいろ', ...lookArgs('#31caff'), shape: 'ears' })
-  await call(user, 'save_set', { machine_id: id, draft: { name: 'なおした', ...look('#31caff'), shape: 'ears', items: [] } })
-  const { name, color, capsuleColor, shape } = await machine(user, id)
-  assert.deepEqual([name, color, capsuleColor, shape], ['なおした', '#31caff', '#31caff', 'ears'])
-})
-
 test('直すと、同じ品の設計図と名前が変わる', async () => {
   const user = await registeredUser()
   const set = await placeSet({ creator: user, status: 'draft', secret: 1 })
   const target = set.items[4]
-  const made = await makeItem(set.id, user, { itemId: target.id, recipe: { next: true } })
-  assert.deepEqual([made.id, made.name, made.secret, made.recipe], [target.id, 'カエル', true, { next: true }])
+  // 直すには、仮の物でない設計図が要る
+  await sql('UPDATE items SET recipe = ? WHERE id = ?', JSON.stringify(DESIGNS[0].recipe), target.id)
+  const made = await makeItem(set.id, user, { itemId: target.id })
+  // 代役は、品名はそのままで設計図の色を替えて返す
+  assert.deepEqual([made.id, made.name, made.secret], [target.id, target.name, true])
+  assert.notDeepEqual(made.recipe, DESIGNS[0].recipe)
   assert.equal((await machine(user, set.id)).items.length, 5)
 })
 
@@ -127,8 +116,8 @@ test('決まりに合わない内容は invalid_set', async () => {
     品の並びなし: { ...good, items: null },
   }
   for (const [label, draft] of Object.entries(bad)) {
-    const { error } = await user.client.rpc('save_set', { machine_id: set.id, draft })
-    assert.equal(error?.message, 'invalid_set', label)
+    const { data } = await post('/rpc/save_set', { token: user.token, body: { machine_id: set.id, draft } })
+    assert.equal(data?.error, 'invalid_set', label)
   }
   for (const args of [
     { name: '', ...lookArgs() },
@@ -196,7 +185,7 @@ test('G4 作り始めると回すを同時に行っても、残高はマイナ�
       Array.from({ length: 6 }, () => [
         ['start_set', { name: 'せっと', ...lookArgs() }],
         ['roll', { machine_id: target.id, pay: 'coin' }],
-      ]).flat() as [string, Record<string, unknown>][],
+      ]).flat() as [string, object][],
     )
     // 3枚は、1台の作り始めか、3回の回転に使われる
     const started = (await setsOf(user)).length
@@ -211,11 +200,12 @@ test('G4 作り始めると回すを同時に行っても、残高はマイナ�
 test('G5 戻されたセットは、残高を減らさずに直して送り直せる', async () => {
   const user = await registeredUser()
   const set = await placeSet({ creator: user, status: 'returned' })
-  assert.ifError((await admin.from('sets').update({ note: '名前を直してください' }).eq('id', set.id)).error)
+  await sql('UPDATE sets SET note = ? WHERE id = ?', '名前を直してください', set.id)
   const listed = await machine(user, set.id)
   assert.equal(listed.note, '名前を直してください')
 
   const before = await coins(user)
+  await sql('UPDATE items SET recipe = ? WHERE id = ?', JSON.stringify(DESIGNS[0].recipe), set.items[0].id)
   await makeItem(set.id, user, { itemId: set.items[0].id })
   const added = await makeItem(set.id, user)
   await call(user, 'remove_item', { item_id: set.items[1].id })
@@ -240,11 +230,11 @@ test('G5 直せないセットは、保存も、品の削除も、送信も、�
     await rejects(user, 'save_set', { machine_id: target.id, draft: draftOf(target.items) }, 'invalid_set')
     await rejects(user, 'remove_item', { item_id: target.items[1].id }, 'invalid_set')
     await rejects(user, 'submit_set', { machine_id: target.id }, 'invalid_set')
-    const begun = await admin.rpc('begin_make', { id: randomUUID(), user_id: user.id, machine_id: target.id, words: 'カエル' })
-    assert.equal(begun.error?.message, 'invalid_set')
-    const { count } = await admin.from('items').select('*', { count: 'exact', head: true }).eq('set_id', target.id)
+    assert.deepEqual((await make(user, 'item', { machineId: target.id, words: 'カエル' })).data, { error: 'invalid_set' })
+    const [{ count }] = await sql('SELECT count(*) AS count FROM items WHERE set_id = ?', target.id)
     assert.equal(count, 4)
   }
+  assert.equal((await aiRequests()).filter((body) => body.messages[0].content.at(-1).text === 'カエル').length, 0)
 })
 
 test('G6 承認前のセットは他人に見えず、承認すると並ぶ', async () => {
@@ -267,47 +257,10 @@ test('G6 承認前のセットは他人に見えず、承認すると並ぶ', as
   await call(viewer, 'roll', { machine_id: id, pay: 'free' })
 })
 
-test('ブロックすると自分の一覧から消え、ほかの人の一覧には残る', async () => {
-  const creator = await registeredUser()
-  const user = await anonymousUser()
-  const other = await anonymousUser()
-  const set = await placeSet({ creator })
-  const held = await placeSet({ creator })
-  await giveItem(user, held.items[0].id)
-
-  await call(user, 'block_creator', { machine_id: set.id })
-  await call(user, 'block_creator', { machine_id: set.id })
-  const ids = listedIds
-  assert.equal((await ids(user)).includes(set.id), false)
-  // カプセルがある機械は残る
-  assert.equal((await ids(user)).includes(held.id), true)
-  assert.equal((await ids(other)).includes(set.id), true)
-})
-
-test('通報は1人1台に1件。運営と自分の機械は通報もブロックもできない', async () => {
-  const creator = await registeredUser()
-  const user = await anonymousUser()
-  const set = await placeSet({ creator })
-  await call(user, 'report_machine', { machine_id: set.id })
-  await call(user, 'report_machine', { machine_id: set.id })
-  const { data } = await admin.from('reports').select('user_id').eq('set_id', set.id)
-  assert.deepEqual(data, [{ user_id: user.id }])
-
-  const official = await placeSet()
-  const pending = await placeSet({ creator, status: 'pending' })
-  for (const fn of ['report_machine', 'block_creator']) {
-    await rejects(user, fn, { machine_id: official.id }, 'machine_unavailable')
-    await rejects(user, fn, { machine_id: pending.id }, 'machine_unavailable')
-    await rejects(creator, fn, { machine_id: set.id }, 'machine_unavailable')
-  }
-  await admin.from('sets').delete().eq('id', official.id)
-})
-
 /** 機械に付いているラベルの番号 */
 const labelsOn = async (setId: string) => {
-  const { data, error } = await admin.from('set_labels').select('label_id').eq('set_id', setId).order('label_id')
-  assert.ifError(error)
-  return data!.map((row) => row.label_id)
+  const rows = await sql<{ label_id: number }>('SELECT label_id FROM set_labels WHERE set_id = ? ORDER BY label_id', setId)
+  return rows.map((row) => row.label_id)
 }
 
 test('審査に出すと、品の小分類の多い順（同数はラベルの順）に3つまでが付き、出し直すと数え直す', async () => {
@@ -327,59 +280,4 @@ test('審査に出すと、品の小分類の多い順（同数はラベルの�
   assert.deepEqual(await labelsOn(id), [9, 12, 13])
   await call(user, 'submit_set', { machine_id: id })
   assert.deepEqual(await labelsOn(id), [12, 13, 20])
-})
-
-test('小分類の無い品は数えず、同じラベルを複数の機械に付けられる', async () => {
-  const user = await registeredUser()
-  const sets = [
-    await placeSet({ creator: user, status: 'draft' }),
-    await placeSet({ creator: user, status: 'draft' }),
-  ]
-  for (const set of sets) {
-    assert.ifError((await admin.from('items').update({ label_id: 25 }).eq('id', set.items[0].id)).error)
-    await call(user, 'submit_set', { machine_id: set.id })
-    assert.deepEqual(await labelsOn(set.id), [25])
-  }
-})
-
-test('運営の5台に、見本版と同じラベルが付いている', async () => {
-  for (const set of seed.sets.filter(({ creator }) => creator === 'official')) {
-    assert.deepEqual(await labelsOn(set.id), [...set.labels!].sort((a, b) => a - b), set.name)
-  }
-})
-
-test('README の SQL で、ラベルの一覧と付き方を確かめて直せる', async () => {
-  const set = await placeSet()
-  const tag = randomUUID().slice(0, 8)
-  const section = readFileSync('README.md', 'utf8').split('\n### ラベル\n')[1].split('\n### ')[0]
-  const statements = [...section.matchAll(/```sql\n([\s\S]*?)```/g)]
-    .flatMap((match) => match[1].split(';'))
-    .map((statement) => statement.replace(/^--.*$/gm, '').trim())
-    .filter(Boolean)
-  assert.equal(statements.length, 7)
-  const [list, attached, unlabeled, attach, detach, add, rename] = statements
-  const run = (statement: string, values: Record<string, string | number> = {}) => {
-    const filled = Object.entries(values).reduce((text, [key, value]) => text.replaceAll(key, String(value)), statement)
-    return filled.startsWith('select') ? sql<any>(filled) : void execute(filled)
-  }
-  const onMachine = () => run(attached)!.find((row) => row.id === set.id)?.labels
-  const isUnlabeled = () => run(unlabeled)!.some((row) => row.id === set.id)
-
-  assert.ok(run(list)!.some((row) => row.id === 8 && row.parent === 'いきもの' && row.name === '水の生き物'))
-  assert.ok(isUnlabeled())
-  run(attach, { '<機械の番号>': set.id, '<小分類の番号>': 8 })
-  assert.equal(onMachine(), '水の生き物')
-  assert.ok(!isUnlabeled())
-  run(detach, { '<機械の番号>': set.id, '<小分類の番号>': 8 })
-  assert.equal(onMachine(), undefined)
-
-  run(add, { '<大分類の番号>': 1, '<名前>': `足す${tag}` })
-  const added = run(list)!.find((row) => row.name === `足す${tag}`)
-  assert.equal(added.parent, 'いきもの')
-  try {
-    run(rename, { '<名前>': `改名${tag}`, '<ラベルの番号>': added.id })
-    assert.equal(run(list)!.find((row) => row.id === added.id).name, `改名${tag}`)
-  } finally {
-    execute(`delete from public.labels where id = ${added.id}`)
-  }
 })

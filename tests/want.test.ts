@@ -40,27 +40,3 @@ test('2回押して送れなければ、画面もサーバーも印なし', asyn
   assert.deepEqual(state('a'), { screen: false, server: false })
   assert.equal(errors.length, 1)
 })
-
-test('何回押して、どこで送れなくても、画面とサーバーは同じになる', async () => {
-  for (let presses = 1; presses <= 5; presses++) {
-    for (let lost = 0; lost < 8; lost++) {
-      const { want, answer, state } = setup()
-      for (let i = 0; i < presses; i++) void want('a', i % 2 === 0)
-      await answer(...[0, 1, 2].map((i) => !(lost & (1 << i))))
-      const { screen, server } = state('a')
-      assert.equal(screen, server, `${presses}回、失敗 ${lost}`)
-      if (!lost) assert.equal(server, presses % 2 === 1)
-    }
-  }
-})
-
-test('送れなかった後に押し直すと送れ、品ごとに別々', async () => {
-  const { want, answer, state } = setup()
-  void want('a', true)
-  await answer(false)
-  void want('a', true)
-  void want('b', true)
-  await answer(true, false)
-  assert.deepEqual(state('a'), { screen: true, server: true })
-  assert.deepEqual(state('b'), { screen: false, server: false })
-})

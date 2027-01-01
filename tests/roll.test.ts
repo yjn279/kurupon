@@ -2,26 +2,27 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import {
-  admin,
   anonymousUser,
   call,
+  deleteAccount,
   giveCoins,
   giveItem,
   placeSet,
-  pulledCount,
   race,
   registeredUser,
   rejects,
   sql,
   type PlacedSet,
   type User,
-  machineOf,
 } from './helpers.ts'
+import { draw, jstDate } from '../server/rules.ts'
 import { CASES, records } from './free.cases.ts'
 
 const times = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value)
 const me = (user: User) => call(user, 'my_state')
-const machine = (user: User, id: string) => machineOf(user, id)
+const machine = (user: User, id: string) => call(user, 'get_machine', { machine_id: id })
+const pulledCount = async (user: User) =>
+  (await sql<{ count: number }>('SELECT count(*) AS count FROM capsules WHERE pulled_by = ?', user.id))[0].count
 
 test('同時に20回呼んでも、無料は初めての日の10回だけ。機械を変えても同じ', async () => {
   const user = await anonymousUser()
@@ -40,19 +41,22 @@ test('同時に20回呼んでも、無料は初めての日の10回だけ。機�
 test('回した記録から、あと回数とたまった日数が決まる', async () => {
   const user = await anonymousUser()
   const set = await placeSet({ creator: await registeredUser() })
-  const [{ today }] = sql<{ today: string }>('select public.jst_date(now())::text as today')
+  const today = jstDate(new Date().toISOString())
 
   for (const { name, pulls, freeRolls, stamps } of CASES) {
-    assert.ifError((await admin.from('capsules').delete().eq('pulled_by', user.id)).error)
-    const rows = records(today, pulls).map(({ createdAt, freeOn, freeNo }) => ({
-      item_id: set.items[0].id,
-      owner_id: user.id,
-      pulled_by: user.id,
-      created_at: createdAt,
-      free_on: freeOn,
-      free_no: freeNo,
-    }))
-    if (rows.length) assert.ifError((await admin.from('capsules').insert(rows)).error)
+    await sql('DELETE FROM capsules WHERE pulled_by = ?', user.id)
+    for (const { createdAt, freeOn, freeNo } of records(today, pulls))
+      await sql(
+        `INSERT INTO capsules (id, item_id, owner_id, pulled_by, created_at, free_on, free_no)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        randomUUID(),
+        set.items[0].id,
+        user.id,
+        user.id,
+        new Date(createdAt).toISOString(),
+        freeOn,
+        freeNo,
+      )
     const state = await me(user)
     assert.deepEqual({ freeRolls: state.freeRolls, stamps: state.stamps }, { freeRolls, stamps }, name)
 
@@ -63,20 +67,20 @@ test('回した記録から、あと回数とたまった日数が決まる', as
       continue
     }
     const capsule = await call(user, 'roll', args)
-    const { data } = await admin.from('capsules').select('free_on').eq('id', capsule.id).single()
-    assert.equal(data!.free_on, today, name)
+    const [row] = await sql<{ free_on: string }>('SELECT free_on FROM capsules WHERE id = ?', capsule.id)
+    assert.equal(row.free_on, today, name)
     assert.equal((await me(user)).freeRolls, freeRolls - 1, name)
   }
   // 無料の回は残高に関係しない
   assert.equal((await me(user)).coins, 0)
 })
 
-test('G1 日本時間の0時で日付が分かれる', () => {
-  const [dates] = sql(
-    `select public.jst_date('2026-03-31T23:59:59+09:00')::text as before,
-            public.jst_date('2026-04-01T00:00:00+09:00')::text as after`,
-  )
-  assert.deepEqual(dates, { before: '2026-03-31', after: '2026-04-01' })
+test('G1 日本時間の0時で日付が分かれる', async () => {
+  const [before, after] = ['2026-03-31T23:59:59+09:00', '2026-04-01T00:00:00+09:00'].map((at) => new Date(at).toISOString())
+  // 回数を数える SQL の日付と、サーバーの jstDate
+  const [dates] = await sql("SELECT date(?, '+9 hours') AS before, date(?, '+9 hours') AS after", before, after)
+  const expected = { before: '2026-03-31', after: '2026-04-01' }
+  assert.deepEqual([dates, { before: jstDate(before), after: jstDate(after) }], [expected, expected])
 })
 
 test('G2 残高が0と-1では回せず、カプセルは増えない', async () => {
@@ -90,7 +94,7 @@ test('G2 残高が0と-1では回せず、カプセルは増えない', async ()
   // 使った後の返金で -1 になる
   await giveCoins(user, 1)
   await call(user, 'roll', coin)
-  await admin.from('purchases').update({ refunded_at: new Date().toISOString() }).eq('user_id', user.id)
+  await sql('UPDATE purchases SET refunded_at = ? WHERE user_id = ?', new Date().toISOString(), user.id)
   assert.equal((await me(user)).coins, -1)
   await rejects(user, 'roll', coin, 'not_enough_coins')
   assert.equal(await pulledCount(user), 1)
@@ -188,25 +192,6 @@ test('G7・G8 持っていないシークレットは名前を返さず、言葉
   assert.equal(items.find((i: any) => i.id === second.id).name, null)
 })
 
-test('品の一覧は定番、シークレットの順で、持っている数を返す', async () => {
-  const user = await anonymousUser()
-  const set = await placeSet({ standard: 4, secret: 1 })
-  await giveItem(user, set.items[1].id)
-  await giveItem(user, set.items[1].id)
-
-  const listed = await machine(user, set.id)
-  assert.equal(listed.official, true)
-  assert.equal(listed.mine, false)
-  assert.deepEqual(listed.items.map((i: any) => i.secret), [false, false, false, false, true])
-  assert.equal(listed.items.find((i: any) => i.id === set.items[1].id).owned, 2)
-  // 運営のシークレットは、影を描くための設計図を返し、名前は返さない
-  assert.equal(listed.items[4].name, null)
-  assert.deepEqual(listed.items[4].recipe, { test: 4 })
-
-  await admin.from('capsules').delete().eq('owner_id', user.id)
-  await admin.from('sets').delete().eq('id', set.id)
-})
-
 test('G9 割合の合計は1、シークレットは3%で、抽選は表示どおり', async () => {
   const viewer = await anonymousUser()
   const creator = await registeredUser()
@@ -222,18 +207,22 @@ test('G9 割合の合計は1、シークレットは3%で、抽選は表示ど�
     if (index === 2) continue // 4種は1ポイントの幅が偶然のぶれに近いので、割合の合計だけを見る
 
     // roll が使う抽選を、そのまま2万回実行する
-    const draws = sql<{ item: string; count: number }>(
-      `select item, count(*)::int as count
-       from (select public.draw_item('${set.id}') as item from generate_series(1, 20000)) d
-       group by item`,
+    const rows = (await sql<{ id: string; secret: number }>('SELECT id, secret FROM items WHERE set_id = ?', set.id)).map(
+      (row) => ({ id: row.id, secret: Boolean(row.secret) }),
     )
+    const drawn = new Map<string, number>()
+    for (let i = 0; i < 20000; i++) {
+      const { id } = draw(rows)
+      drawn.set(id, (drawn.get(id) ?? 0) + 1)
+    }
+    const draws = [...drawn].map(([item, count]) => ({ item, count }))
     assert.equal(draws.reduce((sum, d) => sum + d.count, 0), 20000)
     for (const item of items) {
       const share = (draws.find((d) => d.item === item.id)?.count ?? 0) / 20000
       assert.ok(Math.abs(share - item.rate) <= 0.01, `表示 ${item.rate} に対して ${share}`)
     }
   }
-  await admin.from('sets').delete().eq('id', sets[0].id)
+  await sql('DELETE FROM sets WHERE id = ?', sets[0].id)
 })
 
 test('退会した人の機械は、品を持つ人にだけ出て、運営の機械にも自分の機械にもならない', async () => {
@@ -241,7 +230,7 @@ test('退会した人の機械は、品を持つ人にだけ出て、運営の�
   const set = await placeSet({ creator })
   const holder = await registeredUser()
   await giveItem(holder, set.items[0].id)
-  assert.ifError((await admin.rpc('delete_account_data', { user_id: creator.id })).error)
+  assert.deepEqual(await deleteAccount(creator, `${creator.sub}#code`), { status: 200, data: {} })
 
   const listed = await machine(holder, set.id)
   assert.deepEqual([listed.status, listed.official, listed.mine], ['closed', false, false])

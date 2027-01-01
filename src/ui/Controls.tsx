@@ -61,9 +61,7 @@ export function Sheet({
       <View style={[styles.shade, { paddingTop: top + space.large }]}>
         <View style={[styles.sheet, { paddingBottom: bottom + space.medium }]}>
           <ScrollView contentContainerStyle={{ gap: space.medium }}>
-            <Text style={styles.title} accessibilityRole="header">
-              {title}
-            </Text>
+            <Text style={styles.title}>{title}</Text>
             {children}
             <Button label="閉じる" primary={!!afterClose} onPress={close} disabled={busy} />
             {afterClose}
@@ -76,7 +74,7 @@ export function Sheet({
 
 /** 初めて取ってくる間 */
 export const Waiting = () => (
-  <View style={styles.waiting} accessibilityLiveRegion="polite">
+  <View style={styles.waiting}>
     <View style={styles.shadow} />
     <Text style={words.note}>機械を、はこんでいます</Text>
   </View>
@@ -115,9 +113,7 @@ export function Screen({
     >
       <View style={[styles.header, reading && styles.line]}>
         <BackButton onPress={onBack} />
-        <Text style={styles.name} accessibilityRole="header">
-          {title}
-        </Text>
+        <Text style={styles.name}>{title}</Text>
         {tools}
       </View>
       {children}

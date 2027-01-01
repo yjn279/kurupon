@@ -70,7 +70,6 @@ export function Notices() {
   return (
     <Pressable
       accessibilityRole="alert"
-      accessibilityHint="押すと消えます"
       onPress={next}
       style={[styles.notice, { bottom: Math.max(space.side, bottom) + size.button + 10 }]}
     >
