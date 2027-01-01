@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { ApiError, buyCoins, claimCoins, COIN_YEN, MONTHLY_LIMIT_YEN, signInWithApple } from '@/lib'
 import { AppleButton } from './AppleButton'
@@ -10,16 +10,7 @@ import { messages } from './messages'
 import { useSession } from './session'
 
 /** 購入、交換、作成で同じ引き継ぎの案内を使う */
-export function SignIn({
-  close,
-  onSignedIn,
-  children,
-}: {
-  close: () => void
-  onSignedIn: () => void
-  /** 何の前に要るのか */
-  children?: ReactNode
-}) {
+export function SignIn({ close, onSignedIn }: { close: () => void; onSignedIn: () => void }) {
   const { refreshMe } = useSession()
   const [busy, setBusy] = useState(false)
   const [left, setLeft] = useState(0)
@@ -63,7 +54,6 @@ export function SignIn({
         />
       ) : (
         <>
-          {children}
           <View>
             <Phrases parts={['Appleで', 'サインインすると、']} />
             <Phrases parts={['集めた品も', 'いっしょに', 'お引っ越し。']} />
