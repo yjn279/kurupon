@@ -44,8 +44,9 @@ export async function startFront({
       return
     }
     const to = STORE_PATHS.includes(incoming.url!) ? store.url : server.url
-    const options = { method: incoming.method, headers: incoming.headers }
-    const passed = request(new URL(incoming.url!, to), options, (reply) => {
+    // 行き先は to に固定する。依頼の番地は、//host や http://host の形でも、path としてだけ渡す
+    const options = { method: incoming.method, headers: incoming.headers, path: incoming.url }
+    const passed = request(to, options, (reply) => {
       outgoing.writeHead(reply.statusCode!, reply.headers)
       reply.pipe(outgoing)
     })
