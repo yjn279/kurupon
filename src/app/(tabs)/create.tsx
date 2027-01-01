@@ -23,7 +23,7 @@ import { Writer } from '@/ui/Writer'
 
 /** 自分の機械の並び。1台も無ければ、そのまま作り始める画面を出す */
 export default function Create() {
-  const { top } = useSafeAreaInsets()
+  const { top, bottom } = useSafeAreaInsets()
   const { me, refreshMe } = useSession()
   const { machines, jobs } = useWorkshop()
   const [starting, setStarting] = useState(false)
@@ -56,7 +56,7 @@ export default function Create() {
     )
   }
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, paddingBottom: bottom }}>
       <ScrollView contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: space.large }}>
         <View style={[styles.row, styles.head]}>
           <Text style={styles.title}>うちの機械</Text>
@@ -120,7 +120,7 @@ function Start({
   notice?: ApiError
   onError: (error: ApiError) => void
 }) {
-  const { top } = useSafeAreaInsets()
+  const { top, bottom } = useSafeAreaInsets()
   const { me, refreshMe, tell } = useSession()
   const starting = useOnce('start', (id, { name, look }: Draft) => startSet(id, name, look).then(() => id), known)
   // 送った後は、結果が分かるまで、送った中身を見せる
@@ -155,8 +155,8 @@ function Start({
     await Promise.all([refreshMe(), loadWorkshop()]).catch(onError)
   }
   return (
-    <View style={{ flex: 1, paddingTop: top + space.medium }}>
-      <View style={[styles.row, { paddingRight: space.side, paddingLeft: onBack ? 0 : space.side }]}>
+    <View style={{ flex: 1, paddingTop: top + space.medium, paddingBottom: bottom }}>
+      <View style={[styles.row, { paddingRight: space.side, paddingLeft: onBack ? 4 : space.side }]}>
         {onBack && <BackButton onPress={onBack} />}
         <Text style={styles.title}>{onBack ? 'つぎは、どんなの？' : 'どんな機械にする？'}</Text>
       </View>
