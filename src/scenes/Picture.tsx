@@ -9,6 +9,8 @@ import type { useLive } from './live'
 export const PICTURE = 160
 /** 機械の絵の1辺。まわりに影の余白を含む */
 export const MACHINE = 172
+/** 一覧で大きく見せる機械の絵の1辺 */
+export const LISTED = 360
 
 /** 絵ができるまでの目印。画面に入っている間は、先に描いてもらう */
 function Waiting({ url }: { url: Promise<string> }) {
@@ -77,8 +79,19 @@ export function CapsulePicture({ color }: { color: string }) {
 }
 
 /** 見本を窓に載せた機械 */
-export function MachinePicture({ look, sample, size = MACHINE }: { look: Look; sample: Recipe; size?: number }) {
-  return <Picture url={machinePhoto(look, sample, Math.round(size * devicePixelRatio))} />
+export function MachinePicture({
+  look,
+  sample,
+  size = MACHINE,
+  density = devicePixelRatio,
+}: {
+  look: Look
+  sample: Recipe
+  size?: number
+  /** 1ptあたりの画素の数 */
+  density?: number
+}) {
+  return <Picture url={machinePhoto(look, sample, Math.round(size * density))} />
 }
 
 type Props = { drawing: string; onError: (message: string) => Promise<void>; children: ReactNode }
