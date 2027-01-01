@@ -4,7 +4,7 @@ import { Image, StyleSheet, Text, View } from 'react-native'
 import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Look, type Machine, type SetDraft } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
-import { Button, Screen, Sheet, Waiting, words } from '@/ui/Controls'
+import { Button, Name, Screen, Sheet, Waiting, words } from '@/ui/Controls'
 import { percent } from '@/ui/format'
 import { toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
@@ -138,7 +138,6 @@ export default function SetScreen() {
   const reword = job?.failure === 'words_refused' || job?.failure === 'make_unusable'
   /** できたかどうかが分からない。同じ番号で確かめるまで、ほかの言葉は勧めない */
   const unknown = job?.failure === 'unexpected'
-  const ripe = jobs.find((one) => one.state === 'made' && one.id !== holding)
 
   function write(next: Writing, words = '') {
     setWriting(next)
@@ -285,6 +284,11 @@ export default function SetScreen() {
                 onBorn={async () => setBorn(held)}
                 onPaint={async (change) => restyle(change)}
                 onDress={async () => setDress(dressing.get(id) ?? { name: machine.name, ...lookOf(machine) })}
+                onSpin={
+                  machine.status === 'live'
+                    ? async () => router.push({ pathname: '/machine/[id]', params: { id } })
+                    : undefined
+                }
                 onPick={async (seat) => {
                   // 題材を決めている間の席には、まだ見る物が無い
                   if (!jobs.some((one) => one.id === seat && one.plan && isOpen(one))) setHeld(seat)
@@ -305,7 +309,7 @@ export default function SetScreen() {
         )}
         {dress ? (
           <>
-            <Button label={`${dress.name}　なおす`} onPress={() => write({ kind: 'dress' }, dress.name)} />
+            <Name value={dress.name} onPress={() => write({ kind: 'dress' }, dress.name)} />
             <Button
               primary
               label="これにする"
@@ -319,13 +323,7 @@ export default function SetScreen() {
               }
             />
           </>
-        ) : job && (isOpen(job) || hatching) ? (
-          ripe ? (
-            <Button label="できた品を見る" onPress={() => setHeld(ripe.id)} />
-          ) : (
-            <Button label="ならびを見る" onPress={() => setHeld(undefined)} />
-          )
-        ) : job?.state === 'failed' ? (
+        ) : job && (isOpen(job) || hatching) ? null : job?.state === 'failed' ? (
           <>
             {reword
               ? left > 0 && <Button primary label="言葉をなおす" onPress={() => rewrite(job)} />
@@ -350,7 +348,8 @@ export default function SetScreen() {
           </>
         ) : editable && bare && left >= SET_MAKES ? (
           <Button primary label="テーマからつくる" onPress={() => write({ kind: 'theme' })} />
-        ) : editable ? (
+        ) : (
+          editable && (
           <>
             {left < 1 && !end && <Text style={words.note}>{messages.make_limit}</Text>}
             {end === 'over' && <Button primary label="つくるにもどる" onPress={() => router.dismissTo('/create')} />}
@@ -373,13 +372,6 @@ export default function SetScreen() {
               />
             )}
           </>
-        ) : (
-          machine.status === 'live' && (
-            <Button
-              primary
-              label="この機械をまわす"
-              onPress={() => router.push({ pathname: '/machine/[id]', params: { id } })}
-            />
           )
         )}
       </View>
