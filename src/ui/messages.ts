@@ -13,6 +13,8 @@ export const blockParts = [
   'その品の交換を隠し、',
   '自分が出したその品の',
   '募集は取り消します。',
+  '手元のその品は、',
+  '交換に出せなくなります。',
   'ブロックは、',
   'もとに戻せません。',
 ]
@@ -39,6 +41,7 @@ export const messages: Record<ApiError['code'], string> = {
   make_unusable: '別の言い方だと、できるかも。\n1回分、使いました。',
   make_running: 'まだ、作っている途中です。\n使うのは、1回分だけです。',
   trade_unavailable: 'ひと足ちがいで、\n交換は終わっていました。',
+  trade_blocked: 'ブロックした人の\n機械の品は、出せません。',
   code_unavailable: 'その合言葉は、使えません。\n確かめて、もう一度。',
   friend_unavailable: 'もう友だちではないので、\nたなは見られません。',
   nickname_full: 'その呼び名は、いっぱいです。\n別の言葉で、どうぞ。',

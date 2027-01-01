@@ -678,10 +678,10 @@ export function createApi(platform: Platform) {
       giveItemId === wantItemId ||
       !tradable(giveItemId) ||
       !tradable(wantItemId) ||
-      findItem(giveItemId)!.item.secret !== findItem(wantItemId)!.item.secret ||
-      (state.blocked && involvesSeller([giveItemId, wantItemId]))
+      findItem(giveItemId)!.item.secret !== findItem(wantItemId)!.item.secret
     )
       fail('trade_unavailable')
+    if (state.blocked && involvesSeller([giveItemId, wantItemId])) fail('trade_blocked')
     state.trades.push({ id, by: 'me', capsuleId: capsule.id, wantItemId, createdAt: now(), acceptedBy: null, seen: false })
   }
 

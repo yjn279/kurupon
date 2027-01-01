@@ -18,6 +18,7 @@ const CODES = [
   'make_limit',
   'make_running',
   'trade_unavailable',
+  'trade_blocked',
   'nickname_full',
   'code_unavailable',
   'friend_unavailable',
