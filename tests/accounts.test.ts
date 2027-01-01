@@ -147,7 +147,49 @@ test('G19 匿名の持ち物が口座へ移り、匿名の利用者は消える'
   assert.deepEqual(items.filter((i: any) => i.wanted).map((i: any) => i.id), [set.items[0].id, set.items[1].id])
 })
 
-test('G19 同じ日に両方が無料を回していたら、匿名側のその1個だけ移らない', async () => {
+/** 匿名で count 回まわしてから、account へ引き継ぐ。返すのは引き継げなかった品の数 */
+async function adoptAfter(account: User, set: PlacedSet, count: number) {
+  const anonymous = await anonymousUser()
+  for (let n = 0; n < count; n++) await roll(anonymous, set, 'free')
+  return call(account, 'adopt_anonymous', { session_id: await sessionId(anonymous) })
+}
+const pulled = async (account: User) =>
+  (await admin.from('capsules').select('free_on, free_no').eq('pulled_by', account.id).order('free_on')).data!
+
+test('G19 初めての口座へは10個とも移り、続けて引き継ぐ2人目の同じ日の品は移らない', async () => {
+  const set = await placeSet({ creator: await registeredUser() })
+  const account = await registeredUser()
+  assert.equal(await adoptAfter(account, set, 10), 0)
+  assert.equal((await pulled(account)).length, 10)
+  assert.equal((await me(account)).freeRolls, 0)
+  assert.equal(await adoptAfter(account, set, 10), 10)
+  assert.equal((await pulled(account)).length, 10)
+})
+
+test('G19 回した口座へは、口座が無料で回していない日の最初の1個だけが移る', async () => {
+  const set = await placeSet({ creator: await registeredUser() })
+  const account = await registeredUser()
+  const anonymous = await anonymousUser()
+  const row = (user: User, free_on: string, free_no: number) =>
+    ({ item_id: set.items[0].id, owner_id: user.id, pulled_by: user.id, free_on, free_no })
+  const inserted = await admin.from('capsules').insert([
+    row(account, '2020-01-02', 1),
+    ...['2020-01-01', '2020-01-02'].flatMap((day) => [1, 2, 3].map((n) => row(anonymous, day, n))),
+  ])
+  assert.ifError(inserted.error)
+
+  assert.equal(await call(account, 'adopt_anonymous', { session_id: await sessionId(anonymous) }), 5)
+  assert.deepEqual(await pulled(account), [
+    { free_on: '2020-01-01', free_no: 1 },
+    { free_on: '2020-01-02', free_no: 1 },
+  ])
+  // きょうは1個だけ移り、続けて引き継ぐ2人目の品は移らない
+  assert.equal(await adoptAfter(account, set, 10), 9)
+  assert.equal(await adoptAfter(account, set, 10), 10)
+  assert.equal((await pulled(account)).length, 3)
+})
+
+test('G19 同じ日に両方が無料を回していたら、匿名側のその品は移らない', async () => {
   const set = await placeSet({ creator: await registeredUser() })
   const anonymous = await anonymousUser()
   const account = await registeredUser()

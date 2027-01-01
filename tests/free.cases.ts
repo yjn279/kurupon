@@ -40,7 +40,7 @@ export const CASES: Case[] = [
   { name: '2日目に1回回した', pulls: on(1, 0), freeRolls: 4, stamps: 2 },
   { name: '7日目に1回回した', pulls: on(...range(0, 6)), freeRolls: 3, stamps: 7 },
   { name: '8日目に回した', pulls: on(...range(0, 7)), freeRolls: 0, stamps: 1 },
-  // 匿名の記録を引き継ぐと、きょう使った数が回数を超えることがある
+  // 使った数が回数を超えても、あと回数は0
   { name: '4日目に使った数が回数を超える', pulls: on(3, 0, 0, 0, 0), freeRolls: 0, stamps: 2 },
 
   // 日付の変わり目は日本の時刻の0時

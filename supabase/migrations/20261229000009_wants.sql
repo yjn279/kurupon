@@ -173,12 +173,16 @@ begin
     return 0;
   end if;
 
-  -- 同じ日の無料が重なる1個は移さない。持ち主は匿名の利用者と一緒に空になる
+  -- 口座がまだ回していなければ、全部移す。回していれば、口座が無料で回していない日の、最初の1個だけを移す。
+  -- 2つの副問い合わせは、移す前の口座の記録を見る。移さない品の持ち主は、匿名の利用者と一緒に空になる
   update public.capsules c set owner_id = uid, pulled_by = uid
-  where c.pulled_by = anonymous and not exists (
-    select from public.capsules mine where mine.pulled_by = uid and mine.free_on = c.free_on
+  where c.pulled_by = anonymous and (
+    not exists (select from public.capsules mine where mine.pulled_by = uid)
+    or c.free_no = 1 and not exists (
+      select from public.capsules mine where mine.pulled_by = uid and mine.free_on = c.free_on
+    )
   );
-  -- 残った1個は、同じ人を2人と数えないように、回した人も空にする
+  -- 残った品は、同じ人を2人と数えないように、回した人も空にする
   update public.capsules c set pulled_by = null where c.pulled_by = anonymous;
   get diagnostics left_behind = row_count;
 

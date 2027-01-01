@@ -46,9 +46,11 @@ export function SignIn({
     }
   }
   return (
-    <Sheet title={left ? '無料が重なりました' : '一度だけ、本登録'} close={signed.current ? enter : close} busy={busy}>
+    <Sheet title={left ? '引き継げない品があります' : '一度だけ、本登録'} close={signed.current ? enter : close} busy={busy}>
       {left ? (
-        <Text style={words.body}>同じ日の無料が重なったので、この端末の{left}個は引き継げませんでした。</Text>
+        <Text style={words.body}>
+          回したことのあるAppleアカウントへ移せる無料の品は、1日1個までです。この端末の{left}個は引き継げませんでした。
+        </Text>
       ) : (
         <>
           {children}
@@ -57,7 +59,7 @@ export function SignIn({
             <Phrases parts={['集めた品も', 'いっしょに', 'お引っ越し。']} />
           </View>
           <Text style={words.note}>
-            引き継ぎ先のAppleアカウントで、きょうの無料をもう使っていたら、この端末のきょうの無料分は引き継げません。
+            回したことのあるAppleアカウントへ移せる無料の品は、そのアカウントが無料で回していない日の、1日1個までです。
           </Text>
           <LegalLinks note="次の2つに同意して続けます。" ids={['terms', 'privacy']} />
         </>
