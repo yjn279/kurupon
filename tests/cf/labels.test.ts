@@ -1,18 +1,12 @@
-// ラベルの一覧と、付け方のうちサーバー無しで確かめられる所
+// ラベルの一覧と付け方
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { LABELS, labelsOf } from '../src/lib/demo/labels.ts'
-import seed from '../src/lib/demo/demo-seed.json' with { type: 'json' }
+import { LABELS, labelsOf } from '../../src/lib/demo/labels.ts'
+import seed from '../../src/lib/demo/demo-seed.json' with { type: 'json' }
+import { sql } from './helpers.ts'
 
-const migration = readFileSync('supabase/migrations/20261229000012_labels.sql', 'utf8')
-
-test('ラベルは大分類7、小分類23の2階層で、サーバーの移行と見本版で同じ', () => {
-  const server = [...migration.matchAll(/^ {2}\((\d+), (null|\d+), \d+, '(.+)'\)[,;]$/gm)].map(([, id, parent, name]) => ({
-    id: Number(id),
-    parent: parent === 'null' ? null : Number(parent),
-    name,
-  }))
+test('ラベルは大分類7、小分類23の2階層で、サーバーと見本版で同じ', async () => {
+  const server = await sql('SELECT id, parent_id AS parent, name FROM labels ORDER BY id')
   assert.deepEqual(
     LABELS.map(({ id, parent, name }) => ({ id, parent, name })),
     server,
@@ -23,8 +17,9 @@ test('ラベルは大分類7、小分類23の2階層で、サーバーの移行�
   assert.ok(small.every(({ parent, words }) => big.some(({ id }) => id === parent) && words!.length > 0))
 })
 
-test('運営の5台に、サーバーと見本版で同じラベルが付く', () => {
-  const server = [...migration.matchAll(/^ {2}\('([0-9a-f-]{36})', (\d+)\)[,;]$/gm)].map(([, set, label]) => `${set} ${label}`)
+test('運営の5台に、サーバーと見本版で同じラベルが付く', async () => {
+  const rows = await sql<{ set_id: string; label_id: number }>('SELECT set_id, label_id FROM set_labels')
+  const server = rows.map((row) => `${row.set_id} ${row.label_id}`)
   const official = seed.sets.filter(({ creator }) => creator === 'official')
   assert.equal(official.length, 5)
   const demo = official.flatMap((set) => labelsOf(set).map((label) => `${set.id} ${label}`))

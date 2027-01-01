@@ -1,14 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Item, Machine } from '../src/lib/model.ts'
-import { buildToy } from '../src/recipe/model.ts'
-import { checkRecipe } from '../supabase/functions/_shared/recipe/check.ts'
-import { anonymousUser, listedIds, machineOf } from './helpers.ts'
+import type { Item } from '../../src/lib/model.ts'
+import { buildToy } from '../../src/recipe/model.ts'
+import { checkRecipe } from '../../supabase/functions/_shared/recipe/check.ts'
+import { sql } from './helpers.ts'
 
-const visitor = await anonymousUser()
-// 運営の番号は固定。試験が並べた機械と区別する
-const ids = (await listedIds(visitor)).filter((id) => id.startsWith('00000000-'))
-const ours = await Promise.all(ids.map((id) => machineOf<Machine>(visitor, id)))
+const sets = await sql<{ id: string; name: string; creator_id: string | null; status: string }>(
+  'SELECT id, name, creator_id, status FROM sets ORDER BY created_at DESC, id',
+)
+const ours = await Promise.all(
+  sets.map(async (set) => {
+    const rows = await sql<{ secret: number; recipe: string }>(
+      'SELECT secret, recipe FROM items WHERE set_id = ? ORDER BY secret, position',
+      set.id,
+    )
+    return {
+      ...set,
+      items: rows.map((row) => ({ secret: Boolean(row.secret), recipe: JSON.parse(row.recipe) as Item['recipe'] })),
+    }
+  }),
+)
 const items = ours.flatMap((machine) => machine.items)
 
 test('運営の機械が5台、決まった順に並ぶ', () => {
@@ -16,8 +27,8 @@ test('運営の機械が5台、決まった順に並ぶ', () => {
     ours.map(({ name }) => name),
     ['いろいろなカエル', 'ちいさな食品サンプル', '押したくなるボタン', 'なつかしの遊び', 'コップのお客さん'],
   )
-  for (const { official, status, items } of ours) {
-    assert.equal(official, true)
+  for (const { creator_id, status, items } of ours) {
+    assert.equal(creator_id, null)
     assert.equal(status, 'live')
     assert.equal(items.filter(({ secret }) => !secret).length, 6)
     assert.equal(items.filter(({ secret }) => secret).length, 1)
