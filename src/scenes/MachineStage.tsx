@@ -669,7 +669,7 @@ export default function MachineStage(props: Props) {
         </Pictures>
       </section>
       <div className={origin ? 'foot gone' : 'foot'}>
-        <div aria-live="polite" className={heard ? 'detail heard' : 'detail'} style={text(size.note)}>
+        <div className={heard ? 'detail heard' : 'detail'} style={text(size.note)}>
           {retry ? messages.unexpected : detail}
         </div>
         <button

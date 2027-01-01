@@ -122,9 +122,7 @@ export function Swap(props: Props) {
   return (
     <div className="play column swap" role="dialog" aria-label={title}>
       <div className="scroll">
-        <h1 aria-live="polite" style={{ fontSize: size.title * fontScale }}>
-          {title}
-        </h1>
+        <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
         <div ref={pair} className="pair" style={{ fontSize: size.body * fontScale }}>
           <Side item={give} note="出す品" />
           <span style={{ visibility: done ? 'hidden' : 'visible' }}>

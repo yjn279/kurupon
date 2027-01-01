@@ -101,9 +101,7 @@ export default function Machines() {
           </Pressable>
           <CoinCount />
         </View>
-        <Text accessibilityRole="header" style={styles.title}>
-          どれ、まわす？
-        </Text>
+        <Text style={styles.title}>どれ、まわす？</Text>
         <View style={styles.free}>
           <FreeTicket />
         </View>

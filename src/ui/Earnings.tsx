@@ -73,15 +73,11 @@ export function Earnings({ close }: { close: () => void }) {
         )
       }
     >
-      <Text style={styles.title} accessibilityRole="header">
+      <Text style={styles.title}>
         {pending ? '申請の途中です' : asked === undefined ? 'まだ申請していない収益' : '申請しました'}
       </Text>
       <Text style={styles.sum}>{yen(asked ?? pending?.amount ?? payableYen)}</Text>
-      {note && (
-        <Text style={words.note} accessibilityLiveRegion="polite">
-          {note}
-        </Text>
-      )}
+      {note && <Text style={words.note}>{note}</Text>}
       {!pending &&
         (asked === undefined ? (
           <Text style={words.note}>
