@@ -102,3 +102,18 @@ test('コインは本登録の利用者にだけ渡せる。匿名と無い番�
   await grant(account.id)
   assert.equal((await me(account)).coins, 5)
 })
+
+test('付与の前後で、購入の記録と日ごとの数字は変わらず、残高だけが増える', async () => {
+  // Sandbox で買った口座に付与する
+  const owner = await registeredUser()
+  await giveCoins(owner, 1)
+  await sql('UPDATE purchases SET sandbox = 1 WHERE user_id = ?', owner.id)
+  const records = async () => [
+    await sql('SELECT * FROM purchases ORDER BY id'),
+    await sql('SELECT * FROM daily_numbers ORDER BY day'),
+  ]
+  const before = await records()
+  await sql("INSERT INTO grants (user_id, coins, reason) VALUES (?, 10000, '試験')", owner.id)
+  assert.deepEqual(await records(), before)
+  assert.equal((await me(owner)).coins, 10001)
+})
