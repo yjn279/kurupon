@@ -180,10 +180,10 @@ function Chooser({ from, busy, onChoose }: { from: Nickname; busy: boolean; onCh
 const styles = StyleSheet.create({
   page: { padding: space.side, gap: space.large },
   name: { alignItems: 'center', minHeight: 44 },
-  nickname: { ...words.body, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
+  nickname: { ...words.body, fontSize: size.title, fontWeight: '700', letterSpacing: -1 },
   change: { ...words.note, color: color.press },
   give: { gap: space.small },
-  code: { ...words.body, fontSize: size.reveal, fontWeight: '900', letterSpacing: 3 },
+  code: { ...words.body, fontSize: size.reveal, fontWeight: '700', letterSpacing: 3 },
   enter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.small },
   input: {
     flexGrow: 1,
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.large,
     color: color.ink,
     fontSize: size.body,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   row: {
     flexDirection: 'row',
@@ -207,7 +207,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: color.line,
   },
-  friend: { color: color.ink, fontSize: size.body, fontWeight: '800', flexShrink: 1 },
+  friend: { color: color.ink, fontSize: size.body, fontWeight: '700', flexShrink: 1 },
   waiting: { flex: 1, gap: 2 },
   next: { color: color.quiet, fontSize: size.note, fontWeight: '600' },
   columns: { flex: 1, flexDirection: 'row', gap: space.small, paddingHorizontal: space.side },

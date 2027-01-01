@@ -628,7 +628,7 @@ export default function MachineStage(props: Props) {
                   className="arrow"
                   style={{ '--nudge': arrow[1], transformOrigin: `${KNOB.x}px ${KNOB.y}px` } as CSSProperties}
                 >
-                  {[color.ground, color.free].map((c, i) => (
+                  {[color.white, color.free].map((c, i) => (
                     <path key={c} d={arrow[0]} stroke={c} strokeWidth={i ? 4 : 9} />
                   ))}
                 </g>

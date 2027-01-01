@@ -166,8 +166,8 @@ const styles = StyleSheet.create({
   point: { width: 2.5, height: 2.5, borderRadius: 2, backgroundColor: color.quiet },
   stem: { width: 2, height: 5, borderRadius: 1, backgroundColor: color.quiet },
   mark: { width: 32, height: 32 },
-  brandWords: { flexShrink: 1, color: color.ink, fontSize: size.brand, fontWeight: '900', letterSpacing: -2 },
-  title: { color: color.ink, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
+  brandWords: { flexShrink: 1, color: color.ink, fontSize: size.brand, fontWeight: '700', letterSpacing: -2 },
+  title: { color: color.ink, fontSize: size.title, fontWeight: '700', letterSpacing: -1 },
   free: { alignItems: 'flex-start' },
   // 画面の端まで使い、右の札が途中で切れて見えるようにする
   labels: { marginHorizontal: -space.side, gap: space.small },
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   chosen: { borderColor: color.press, backgroundColor: color.press },
-  chipWords: { color: color.ink, fontSize: size.body, fontWeight: '800' },
+  chipWords: { color: color.ink, fontSize: size.body, fontWeight: '700' },
   none: { flex: 1, justifyContent: 'center', gap: space.large, padding: space.side },
-  noneWords: { color: color.ink, fontSize: size.body, fontWeight: '700', textAlign: 'center' },
+  noneWords: { color: color.ink, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
 })

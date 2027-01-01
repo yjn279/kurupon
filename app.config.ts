@@ -64,7 +64,7 @@ const config: ExpoConfig = {
     'expo-router',
     'expo-apple-authentication',
     'expo-iap',
-    ['expo-splash-screen', { image: './assets/splash.png', imageWidth: 160, backgroundColor: '#ffffff' }],
+    ['expo-splash-screen', { image: './assets/splash.png', imageWidth: 160, backgroundColor: '#f1f2f6' }],
   ],
 }
 

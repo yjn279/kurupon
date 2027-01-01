@@ -76,11 +76,11 @@ export function LegalLinks({ note, ids }: { note?: string; ids: PageId[] }) {
 export const reading = StyleSheet.create({
   page: { padding: space.side, gap: space.large },
   section: { gap: space.small },
-  heading: { color: color.ink, fontSize: size.body, fontWeight: '800' },
+  heading: { color: color.ink, fontSize: size.body, fontWeight: '700' },
   text: { color: color.ink, fontSize: size.machine, lineHeight: size.machine * 1.6, fontWeight: '500' },
 })
 const styles = StyleSheet.create({
-  mail: { color: color.press, fontWeight: '700', paddingVertical: space.medium, marginVertical: -space.medium },
+  mail: { color: color.press, fontWeight: '600', paddingVertical: space.medium, marginVertical: -space.medium },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   link: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.medium },
   sheet: { flex: 1, backgroundColor: color.ground },

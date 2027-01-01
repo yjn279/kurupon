@@ -54,7 +54,7 @@ const css =
 .play .shopfront { display:flex; align-items:center; width:100%; padding:0 ${space.side}px 0 ${space.small}px; text-align:left }
 .shopfront .photo { flex:0 1 ${MACHINE}px; width:45% }
 .shopfront > div { flex:1; min-width:0; word-break:keep-all }
-.play h1 { margin:0; white-space:pre-line; font-weight:900; line-height:1.3; letter-spacing:-1px }
+.play h1 { margin:0; white-space:pre-line; font-weight:700; line-height:1.3; letter-spacing:-1px }
 .play .shopfront p { margin:0; padding:${space.small}px 0 0; white-space:pre-line }
 .play .shopfront button { padding:0; text-align:left }
 .play .message { width:100%; margin:0; padding:${space.medium}px ${space.side}px; border-top:1px solid ${color.line}; text-align:left; white-space:pre-line }
@@ -65,12 +65,12 @@ const css =
 /* 消すボタンは品の上に置き、品を押す範囲と重ねない */
 .seats.editable li { padding-top:44px }
 .play .remove { position:absolute; top:0; right:0; width:44px; height:44px; padding:0 }
-.remove span { display:block; width:24px; height:24px; margin:auto; border:2px solid ${color.line}; border-radius:50%; background:${color.ground}; color:${color.quiet}; font-size:18px; font-weight:400; line-height:19px }
+.remove span { display:block; width:24px; height:24px; margin:auto; border:2px solid ${color.line}; border-radius:50%; background:${color.white}; color:${color.quiet}; font-size:18px; font-weight:400; line-height:19px }
 .wide .seats li { width:33.33% }
 .play .wide .shopfront .photo { flex-basis:32% }
 .play .wide .message, .play .wide .odds { padding-block:4px }
 .play .wide .shopfront p { padding-top:0 }
-.play .seat { width:100%; padding:0 6px ${space.small}px; color:${color.ink}; font-size:inherit; font-weight:700; letter-spacing:-.04em }
+.play .seat { width:100%; padding:0 6px ${space.small}px; color:${color.ink}; font-size:inherit; font-weight:600; letter-spacing:-.04em }
 .seat .place { display:block; position:relative; width:min(92px,100%); aspect-ratio:1; margin:auto; transition:transform ${motion.appear}ms }
 .seat:active .place { transform:translateY(-6px) }
 .seat small { display:block; color:${color.press}; font-size:.92em }

@@ -40,7 +40,7 @@ const css =
 .play .trades button.pair { color:${color.ink}; font-size:inherit; padding:${space.medium}px ${space.small}px }
 .trades button.pair:active .arrows { transform:scale(.92) }
 .play .heads { padding-top:${space.large}px; color:${color.quiet} }
-.play .why { width:100%; margin:0; padding:${space.large}px ${space.side}px 0; font-size:inherit; font-weight:800; text-align:left }
+.play .why { width:100%; margin:0; padding:${space.large}px ${space.side}px 0; font-size:inherit; font-weight:700; text-align:left }
 .play .nobody { width:40%; height:auto; margin:auto }
 .list .scroll { padding-bottom:${space.medium}px; -webkit-mask-image:linear-gradient(black calc(100% - ${space.large}px), transparent) }
 .list .foot { padding-bottom:${space.small}px }

@@ -135,7 +135,7 @@ export function Phrases({ parts, note }: { parts: string[]; note?: boolean }) {
 }
 
 export const words = StyleSheet.create({
-  body: { textAlign: 'center', color: color.ink, fontWeight: '700', fontSize: size.body },
+  body: { textAlign: 'center', color: color.ink, fontWeight: '600', fontSize: size.body },
   note: { textAlign: 'center', color: color.quiet, fontWeight: '600', fontSize: size.machine },
 })
 const styles = StyleSheet.create({
@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
     borderColor: color.ink,
     transform: [{ rotate: '45deg' }],
   },
-  name: { flex: 1, fontWeight: '800', color: color.ink, fontSize: size.screen },
+  name: { flex: 1, fontWeight: '700', color: color.ink, fontSize: size.screen },
   shade: { flex: 1, backgroundColor: color.shade, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: color.ground,
@@ -163,8 +163,8 @@ const styles = StyleSheet.create({
     borderTopRightRadius: space.large,
     maxHeight: '100%',
   },
-  title: { ...words.body, fontSize: size.title, letterSpacing: -1, marginBottom: space.small, fontWeight: '800' },
+  title: { ...words.body, fontSize: size.title, letterSpacing: -1, marginBottom: space.small, fontWeight: '700' },
   button: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', padding: space.small },
   main: { minHeight: size.button, borderRadius: size.button / 2, backgroundColor: color.press },
-  label: { ...words.body, color: color.press, fontWeight: '800' },
+  label: { ...words.body, color: color.press, fontWeight: '700' },
 })

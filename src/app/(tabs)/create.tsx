@@ -232,9 +232,9 @@ function Start({
 const styles = StyleSheet.create({
   head: { paddingHorizontal: space.side, paddingBottom: space.medium },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
-  title: { flexGrow: 1, color: color.ink, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
+  title: { flexGrow: 1, color: color.ink, fontSize: size.title, fontWeight: '700', letterSpacing: -1 },
   lead: { paddingHorizontal: space.side, paddingTop: space.small },
-  line: { color: color.ink, fontSize: size.note, fontWeight: '700' },
+  line: { color: color.ink, fontSize: size.note, fontWeight: '600' },
   earned: { flexDirection: 'row', alignItems: 'center', gap: space.small, minHeight: 44 },
   chevron: {
     width: 8,
