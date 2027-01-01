@@ -17,20 +17,23 @@ final class KuruponUITests: AppTestCase {
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to))
     }
 
-    /// 名前に machine を含む機械を無料で 1 回まわして開け、品の画面まで。shots を渡すと各段を撮る。
-    func rollFree(_ machine: String = "いろいろなカエル", shots: Bool) {
+    /// 名前に machine を含む機械を無料で 1 回まわして開け、品の画面まで。shots を渡すと、その文字を頭に付けて各段を撮る。
+    func rollFree(_ machine: String = "いろいろなカエル", shots: String? = nil) {
+        func record(_ step: String) {
+            if let shots { shot(shots + step) }
+        }
         let insert = button("無料コインを入れる")
         tap(button(containing: machine), then: insert, "機械を選ぶ → 品ぞろえの絵がそろう")
-        if shots { shot("1-02-machine") }
+        record("-02-machine")
         let turn = button("取っ手をまわす")
         tap(insert, then: turn, "コインを入れる → 取っ手が使える")
-        if shots { shot("1-03-inserted") }
+        record("-03-inserted")
         let take = button("カプセルを取り出す")
         tap(turn, then: take, "取っ手をまわす → カプセルが出る")
-        if shots { shot("1-04-dropped") }
+        record("-04-dropped")
         let twist = button("ひねってあける")
         tap(take, then: twist, "取り出す → ひねれる")
-        if shots { shot("1-05-capsule") }
+        record("-05-capsule")
         wait(twist)
         Thread.sleep(forTimeInterval: 0.3)
         // カプセルの上側を、左へひねる
@@ -61,7 +64,7 @@ final class KuruponUITests: AppTestCase {
         try launchFresh()
         measurePictures("一覧が出た後、機械の絵がそろう（初めて）")
         shot("1-01-machines")
-        rollFree(shots: true)
+        rollFree(shots: "1")
         shot("1-06-prize")
         wait(button("回して見る"))
         stroke(from: CGVector(dx: 0.3, dy: 0.55), to: CGVector(dx: 0.6, dy: 0.55))
@@ -82,13 +85,34 @@ final class KuruponUITests: AppTestCase {
         shot("1-11-relaunch")
     }
 
+    /// 自分の機械の控え。kurupon-demo の中の 1 台。
+    func ownSet() throws -> [String: Any] {
+        let state = try JSONSerialization.jsonObject(with: Data(try stored("kurupon-demo").utf8)) as! [String: Any]
+        return try XCTUnwrap((state["sets"] as? [[String: Any]])?.first)
+    }
+
+    func assertLook(_ color: String, _ capsuleColor: String, _ shape: String) throws {
+        let set = try ownSet()
+        XCTAssertEqual([set["color"], set["capsuleColor"], set["shape"]].map { $0 as? String }, [color, capsuleColor, shape])
+    }
+
+    /// 自分の機械の品の設計図。
+    func recipe(_ name: String) throws -> NSDictionary {
+        let items = try XCTUnwrap(try ownSet()["items"] as? [[String: Any]])
+        return try XCTUnwrap(items.first { $0["name"] as? String == name }?["recipe"] as? NSDictionary)
+    }
+
     func test2Create() throws {
+        executionTimeAllowance = 600
         try launchFresh()
         let start = button("無料ではじめる")
         tap(tab("つくる"), then: start, "つくるのタブ → 色と形を選ぶ画面")
+        // 緑と水色はカプセルの色にだけ、青緑は機械の色にだけある名前
+        tap(element("まるやね"))
+        tap(element("青緑"))
         tap(element("緑"))
         tap(element("水色"))
-        measurePictures("色を選んだ後、機械の絵が変わる")
+        measurePictures("形と色を選んだ後、機械の絵が変わる")
         shot("2-01-color")
         tap(button(containing: "なおす"))
         let name = field("機械の名前は？")
@@ -104,6 +128,7 @@ final class KuruponUITests: AppTestCase {
         // テーマを1つ書くと、1台分ができる
         writeTheme("お風呂セット")
         shot("2-03-theme")
+        try assertLook("#43df9d", "#31caff", "dome")
         let agree = button("同意して、つくる")
         tap(button("まとめてつくる"), then: agree, "まとめてつくる → 同意の画面")
         shot("2-04-consent")
@@ -130,33 +155,77 @@ final class KuruponUITests: AppTestCase {
         measurePictures("まとめて作った後、絵がそろう")
         shot("2-08-lineup")
 
+        // 「×」で消す。確認を閉じると残り、「はずす」で消える。先頭の「×」は定番の品で、回数は戻らない
+        let first = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "を消す")).firstMatch
+        wait(first)
+        let remove = button(first.label)
+        let confirm = button("はずす")
+        tap(remove, then: confirm, "「×」→ 確認")
+        shot("2-09-remove")
+        tap(button("閉じる"))
+        tap(remove, then: confirm, "「×」→ 確認（2回目）")
+        tap(confirm)
+        waitUntil("消した品が無くなる") { !remove.exists && !confirm.exists }
+        wait(element("あと13回つくれます"))
+        measurePictures("消した後、絵がそろう")
+        shot("2-10-removed")
+
         // 空いた席から、言葉で1品足す
         let draw = button("言葉をまわす")
         tap(button("空いた席"), then: draw, "空いた席 → 言葉を書く画面")
         // 短い言葉ほど、画面の中身が縮むと大きく左へ寄る
         app.typeText("ねこの傘")
-        shot("2-09-words")
+        shot("2-11-words")
         let put = button("機械に入れる")
         tap(button("つくる"), then: button("さわる"), "つくる → 品ができる")
         wait(put)
-        shot("2-10-born")
+        wait(element("あと12回つくれます"))
+        measurePictures("知らせの動きが止まる")
+        shot("2-12-born")
         XCTAssertEqual(element("見本の品8").frame.midX, app.frame.midX, accuracy: 2, "品の名前が画面の中心にありません")
+
+        // できた品を、短い言葉で直す
+        let before = try recipe("見本の品8")
+        tap(button("ここを変える"), then: app.keyboards.firstMatch, "ここを変える → 直し方を書く画面")
+        app.typeText("ふたを開く")
+        shot("2-13-edit")
+        tap(button("これで直す"), then: element("あと11回つくれます"), "これで直す → 直った品")
+        wait(put)
+        wait(button("さわる"))
+        measurePictures("直した後、品の絵がそろう")
+        shot("2-14-edited")
+        let after = try recipe("見本の品8")
+        XCTAssertNotEqual(after, before, "直しても品が変わりません")
+        XCTAssertEqual(after["parts"] as? NSArray, before["parts"] as? NSArray, "見本版の直しは、形を変えない")
         tap(put, then: button("審査に出す"), "機械に入れる → ならび")
-        measurePictures("1品足した後、絵がそろう")
-        shot("2-11-ready")
-        submit("定番7種と、シークレット1種", shot: "2-12-submit")
+        wait(element("あと11回つくれます"))
+        measurePictures("1品足して直した後、絵がそろう")
+        shot("2-15-ready")
+
+        // 後から、名前と色と形を変える
+        let done = button("これにする")
+        tap(button("名前と色と形"), then: done, "名前と色と形 → 選ぶ画面")
+        tap(element("さんかく屋根"))
+        tap(element("桃色"))
+        measurePictures("後から形と色を選んだ後、機械の絵が変わる")
+        shot("2-16-dress")
+        tap(done, then: button("審査に出す"), "これにする → ならび")
+        try assertLook("#43df9d", "#ff80b8", "gable")
+        measurePictures("見た目を変えた後、絵がそろう")
+        shot("2-17-dressed")
+        submit("定番6種と、シークレット1種", shot: "2-18-submit")
         wait(button("この機械をまわす"))
         measurePictures("並んだ後、絵がそろう")
-        shot("2-13-live")
+        shot("2-19-live")
         tap(button("もどる"), then: text("うちの機械"), "もどる → うちの機械")
         measurePictures("うちの機械の絵がそろう")
-        shot("2-14-mine")
+        shot("2-20-mine")
         tap(tab("まわす"), then: button("このアプリについて"), "まわすのタブ → 一覧")
         wait(button(containing: "雨やどり商店"))
         measurePictures("自分の機械が並んだ一覧の絵がそろう")
-        shot("2-15-mawasu")
-        rollFree("雨やどり商店", shots: false)
-        shot("2-16-prize")
+        shot("2-21-mawasu")
+        rollFree("雨やどり商店")
+        shot("2-22-prize")
     }
 
     func test3Coins() throws {
@@ -184,7 +253,7 @@ final class KuruponUITests: AppTestCase {
 
     func test4Trade() throws {
         try launchFresh()
-        rollFree(shots: false)
+        rollFree()
         tap(button("たなへ"), then: text("うちのみんな"), "たなへ → たなが出る（2）")
         tap(tab("こうかん"), then: text("どれ、とりかえる"), "こうかんのタブ → 一覧")
         measurePictures("こうかんが出た後、絵がそろう")
@@ -207,7 +276,7 @@ final class KuruponUITests: AppTestCase {
     /// 機械の画面と「つくる」でコインを買うと、元の画面にもどる。
     func test6Shop() throws {
         try launchFresh()
-        rollFree(shots: false)
+        rollFree()
         tap(button("もう一度まわす"))
         let buy = button("コインを買う")
         tap(buy)
@@ -346,6 +415,9 @@ final class KuruponUITests: AppTestCase {
         wait(element("あと10回つくれます"))
         measurePictures("10品できた後、絵がそろう")
         shot("9-03-lineup")
+        // 定番8・シークレット2がそろうと、空いた席は無い。並びが出ていることは「×」で確かめる
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "を消す")).firstMatch.exists)
+        XCTAssertFalse(element("空いた席").exists)
         submit("定番8種と、シークレット2種", shot: "9-04-submit")
         noteTaps("テーマの画面から審査に出すまで（個数を指定し、同意を含む）", since: before)
 
@@ -354,5 +426,22 @@ final class KuruponUITests: AppTestCase {
         wait(text("コイン3枚（300円）"))
         wait(text("あと3枚"))
         shot("9-05-second")
+    }
+
+    /// 4つの屋根の形の機械を回して、寄った時に屋根が切れないかを画像に残す。回す、取っ手、取り出すは、どの形も同じ操作。
+    /// 回せるのは並んでいる機械だけなので、並んでいる自分の機械を控えに書いて起動する。
+    func test10Shapes() throws {
+        executionTimeAllowance = 600
+        // 品は、まだ品の無い機械の窓に置く「？」と同じ形
+        let recipe = #"{"v":3,"touch":"rock","paint":[{"id":"mark","ink":"ink","finish":"gloss"},{"id":"dot","ink":"red","finish":"gloss"}],"groups":[],"parts":[{"k":"tube","c":"mark","d":[8.5,-23,74,0,-15,91,0,3,97,0,20,88,0,21,69,0,7,54,0,1,46,0,0,33,0]},{"k":"ball","c":"dot","d":[21,21,21],"p":[0,10.5,0]}]}"#
+        let items = (1...5).map {
+            #"{"id":"shape-\#($0)","name":"品\#($0)","secret":false,"words":null,"recipe":\#(recipe)}"#
+        }.joined(separator: ",")
+        for (shape, name) in [("box", "しかく"), ("dome", "まるやね"), ("gable", "さんかく"), ("ears", "みみ付き")] {
+            try launchOwning([], sets: ##"{"id":"shape","creator":"me","name":"\##(name)の店","color":"#193fff","capsuleColor":"#ffe51a","shape":"\##(shape)","status":"live","createdAt":"2027-01-01T00:00:00Z","paidCoins":0,"items":[\##(items)]}"##)
+            measurePictures("\(name)の機械が並んだ一覧の絵がそろう")
+            shot("10-\(shape)-01-list")
+            rollFree(name + "の店", shots: "10-" + shape)
+        }
     }
 }
