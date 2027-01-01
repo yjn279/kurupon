@@ -63,15 +63,13 @@ export const listCss = `
 export function Arrows({
   live,
   stroke = live ? color.onPress : color.line,
-  className = '',
 }: {
   live?: boolean
   stroke?: string
-  className?: string
 }) {
   return (
     <svg
-      className={'arrows ' + className}
+      className="arrows"
       viewBox="0 0 56 56"
       fill="none"
       stroke={stroke}

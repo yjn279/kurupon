@@ -100,12 +100,13 @@ export default function Trades() {
   const mine = trades?.filter(({ mine }) => mine) ?? []
   const others = trades?.filter(({ mine, canAccept }) => !mine && !canAccept) ?? []
   return (
-    <View style={{ flex: 1, paddingTop: top + space.medium, paddingBottom: bottom }}>
+    <View style={{ flex: 1, paddingTop: top + space.medium }}>
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {trades && height > 0 && (
           <TradesStage
             {...scene}
             height={height}
+            under={bottom}
             title="どれ、とりかえる？"
             lead={
               ready.length
@@ -168,7 +169,7 @@ export default function Trades() {
       )}
       {dropping && (
         <Confirm
-          title="募集を、取り消しますか？"
+          title="取り消しますか？"
           action="取り消す"
           close={() => setDropping(undefined)}
           onAction={() => {
