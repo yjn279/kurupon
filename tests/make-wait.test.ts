@@ -1,4 +1,4 @@
-// AI の答えを待つ間の出来事（切断、ほかの依頼、退会、審査）と、AI の側の失敗。AI を呼ぶ回数が上限を超えないこと
+// AI の答えを待つ間の出来事（切断、送り直し、退会、審査）と、AI の側の失敗。AI を呼ぶ回数が上限を超えないこと
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'

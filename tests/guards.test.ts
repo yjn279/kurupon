@@ -1,4 +1,4 @@
-// お金と無料の回数を守る決まり。送り直し、同時の依頼、引数の形、日時の形、付与、ブロックの後始末（サーバー）
+// お金と無料の回数を守る決まり。送り直し、同時の依頼、引数の形、付与、ブロックの後始末（サーバー）
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
