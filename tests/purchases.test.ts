@@ -30,8 +30,8 @@ import {
 
 const functionsUrl = `${apiUrl}/functions/v1`
 
-const coin1 = 'app.kurupon.coin1'
-const coin10 = 'app.kurupon.coin10'
+const coin1 = 'com.yjn279.kurupon.coin1'
+const coin10 = 'com.yjn279.kurupon.coin10'
 
 const start = (user: User, coins = 1) => call<string>(user, 'start_purchase', { coins })
 const coins = async (user: User) => (await call(user, 'my_state')).coins as number
@@ -168,7 +168,7 @@ forgery('証明書を出せない用途の中間', async (id) =>
 forgery('別の bundleId', (id) => transaction(id, { bundleId: 'app.other' }))
 forgery('Xcode の取引', (id) => transaction(id, { environment: 'Xcode' }))
 forgery('枚数と品番の不一致', (id) => transaction(id, { productId: coin10 }))
-forgery('知らない品番', (id) => transaction(id, { productId: 'app.kurupon.coin100' }))
+forgery('知らない品番', (id) => transaction(id, { productId: 'com.yjn279.kurupon.coin100' }))
 forgery('数量が2', (id) => transaction(id, { quantity: 2 }))
 forgery('存在しない購入の番号', () => transaction(randomUUID()))
 forgery('購入の番号でない値', () => transaction('1'))

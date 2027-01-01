@@ -1,6 +1,7 @@
 // 撮影台。立体に光を当てて、動かせる1枚か、一覧に置く静止画にする
 import * as T from 'three'
-import { DIRECTIONS, floorMaterial, GRID, PEEK, turnLamps, VIEWS, type Stage } from './light.ts'
+import { LIMITS } from '../../supabase/functions/_shared/recipe/format.ts'
+import { DIRECTIONS, floorMaterial, GRID, heightMaterial, PEEK, turnLamps, VIEWS } from './light.ts'
 import { CASTERS, type Model, type Toy } from './model.ts'
 
 const RADIAN = Math.PI / 180
@@ -8,11 +9,11 @@ const RADIAN = Math.PI / 180
 /** 正面から見た左右と上下の角度、レンズの画角、品の大きさの割合、床の影の有無 */
 export type View = { yaw: number; pitch: number; lens?: number; zoom?: number; floor?: boolean }
 
-/** どの品も、この角度から見せる */
-export const TOY_VIEW: View = { yaw: 18, pitch: 22 }
+/** 設計図が角度を省いた品の向き。遠くから撮ったように、奥行きで形がゆがまないレンズを使う */
+export const TOY_VIEW: View = { yaw: 18, pitch: 22, lens: 1 }
 
 /** 手に取った品を、上下に傾けられる角度 */
-export const LEAN = 85
+export const LEAN = LIMITS.pitch
 
 /** 立体の全部の点の、いまの位置 */
 function vertices(object: T.Object3D) {
@@ -195,7 +196,7 @@ void main(){
     shared.reach.value = stage.reach.value
     scene.overrideMaterial = scanner
     render(scene, scan, target)
-    if (grid > 1) {
+    if (grid > 1 && !stage.depthOnly.value) {
       // さえぎられた所から見えるのは、さえぎる部品のこちら側の面。その色で塗り直す。
       // 重ねた薄い板は1つの部品とみなし、いちばんこちらの面を選ぶ
       scene.overrideMaterial = lining
@@ -258,10 +259,13 @@ void main(){
   function frame(
     model: Model,
     size: number,
-    { yaw, pitch, lens = 17, zoom = 0.81, floor = true }: View,
+    view: View,
     toy: Toy | null = null,
   ) {
-    const { stage, silhouette, object } = model
+    const { stage, silhouette, object, pose } = model
+    const yaw = pose?.yaw ?? view.yaw
+    const pitch = pose?.pitch ?? view.pitch
+    const { lens = 17, zoom = 0.81, floor = true } = view
     const scene = new T.Scene().add(object)
     const camera = new T.PerspectiveCamera()
     const owned: { dispose: () => void }[] = silhouette ? [] : prepare(scene, model)
@@ -325,6 +329,16 @@ void main(){
     stage.room.value = room
     const full = Math.round(size * room)
 
+    // 部品の境目の影に使う高さ。景品だけに要る
+    const relief =
+      pose && !silhouette
+        ? { target: new T.WebGLRenderTarget(full, full), material: heightMaterial(stage) }
+        : null
+    if (relief) {
+      stage.heights.value = relief.target.texture
+      owned.push(relief.target, relief.material)
+    }
+
     // ピントは品の少し手前に合う
     const focus = distance - stage.reach.value * 0.45
     const near = distance * 0.3
@@ -373,7 +387,12 @@ void main(){
       /** 描く範囲を広げた割合 */
       room,
       /** 見る角度を変える */
-      turn: aim,
+      turn(x: number, y: number) {
+        // 品ごとの角度から回し始め、上下の端はどの品も同じにする
+        const delta = y - view.pitch
+        const end = delta < 0 ? -LEAN : LEAN
+        aim(x + yaw - view.yaw, pitch + delta * ((end - pitch) / (end - view.pitch)))
+      },
       /** on の間は、まん中より手前の側だけを、床なしで描く。影は直前の1枚の物を使う */
       half(on: boolean) {
         front = on
@@ -389,6 +408,15 @@ void main(){
           stage.keyMap.value = key.texture
         }
         if (renderer.domElement.width !== pixels) renderer.setSize(pixels, pixels, false)
+        if (relief) {
+          stage.span.value = radius * distance * 2
+          stage.pixels.value = pixels
+          if (board) board.visible = false
+          scene.overrideMaterial = relief.material
+          render(scene, camera, relief.target)
+          scene.overrideMaterial = null
+          if (board) board.visible = !front
+        }
         if (passes === 1) {
           render(scene, camera, null)
           return renderer.domElement

@@ -32,7 +32,7 @@ const lineup = [
   fan,
   otter,
   post,
-  variant(tako, '青い舟のたこ', 'blue'),
+  variant(tako, '青い舟のたこ', 'azure'),
   variant(fan, '桃色の扇風機', 'pink'),
   variant(otter, '夕焼けラッコ', 'orange'),
   variant(post, '速達ポスト', 'blue'),

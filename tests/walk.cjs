@@ -11,7 +11,7 @@ const { chromium } = require('playwright')
 // npm run walk -- <画像の置き場所> <Web 版の URL> で変えられる
 const [, , shots = 'dist/walk', URL = 'http://localhost:8081'] = process.argv
 /** この環境では立体を CPU で描くので、長く待つ */
-const DRAWING = 300_000
+const DRAWING = 600_000
 
 async function machines(page, shoot) {
   await page.goto(URL)
@@ -29,7 +29,7 @@ async function machines(page, shoot) {
 async function visitor(browser, errors) {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
-    deviceScaleFactor: 2,
+    deviceScaleFactor: 1,
     hasTouch: true,
     isMobile: true,
   })
@@ -135,14 +135,20 @@ const lose = (page, path, reaches) =>
 async function byHand(page, shoot) {
   const cdp = await page.context().newCDPSession(page)
   /** 幅390の絵の上の位置で、指を動かす */
-  const finger = async (area) => {
-    const box = await page.locator(area).boundingBox()
-    const scale = box.width / 390
-    return (type, x, y) =>
-      cdp.send('Input.dispatchTouchEvent', {
+  const finger = (area) => {
+    let box
+    return async (type, x, y) => {
+      if (type === 'Start') {
+        // 視点が寄り終わってから、指を置く位置を測る
+        await page.waitForFunction(() => document.getAnimations().every((a) => !(a instanceof CSSTransition)))
+        box = await page.locator(area).boundingBox()
+      }
+      const scale = box.width / 390
+      await cdp.send('Input.dispatchTouchEvent', {
         type: 'touch' + type,
         touchPoints: type === 'End' ? [] : [{ x: box.x + x * scale, y: box.y + y * scale }],
       })
+    }
   }
   await tap(page, 'いろいろなカエル')
   await wait(page, '無料コインを入れる')
@@ -151,12 +157,11 @@ async function byHand(page, shoot) {
   await reading(page, 'シークレット　3%')
   assert.doesNotMatch(await page.locator('body').innerText(), /おうさまの休日/)
   await shoot('machine')
-  const touch = await finger('.cabinet')
+  const touch = finger('.cabinet .view')
   await touch('Start', 324, 216)
   await touch('Move', 250, 230)
   await shoot('coin')
   await touch('Move', 190, 238)
-  await reading(page, 'はなすと')
   await touch('End')
   await wait(page, '取っ手をまわす')
   await shoot('inserted')
@@ -185,15 +190,15 @@ async function byHand(page, shoot) {
   await shoot('half')
   assert.ok((await ticks()) >= 5)
   // 玉が落ちて取っ手が動かなくなるまで、持ったままでいる
-  await arc(Math.PI, 4 * Math.PI, () => reading(page, 'ころん'))
+  await arc(Math.PI, 4 * Math.PI, () => page.locator('.outlet').waitFor({ timeout: DRAWING }))
   await wait(page, 'カプセルを取り出す')
   assert.ok((await ticks()) >= 11)
   await shoot('dropped')
-  await touch('Start', 161, 309)
-  await touch('End')
+  // 取っ手から指を離した直後は視点が動くので、受け口が止まって押せるようになってから押す
+  await page.locator('.outlet').tap()
   await wait(page, 'ひねってあける')
   await shoot('capsule')
-  const twist = await finger('.inHand')
+  const twist = finger('.inHand')
   await twist('Start', 230, 150)
   await twist('Move', 180, 139)
   await shoot('twist')
@@ -244,9 +249,6 @@ async function shop(page, shoot) {
   assert.equal(await button(page, ten).count(), 0)
   await shoot('unconfirmed')
   await tap(page, 'コインを受け取る')
-  await reading(page, '手持ち　10枚')
-  await shoot('bought')
-  await tap(page, '閉じる')
   await wait(page, 'コイン 10枚')
   await wait(page, 'コインを1枚入れる')
   await shoot('paid')

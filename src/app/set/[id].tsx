@@ -10,6 +10,7 @@ import { toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
 import { drawWords } from '@/ui/samples'
+import { buzz } from '@/ui/scene'
 import { canEdit, countOf, NAME_MAX, STANDARD, standing } from '@/ui/sets'
 import { color, size, space } from '@/ui/theme'
 import { Trouble } from '@/ui/Trouble'
@@ -172,8 +173,10 @@ export default function SetScreen() {
       ({ code }: ApiError) => void (failure ??= code),
     )
     setBusy(false)
-    if (now && !canEdit(now)) setSheet(undefined)
-    else setRefusal({ code: failure ?? (now ? undefined : 'machine_unavailable'), unsure: !now })
+    if (now && !canEdit(now)) {
+      buzz('pop')
+      setSheet(undefined)
+    } else setRefusal({ code: failure ?? (now ? undefined : 'machine_unavailable'), unsure: !now })
   }
 
   const cancel = job && (
@@ -208,7 +211,6 @@ export default function SetScreen() {
                     // 書いている間にできた品は、書き終わってから見せる
                     item: item && !(hatching && writing) ? toScene(item, item.words ? `「${item.words}」` : '') : null,
                     secret: !!item?.secret,
-                    onBorn: async () => setBorn(held),
                     capsule: job && {
                       color: machine.color,
                       words: job.words,
@@ -231,6 +233,7 @@ export default function SetScreen() {
                 : 0
             }
             editable={editable}
+            onBorn={async () => setBorn(held)}
             onPaint={async (color) => setDress((now) => now && { ...now, color })}
             onDress={async () => setDress({ name: machine.name, color: machine.color })}
             onPick={async (seat) => setHeld(seat)}

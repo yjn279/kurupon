@@ -132,6 +132,7 @@ function bounds({ k, d, text }: Part): [center: Point, half: Point] {
 export function checkRecipe(data: unknown): asserts data is Recipe {
   if (!matches(RECIPE_SCHEMA, data)) fail('形式')
   const recipe = data as Recipe
+  if (Math.abs(recipe.yaw ?? 0) > LIMITS.angle || Math.abs(recipe.pitch ?? 0) > LIMITS.pitch) fail('撮影角度')
   const { paint, groups, parts } = recipe
   if (
     !within(paint.length, LIMITS.paint) ||
@@ -187,7 +188,6 @@ export function checkRecipe(data: unknown): asserts data is Recipe {
 
   if (recipe.stroke !== undefined && (recipe.touch !== 'press' || recipe.stroke <= 0 || recipe.stroke > LIMITS.stroke))
     fail('押し込み量')
-  if (recipe.touch !== 'rock' && reactions.has('fixed')) fail('固定')
   const pushes = reactions.has('push') || reactions.has('both')
   const lights = reactions.has('light') || reactions.has('both')
   if (

@@ -4,7 +4,7 @@
     "production": {
       "environment": "production",
       "autoIncrement": true,
-      "env": { "APP_ENV": "production" }
+      "env": { "APP_ENV": "production", "APP_VARIANT": "live" }
     }
   }
 }

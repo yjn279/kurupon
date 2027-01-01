@@ -3,43 +3,69 @@
 
 export const INKS = {
   // 白から黒
-  snow: '#ffffff',
-  mist: '#e3e8ef',
-  steel: '#b4bcc8',
-  coal: '#3b4354',
-  ink: '#141931',
+  snow: '#fffdf8',
+  mist: '#e4e4e4',
+  steel: '#bdbdbd',
+  coal: '#44484c',
+  ink: '#24262f',
   // 赤と桃
-  red: '#f5173a',
-  berry: '#b81450',
-  coral: '#ff6f61',
-  pink: '#ff80b8',
-  blush: '#ffc2d0',
+  red: '#f93236',
+  berry: '#c6284c',
+  coral: '#ff785c',
+  pink: '#ff83ab',
+  blush: '#ffbdb7',
   // 橙と黄
-  orange: '#ff782b',
-  apricot: '#ffab7d',
-  yolk: '#ffb000',
-  lemon: '#ffe51a',
-  custard: '#ffd86b',
+  orange: '#f8812e',
+  apricot: '#ffb587',
+  yolk: '#ffaf19',
+  lemon: '#ffd739',
+  custard: '#ffdc74',
   // 緑
-  lime: '#a7e632',
-  leaf: '#6bd146',
-  green: '#0ea35f',
-  pine: '#0b4a44',
-  mint: '#43df9d',
+  lime: '#9cd93b',
+  leaf: '#7ad84e',
+  green: '#21a967',
+  pine: '#154c40',
+  mint: '#4acba6',
   // 青と紫
-  sky: '#31caff',
-  ice: '#b4e4ff',
-  blue: '#193fff',
-  violet: '#8a6cff',
+  sky: '#2abdf0',
+  ice: '#bfdfec',
+  blue: '#2360d6',
+  violet: '#8972dc',
   // 焼き色
-  toast: '#ec9a5e',
-  amber: '#c4580f',
-  cocoa: '#8a5344',
-  caramel: '#8a3410',
+  toast: '#e69f64',
+  amber: '#b85b24',
+  cocoa: '#834729',
+  caramel: '#a74225',
+  // 景品の差し色
+  tan: '#f4ba69',
+  moss: '#419f4e',
+  dew: '#94e4dd',
+  peach: '#f59085',
+  gold: '#ffb92d',
+  rust: '#ce4a2a',
+  coffee: '#613727',
+  ochre: '#ec952a',
+  soup: '#b45626',
+  pork: '#db7950',
+  brick: '#8c281b',
+  tomato: '#e63223',
+  poppy: '#f94b32',
+  crumb: '#fdcb6a',
+  chestnut: '#a36445',
+  cream: '#fff5de',
+  ivory: '#fff9eb',
+  aqua: '#3dc6e6',
+  teal: '#0a8ca0',
+  lagoon: '#17aeb0',
+  jade: '#3cd295',
+  azure: '#2570d6',
+  navy: '#174480',
+  wine: '#72233c',
+  bark: '#b9763f',
 } as const
 
 /** 仕上げ。省くと matte */
-export const FINISHES = ['matte', 'gloss', 'metal', 'clear'] as const
+export const FINISHES = ['matte', 'gloss', 'metal', 'clear', 'glow'] as const
 
 /** [下限, 上限] は両端を含む */
 export const LIMITS = {
@@ -54,6 +80,8 @@ export const LIMITS = {
   coordinate: 150,
   /** 回転の各成分の絶対値（度） */
   angle: 360,
+  /** 見下ろす角度と見上げる角度（度） */
+  pitch: 85,
   /** 押し込む距離の上限 */
   stroke: 24,
   /** 部品の寸法 d のうち長さを表す値 */
@@ -89,7 +117,7 @@ const transform = {
   p: list(number),
   r: list(number),
   rep: list(number),
-  go: oneOf('string', ['push', 'light', 'both', 'fixed']),
+  go: oneOf('string', ['push', 'light', 'both']),
 }
 
 export const RECIPE_SCHEMA = object(
@@ -97,6 +125,8 @@ export const RECIPE_SCHEMA = object(
     v: oneOf('integer', [3]),
     touch: oneOf('string', ['rock', 'hop', 'press', 'flash']),
     stroke: number,
+    yaw: number,
+    pitch: number,
     paint: list(
       object(
         {
@@ -114,7 +144,7 @@ export const RECIPE_SCHEMA = object(
           k: oneOf('string', ['box', 'ball', 'pill', 'cone', 'hoop', 'tube', 'turn', 'cut', 'text']),
           c: string,
           d: list(number),
-          role: oneOf('string', ['body', 'fit', 'print', 'relief']),
+          role: oneOf('string', ['print']),
           g: string,
           text: string,
           ...transform,
@@ -146,7 +176,7 @@ export type Recipe = FromSchema<typeof RECIPE_SCHEMA>
 export type Group = Recipe['groups'][number]
 export type Part = Recipe['parts'][number]
 
-export type Schema =
+type Schema =
   | { readonly type: 'string' | 'integer' | 'number' | 'boolean'; readonly enum?: readonly (string | number)[] }
   | { readonly type: 'array'; readonly items: Schema }
   | {

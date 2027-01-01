@@ -70,7 +70,7 @@ export function standing(machine: Machine, jobs: Job[]): Standing {
   if (standard < STANDARD.min)
     return {
       title: `定番、あと${STANDARD.min - standard}種`,
-      lead: 'そろったら、審査に出せます',
+      lead: 'そろえて審査に通ると、\nみんながまわせます',
     }
   if (jobs.some(isOpen))
     return {

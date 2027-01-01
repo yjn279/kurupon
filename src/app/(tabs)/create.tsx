@@ -13,13 +13,13 @@ import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
 import { useOnce } from '@/ui/reply'
 import { useSession } from '@/ui/session'
-import { brief, MAKES, NAME_MAX } from '@/ui/sets'
+import { brief, MAKES, NAME_MAX, STANDARD } from '@/ui/sets'
 import { Shop, SignIn } from '@/ui/Shop'
 import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { loadWorkshop, useWorkshop } from '@/ui/workshop'
 import { Writer } from '@/ui/Writer'
-import { INKS } from '../../../supabase/functions/_shared/recipe/format.ts'
+import { MACHINE_COLORS } from '@/recipe/machineColors'
 
 /** 自分の機械の並び。1台も無ければ、そのまま1台目を作り始める */
 export default function Create() {
@@ -114,7 +114,7 @@ function Start({
   )
   const [name, setName] = useState(starting.kept?.name ?? '名前はまだない')
   const [text, setText] = useState<string>()
-  const [paint, setPaint] = useState<string>(starting.kept?.paint ?? INKS.orange)
+  const [paint, setPaint] = useState<string>(starting.kept?.paint ?? MACHINE_COLORS.orange)
   const [height, setHeight] = useState(0)
   const [sheet, setSheet] = useState<'sign-in' | 'shop'>()
   /** この画面が見えているか */
@@ -161,7 +161,12 @@ function Start({
           {onBack ? 'つぎは、何色？' : '何色にする？'}
         </Text>
       </View>
-      {!onBack && <Text style={[styles.line, styles.lead]}>書いた言葉が、小さな品になって入ります</Text>}
+      {!onBack && (
+        <Text style={[styles.line, styles.lead]}>
+          書いた言葉が、小さな品になります。{'\n'}
+          {STANDARD.min}つそろえて審査に通ると、みんながまわせます
+        </Text>
+      )}
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
           <PaintStage

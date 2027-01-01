@@ -16,19 +16,19 @@ const RADIAN = Math.PI / 180
 
 type Finish = (typeof FINISHES)[number]
 
-/** 粗さ、金属、つやの膜 */
+/** 粗さ、金属、つやの膜。つやが2の仕上げは、表示の文字のように自分で光る */
 const FINISH: Record<Finish, [rough: number, metal: number, gloss: number]> = {
   matte: [0.46, 0, 0],
   gloss: [0.3, 0, 1],
   metal: [0.24, 1, 0],
   clear: [0.1, 0, 1],
+  glow: [0.3, 0, 2],
 }
 
 /** つや消しの手ざわり。色の id がこの言葉（後ろに数字可）なら、布目、肌の粒、焼き目、短い毛並みが付く */
 const TOUCHES = ['cloth', 'skin', 'bake', 'fur']
 
-// 塗りの4つ目の値。型の合わせ目までの距離のほか、合わせ目なし、光をさえぎらない板、印刷、を表す
-const NO_SEAM = 90
+// 塗りの4つ目の値。光をさえぎらない板と、印刷を見分ける
 const LAMP = 600
 const PRINT = 1000
 
@@ -39,10 +39,10 @@ type Look = {
   color: string
   finish?: Finish
   print?: boolean
+  /** 景品の部品。機械とは別の明かりで描く */
+  prize?: boolean
   /** TOUCHES の何番目か。1から数え、無ければ0 */
   touch?: number
-  /** 前後のまん中に、型の合わせ目が通る */
-  seam?: boolean
   /** 光をさえぎらず、となりに色も映さない */
   lamp?: boolean
   /** 印刷する文字と、その幅と高さ */
@@ -63,15 +63,14 @@ export class Piece extends T.Object3D {
 }
 
 function lookOf(part: Part, { id, ink, finish = 'matte' }: Recipe['paint'][number]): Look {
-  const { k, d, text, role = 'body' } = part
+  const { k, d, text, role } = part
   const print = role === 'print' || k === 'text'
   return {
     color: INKS[ink],
     finish,
     print,
+    prize: true,
     touch: finish === 'matte' && !print ? TOUCHES.indexOf(id.replace(/\d+$/, '')) + 1 : 0,
-    // 型の合わせ目は、丸い本体だけに入る
-    seam: role === 'body' && (k === 'ball' || k === 'pill') && Math.min(d[0], d[1]) >= 13,
     label: text === undefined ? undefined : { text, width: d[0], height: d[1] },
     inside: print || finish === 'clear' ? undefined : inside(part),
   }
@@ -93,7 +92,6 @@ export function toPieces(recipe: Recipe): T.Group {
       if (p) node.position.set(p[0], p[1], p[2])
       if (r) node.rotation.set(r[0] * RADIAN, r[1] * RADIAN, r[2] * RADIAN)
       if (go === 'push' || go === 'both') node.userData.live = 'push'
-      if (go === 'fixed') node.userData.live = 'fixed'
       if (go === 'light' || go === 'both') node.userData.light = true
       parent.add(copy.add(node))
     }
@@ -124,12 +122,16 @@ function lettering({ text, width, height }: NonNullable<Look['label']>) {
   context.font = '800 160px system-ui, sans-serif'
   context.fillStyle = '#fff'
   const size = context.measureText(text)
-  const left = size.actualBoundingBoxLeft + 1
-  const top = size.actualBoundingBoxAscent + 1
+  const left = size.actualBoundingBoxLeft + 4
+  const top = size.actualBoundingBoxAscent + 4
   context.scale(
-    canvas.width / (left + size.actualBoundingBoxRight + 1),
-    canvas.height / (top + size.actualBoundingBoxDescent + 1),
+    canvas.width / (left + size.actualBoundingBoxRight + 4),
+    canvas.height / (top + size.actualBoundingBoxDescent + 4),
   )
+  context.lineWidth = 5
+  context.strokeStyle = '#fff'
+  context.lineJoin = 'round'
+  context.strokeText(text, left, top)
   context.fillText(text, left, top)
   const texture = new T.CanvasTexture(canvas)
   texture.anisotropy = 8
@@ -142,6 +144,8 @@ export type Model = {
   /** 最長の辺 */
   size: number
   silhouette: boolean
+  /** 景品を撮る角度。設計図が省いた分は、撮影台の角度を使う */
+  pose?: Pick<Recipe, 'yaw' | 'pitch'>
   stage: Stage
   /** 光る所の強さ。0〜1 */
   glow: T.IUniform<number>
@@ -229,7 +233,7 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
 
   for (const entry of pieces) {
     const { piece, node, lit } = entry
-    const { finish = 'matte', print, touch = 0, seam, lamp, label } = piece.look
+    const { finish = 'matte', print, touch = 0, lamp, label } = piece.look
     if (silhouette && print) continue
     const { rest, batches } = hostOf(node)
     const geometry = piece.geometry.clone()
@@ -242,7 +246,7 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
     const coat = new Float32Array(count * 4)
     for (let i = 0; i < count; i++) {
       tint.set([color.r, color.g, color.b], i * 3)
-      coat.set([...FINISH[finish], print ? PRINT : lamp ? LAMP : seam ? position.getZ(i) : NO_SEAM], i * 4)
+      coat.set([...FINISH[finish], print ? PRINT : lamp ? LAMP : 0], i * 4)
     }
     geometry.setAttribute('tint', new T.BufferAttribute(tint, 3))
     geometry.setAttribute('coat', new T.BufferAttribute(coat, 4))
@@ -255,7 +259,7 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
       const index = geometry.index!.array
       for (let i = 0; i < index.length; i += 3) [index[i], index[i + 1]] = [index[i + 1], index[i]]
     }
-    const key = JSON.stringify([finish === 'clear', lit, label])
+    const key = JSON.stringify([finish === 'clear', lit, label, piece.look.prize])
     if (!batches.has(key)) batches.set(key, { look: piece.look, lit, list: [] })
     batches.get(key)!.list.push(geometry)
   }
@@ -275,7 +279,7 @@ export function assemble(source: T.Group, { silhouette = false } = {}): Model {
       }
       const material = silhouette
         ? new T.MeshBasicMaterial({ color: new T.Color().setStyle(INKS.ink, T.LinearSRGBColorSpace) })
-        : surfaceMaterial(uniforms, clear)
+        : surfaceMaterial(uniforms, clear, look.prize === true)
       const mesh = new T.Mesh(geometry, material)
       mesh.renderOrder = clear ? 3 : look.label ? 2 : 1
       mesh.frustumCulled = false
@@ -306,20 +310,13 @@ export type Toy = Model & { react: (progress: number) => void }
 
 export function buildToy(recipe: Recipe, options?: { silhouette?: boolean }): Toy {
   const model = assemble(toPieces(recipe), options)
+  // となりの色が映るのは透ける樹脂だけ。無ければ、奥行きだけを撮る
+  model.stage.depthOnly.value = !recipe.paint.some(({ finish }) => finish === 'clear')
   const { object, size, live, glow } = model
-  // 台座があるときは、残りの部品だけを床の中心で揺らす
-  const fixed = live.fixed
-  const rocker = fixed ? new T.Group() : object
-  if (fixed) {
-    for (const part of [...object.children]) {
-      if (!fixed.some((base) => base === part)) rocker.add(part)
-    }
-    object.add(rocker)
-  }
   function react(progress: number) {
     const t = Math.max(0, Math.min(1, progress))
     const strength = t < 1 ? Math.sin(t * Math.PI) : 0
-    if (recipe.touch === 'rock') rocker.rotation.z = 0.16 * Math.cos(3.5 * Math.PI * t) * strength
+    if (recipe.touch === 'rock') object.rotation.z = 0.16 * Math.cos(3.5 * Math.PI * t) * strength
     if (recipe.touch === 'hop') object.position.y = 0.17 * size * 4 * t * (1 - t)
     if (recipe.touch === 'press') {
       for (const { position, userData } of live.push) {
@@ -328,5 +325,5 @@ export function buildToy(recipe: Recipe, options?: { silhouette?: boolean }): To
     }
     if (recipe.touch === 'press' || recipe.touch === 'flash') glow.value = strength
   }
-  return { ...model, react }
+  return { ...model, react, pose: { yaw: recipe.yaw, pitch: recipe.pitch } }
 }

@@ -2,7 +2,7 @@
 
 import type { Recipe } from '@/lib'
 import { color, motion, photoCss, size, space } from '@/ui/theme'
-import type { Common } from './live'
+import { useLive, type Common } from './live'
 import { MACHINE, MachinePicture, Pictures } from './Picture'
 
 const css = `
@@ -22,14 +22,23 @@ type Props = Omit<Common, 'height'> & {
   onPick: (machineId: string) => Promise<void>
 }
 
-export default function MachinesStage({ machines, fontScale, drawing, onPick, onError }: Props) {
+export default function MachinesStage(props: Props) {
+  const { machines, fontScale, drawing, onPick, onError } = props
+  // 高さは中身に合わせるので、持たない
+  const { feel, fail, touched } = useLive({ ...props, height: 0 })
   return (
     <Pictures drawing={drawing} onError={onError}>
       <style>{css}</style>
-      <ul className="machines" style={{ fontSize: size.machine * fontScale }}>
+      <ul className="machines" style={{ fontSize: size.machine * fontScale }} {...touched}>
         {machines.map((machine) => (
           <li key={machine.id}>
-            <button type="button" onClick={() => void onPick(machine.id)}>
+            <button
+              type="button"
+              onClick={() => {
+                feel('soft')
+                void onPick(machine.id).catch(fail)
+              }}
+            >
               <MachinePicture color={machine.color} sample={machine.sample} />
               {machine.name}
               {machine.note && <small className={machine.call ? 'call' : undefined}>{machine.note}</small>}

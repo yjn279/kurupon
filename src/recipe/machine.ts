@@ -1,12 +1,14 @@
 // カプセルトイの機械。5台とも同じ形で、色だけが違う
 import * as T from 'three'
-import { INKS, type Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
+import { MACHINE_COLORS } from './machineColors.ts'
 import { assemble, Piece, toPieces, type Model } from './model.ts'
+import { RADIUS, START } from './pile.ts'
 import { drum, plate, spin, tube, type Point2, type Point3 } from './shapes.ts'
 import type { View } from './studio.ts'
 
 const RADIAN = Math.PI / 180
-const { snow, steel, ink, red } = INKS
+const { snow, steel, ink, red } = MACHINE_COLORS
 /** 取り出し口の奥 */
 const pit = '#0b0e18'
 
@@ -49,7 +51,7 @@ function face(parent: T.Object3D, back: Paint, line: Paint, at: Point3, radius: 
 
 export const COIN_VIEW: View = { yaw: -19, pitch: 11, lens: 9, zoom: 0.92, floor: false }
 export const CAPSULE_VIEW: View = { yaw: 0, pitch: 12, lens: 12, zoom: 0.8 }
-export const marker = (color: string) => ([INKS.blue, red].some((c) => c === color.toLowerCase()) ? snow : ink)
+export const marker = (color: string) => ([MACHINE_COLORS.blue, red].some((c) => c === color.toLowerCase()) ? snow : ink)
 
 export function buildCoin() {
   const root = new T.Group()
@@ -145,7 +147,8 @@ function sample(parent: T.Object3D, recipe: Recipe) {
   )
 }
 
-/** recipe は、窓の台に載せる見本。回す取っ手は live.handle にあり、Z軸の周りに回る */
+/** recipe は、窓の台に載せる見本。playable なら、回す取っ手は live.handle にあって Z軸の周りに回り、
+    窓の中のカプセルは live.pile に START の順で並ぶ */
 export function buildMachine(color: string, recipe: Recipe, playable = false): Model {
   const body = gloss(color)
   const root = new T.Group()
@@ -163,18 +166,14 @@ export function buildMachine(color: string, recipe: Recipe, playable = false): M
   }
   panel(root, matte(snow), [0, 84.4, 14], [97, 3, 84], [1, 0.4])
 
-  // 見本を載せる台と、両脇のカプセル。合わせ目が照明の映り込みにかからない傾きにする
+  // 見本を載せる台と、まわりに積んだカプセル。合わせ目の向きは1個ずつ変える
   panel(root, matte(ink), [0, 86, 26], [58, 4, 40], [1.8, 0.8])
   panel(root, gloss(snow), [0, 89, 26], [61, 3.4, 44], [1.6, 0.9])
-  const capsules: [at: Point3, tilt: number][] = [
-    [[-37.5, 94.6, 24], 40],
-    [[37.5, 94.6, 24], 155],
-    [[-37.5, 114, 20], 178],
-    [[37.5, 114, 20], 247],
-    [[-37, 95, 3], 80],
-    [[37, 95, 3], 10],
-  ]
-  for (const [at, tilt] of capsules) add(root, capsule(body), at, [0, 0, tilt]).scale.setScalar(0.19)
+  START.forEach(({ x, y, z }, i) => {
+    const one = add(root, capsule(body), [x, y, z], [0, 0, i * 137])
+    one.scale.setScalar(RADIUS / 50.4)
+    if (playable) one.userData.live = 'pile'
+  })
   sample(root, recipe)
 
   // 窓枠と、透明の板

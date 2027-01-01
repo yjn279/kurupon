@@ -1,0 +1,93 @@
+name: CI
+
+# 秘密の値は使わない。サーバーは実行機の Docker に立てる手元用で、鍵はその場限りの試験用
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 本番用として確かめる。配らないので版は 0.0.0。両方の版のまとめは npm test が書き出す
+env:
+  APP_VARIANT: live
+  APP_VERSION: 0.0.0
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run server
+      - name: 代役を起動する
+        run: |
+          npm run store > store.log 2>&1 &
+          curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/auth/revoked
+      - run: npm test
+      - name: 失敗の手がかりを出す
+        if: failure()
+        run: |
+          cat store.log
+          docker logs supabase_edge_runtime_kurupon
+
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 操作に使うブラウザーを入れる
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - run: npm run server
+      - name: 代役を起動する
+        run: |
+          npm run store > store.log 2>&1 &
+          curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/auth/revoked
+      - run: npm run demo
+      - name: Web 版を起動する
+        run: |
+          node_modules/.bin/supabase status -o json --agent no |
+            node -e 'const s = JSON.parse(require("fs").readFileSync(0)); console.log(`EXPO_PUBLIC_SUPABASE_URL=${s.API_URL}\nEXPO_PUBLIC_SUPABASE_KEY=${s.PUBLISHABLE_KEY}`)' > .env
+          npx expo start --web > web.log 2>&1 &
+          curl -sf --retry 60 --retry-delay 2 --retry-connrefused http://localhost:8081/status
+      - run: npm run walk
+      - name: 失敗の手がかりを出す
+        if: failure()
+        run: |
+          cat store.log web.log
+          docker logs supabase_edge_runtime_kurupon
+      - name: 画面の画像とログを残す
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: walk
+          path: |
+            dist/walk
+            *.log
+          retention-days: 7

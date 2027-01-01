@@ -13,6 +13,13 @@ const requiredInProduction = [
   'EXPO_PUBLIC_TERMS_START',
 ]
 
+// どちらを作るか。demo はサーバー無しで端末の中だけで動く見本版、live は Supabase につながる本番用
+const variant = process.env.APP_VARIANT
+if (variant !== 'demo' && variant !== 'live')
+  throw new Error(`APP_VARIANT は demo か live にします: ${variant ?? '指定がありません'}`)
+
+if (!process.env.APP_VERSION) throw new Error('APP_VERSION で版を指定します')
+
 if (process.env.APP_ENV === 'production') {
   const missing = requiredInProduction.filter((key) => !process.env[key]?.trim())
   if (missing.length > 0) throw new Error(`本番の設定が足りません: ${missing.join(', ')}`)
@@ -37,13 +44,15 @@ function drawing() {
 const config: ExpoConfig = {
   name: 'くるポン',
   slug: 'kurupon',
-  version: '1.0.0',
+  version: process.env.APP_VERSION,
   scheme: 'kurupon',
   platforms: ['ios', 'web'],
   orientation: 'portrait',
   icon: './assets/icon.png',
   ios: {
-    bundleIdentifier: 'app.kurupon',
+    bundleIdentifier: 'com.yjn279.kurupon',
+    appleTeamId: '54NL57R2BY',
+    buildNumber: process.env.APP_BUILD_NUMBER,
     supportsTablet: false,
     usesAppleSignIn: true,
     config: { usesNonExemptEncryption: false },

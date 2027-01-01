@@ -9,8 +9,6 @@ import { clamp, ease, mount, split, useLive, type Common } from './live'
 export type HandView = {
   item: SceneItem | null
   secret: boolean
-  /** カプセルから品が出た */
-  onBorn: () => Promise<void>
   /** 言葉を渡したカプセル。無ければ、できている品を手に取っている */
   capsule?: {
     color: string
@@ -44,7 +42,7 @@ const OPEN = 27
 const RADIAN = Math.PI / 180
 
 /** 言葉を食べて、かんで、品を出すカプセル。出た品は、そのまま手に取れる */
-export function Hand(props: Common & HandView) {
+export function Hand(props: Common & HandView & { onBorn: () => Promise<void> }) {
   const { capsule, item, reduceMotion, fontScale } = props
   const latest = useRef(props)
   latest.current = props
