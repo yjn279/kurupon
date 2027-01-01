@@ -40,11 +40,7 @@ jobs:
 
   walk:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [play, make, many]
+    timeout-minutes: 30
     env:
       EXPO_PUBLIC_SERVER_URL: http://127.0.0.1:8788
     steps:
@@ -64,12 +60,11 @@ jobs:
         run: |
           npm run server > server.log 2>&1 &
           curl -s -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused "$EXPO_PUBLIC_SERVER_URL"
-      - run: npm run demo
       - name: Web 版を起動する
         run: |
           npx expo start --web > web.log 2>&1 &
           curl -sf --retry 60 --retry-delay 2 --retry-connrefused http://localhost:8081/status
-      - run: npm run walk -- ${{ matrix.part }}
+      - run: npm run walk -- ci
       - name: 失敗の手がかりを出す
         if: failure()
         run: |
@@ -78,7 +73,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: walk-${{ matrix.part }}
+          name: walk
           path: |
             dist/walk
             *.log
