@@ -47,9 +47,8 @@ const back = (page) => button(page, 'もどる').last().tap()
 const say = (page, name) => button(page, name).dispatchEvent('click')
 /** run をして、その依頼の返事が届くまで待つ */
 async function answered(page, path, run) {
-  const response = page.waitForResponse((response) => response.url().endsWith(path))
-  await run()
-  await (await response).finished()
+  const [response] = await Promise.all([page.waitForResponse((response) => response.url().endsWith(path)), run()])
+  await response.finished()
 }
 const itemButton = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}`) })
 const owned = (page, name) => page.locator('.toy:not(.away)').and(itemButton(page, name))
@@ -400,6 +399,8 @@ async function walk(page, shoot) {
   await tab(page, 'まわす')
   await wait(page, new RegExp(name))
   await shoot('live')
+  // 同じサーバーで繰り返し流しても、運営の機械が一覧の1ページ目に残るように、下げる
+  await sql("UPDATE sets SET status = 'closed' WHERE id = ?", machine)
 
   // 11. 退会すると、サーバーにも端末にも前の利用者の物が残らず、新しい匿名で始まる
   const before = await stored(page, 'token')
