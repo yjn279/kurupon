@@ -1,5 +1,5 @@
 import { NativeTabs } from 'expo-router/native-tabs'
-import type { ImageSourcePropType } from 'react-native'
+import { Platform, View, type ImageSourcePropType } from 'react-native'
 import { color } from '@/ui/theme'
 import { useWorkshop } from '@/ui/workshop'
 
@@ -14,7 +14,7 @@ export default function TabsLayout() {
       {dot && <NativeTabs.Trigger.Badge> </NativeTabs.Trigger.Badge>}
     </NativeTabs.Trigger>
   )
-  return (
+  const tabs = (
     <NativeTabs tintColor={color.press} badgeBackgroundColor={color.press}>
       {tab('index', 'まわす', require('@/ui/images/roll.png'))}
       {tab('shelf', 'たな', require('@/ui/images/shelf.png'))}
@@ -22,4 +22,6 @@ export default function TabsLayout() {
       {tab('create', 'つくる', require('@/ui/images/create.png'), news)}
     </NativeTabs>
   )
+  // Web の代わりの表示は、移動を画面の上に重ねるので、その分を空ける
+  return Platform.OS === 'web' ? <View style={{ flex: 1, paddingTop: 64 }}>{tabs}</View> : tabs
 }
