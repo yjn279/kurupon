@@ -499,7 +499,7 @@ returning id, user_id, coins, reason, created_at;
 
 ### 数字
 
-直近の30日。
+直近の30日。読む行が多く、180日分の記録があって利用者1,000人が18,000回回した状態で約82万行、全部の日を読むと約420万行になる（無料の枠は1日500万行）。
 
 ```sql
 select * from daily_numbers where day > date('now', '+9 hours', '-30 days') order by day desc;
