@@ -367,6 +367,8 @@ async function walk(page, shoot) {
     other,
     new Date().toISOString(),
   )
+  // 「こうかん」を開いたままだと、そこで入れ替わりを見せて済みになることがある
+  await page.goto('about:blank')
   await api('/rpc/accept_trade', { id: offers[0].id, give_item_id: give.id, want_item_id: want.id }, partner)
 
   await page.goto(APP)
