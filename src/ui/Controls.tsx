@@ -1,4 +1,5 @@
-import { router } from 'expo-router'
+import { Stack } from 'expo-router'
+import { useHeaderHeight } from 'expo-router/react-navigation'
 import type { ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -42,32 +43,37 @@ export function Button({
   )
 }
 
+/** 下から重ねる1枚。下へ送ると閉じる。通信中は閉じない */
 export function Sheet({
   title,
   children,
   close,
-  afterClose,
   busy,
 }: {
   title: string
   children: ReactNode
   close: () => void
-  afterClose?: ReactNode
   busy?: boolean
 }) {
-  const { bottom, top } = useSafeAreaInsets()
+  const { bottom } = useSafeAreaInsets()
   return (
-    <Modal transparent visible onRequestClose={busy ? undefined : close}>
-      <View style={[styles.shade, { paddingTop: top + space.large }]}>
-        <View style={[styles.sheet, { paddingBottom: bottom + space.medium }]}>
-          <ScrollView contentContainerStyle={{ gap: space.medium }}>
-            <Text style={styles.title}>{title}</Text>
-            {children}
-            <Button label="閉じる" primary={!!afterClose} onPress={close} disabled={busy} />
-            {afterClose}
-          </ScrollView>
-        </View>
-      </View>
+    <Modal
+      visible
+      animationType="slide"
+      presentationStyle="pageSheet"
+      allowSwipeDismissal={!busy}
+      onRequestClose={() => {
+        if (!busy) close()
+      }}
+    >
+      <ScrollView
+        style={styles.sheet}
+        contentContainerStyle={[styles.page, { paddingBottom: bottom + space.medium }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={styles.title}>{title}</Text>
+        {children}
+      </ScrollView>
     </Modal>
   )
 }
@@ -86,36 +92,33 @@ export const BackButton = ({ onPress }: { onPress: () => void }) => (
   </Pressable>
 )
 
-const leave = () => (router.canGoBack() ? router.back() : router.replace('/'))
-
+/** 上に標準の帯（戻る、画面名、tools）がある画面。onBack は、画面の中で一段戻る所で渡す */
 export function Screen({
   title,
   tools,
   reading,
-  onBack = leave,
+  onBack,
   children,
 }: {
   title: string
   tools?: ReactNode
-  /** 長い文章。画面名の下に線を引き、中身を画面の下端まで流す */
+  /** 長い文章。中身を画面の下端まで流す */
   reading?: boolean
   onBack?: () => void
   children: ReactNode
 }) {
-  const { bottom, top } = useSafeAreaInsets()
+  const { bottom } = useSafeAreaInsets()
+  const top = useHeaderHeight()
   return (
-    <View
-      style={{
-        flex: 1,
-        paddingTop: Math.max(space.side, top),
-        paddingBottom: reading ? 0 : Math.max(space.medium, bottom),
-      }}
-    >
-      <View style={[styles.header, reading && styles.line]}>
-        <BackButton onPress={onBack} />
-        <Text style={styles.name}>{title}</Text>
-        {tools}
-      </View>
+    <View style={{ flex: 1, paddingTop: top, paddingBottom: reading ? 0 : Math.max(space.medium, bottom) }}>
+      <Stack.Screen
+        options={{
+          title,
+          headerBackVisible: !onBack,
+          headerLeft: onBack && (() => <BackButton onPress={onBack} />),
+          headerRight: tools ? () => <View style={styles.tools}>{tools}</View> : undefined,
+        }}
+      />
       {children}
     </View>
   )
@@ -142,9 +145,8 @@ const styles = StyleSheet.create({
   waiting: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.large },
   shadow: { width: 120, height: 34, borderRadius: 60, backgroundColor: color.line },
   phrases: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingRight: space.side },
-  line: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: color.line },
-  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: 4 },
+  tools: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.small },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   chevron: {
     width: 13,
     height: 13,
@@ -153,16 +155,8 @@ const styles = StyleSheet.create({
     borderColor: color.ink,
     transform: [{ rotate: '45deg' }],
   },
-  name: { flex: 1, fontWeight: '700', color: color.ink, fontSize: size.screen },
-  shade: { flex: 1, backgroundColor: color.shade, justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: color.ground,
-    padding: space.side,
-    paddingTop: space.large,
-    borderTopLeftRadius: space.large,
-    borderTopRightRadius: space.large,
-    maxHeight: '100%',
-  },
+  sheet: { flex: 1, backgroundColor: color.ground },
+  page: { gap: space.medium, padding: space.side, paddingTop: space.large },
   title: { ...words.body, fontSize: size.title, letterSpacing: -1, marginBottom: space.small, fontWeight: '700' },
   button: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', padding: space.small },
   main: { minHeight: size.button, borderRadius: size.button / 2, backgroundColor: color.press },

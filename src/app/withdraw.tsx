@@ -1,4 +1,4 @@
-import { useNavigation } from 'expo-router'
+import { Stack, useNavigation } from 'expo-router'
 import { CommonActions, type NavigationProp } from 'expo-router/react-navigation'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -84,6 +84,8 @@ export default function Withdraw() {
   if (step === 'deleted') {
     return (
       <View style={styles.result}>
+        {/* 退会した後は、戻れない */}
+        <Stack.Screen options={{ headerShown: false, gestureEnabled: false }} />
         <Text accessibilityRole="alert" style={words.body}>
           退会しました。{'\n'}最初の画面は、まだ読み込めていません。
         </Text>

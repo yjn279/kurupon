@@ -37,7 +37,7 @@ export function SignIn({ close, onSignedIn }: { close: () => void; onSignedIn: (
     }
   }
   return (
-    <Sheet title={left ? '引き継げない品があります' : '一度だけ、本登録'} close={signed.current ? enter : close} busy={busy}>
+    <Sheet title={left ? '引き継げない品があります' : '一度だけ、本登録'} close={close} busy={busy || signed.current}>
       {left ? (
         <Phrases
           parts={[

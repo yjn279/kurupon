@@ -1,49 +1,51 @@
 import { useState } from 'react'
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Screen, words } from './Controls'
+import { Screen, Sheet, words } from './Controls'
 import { pages, type PageId } from './legal'
 import { useSession } from './session'
 import { color, size, space } from './theme'
 
-/** 規約などの文書1つ */
-export function LegalPage({ id, onBack }: { id: PageId; onBack?: () => void }) {
-  const { tell } = useSession()
+/** 規約などの文書1つの画面 */
+export function LegalPage({ id }: { id: PageId }) {
   const { bottom } = useSafeAreaInsets()
-  const { width, fontScale } = useWindowDimensions()
-  const { title, sections } = pages.find((page) => page.id === id)!
-  const wide = width - 48 - space.side - space.small >= title.length * size.screen * fontScale
   return (
-    <Screen reading title={wide ? title : title.replace('に基づく', '\nに基づく')} onBack={onBack}>
+    <Screen reading title={pages.find((page) => page.id === id)!.title}>
       <ScrollView contentContainerStyle={[reading.page, { paddingBottom: bottom + space.large }]}>
-        {sections.map(({ title, text, mail }) => (
-          <View key={title} style={reading.section}>
-            <Text style={reading.heading}>{title}</Text>
-            {mail ? (
-              <Text
-                selectable
-                accessibilityRole="link"
-                onPress={() => Linking.openURL('mailto:' + text).catch(() => tell('メールを開けませんでした。'))}
-                style={[reading.text, styles.mail]}
-              >
-                {text}
-              </Text>
-            ) : (
-              <Text selectable style={reading.text}>
-                {text}
-              </Text>
-            )}
-          </View>
-        ))}
+        <Sections id={id} />
       </ScrollView>
     </Screen>
   )
 }
 
+function Sections({ id }: { id: PageId }) {
+  const { tell } = useSession()
+  return pages
+    .find((page) => page.id === id)!
+    .sections.map(({ title, text, mail }) => (
+      <View key={title} style={reading.section}>
+        <Text style={reading.heading}>{title}</Text>
+        {mail ? (
+          <Text
+            selectable
+            accessibilityRole="link"
+            onPress={() => Linking.openURL('mailto:' + text).catch(() => tell('メールを開けませんでした。'))}
+            style={[reading.text, styles.mail]}
+          >
+            {text}
+          </Text>
+        ) : (
+          <Text selectable style={reading.text}>
+            {text}
+          </Text>
+        )}
+      </View>
+    ))
+}
+
 /** 買う前や本登録の前に、文書を開く。読み終えると元の案内に戻る */
 export function LegalLinks({ note, ids }: { note?: string; ids: PageId[] }) {
   const [open, setOpen] = useState<PageId>()
-  const close = () => setOpen(undefined)
   return (
     <View>
       {note && <Text style={words.note}>{note}</Text>}
@@ -62,11 +64,11 @@ export function LegalLinks({ note, ids }: { note?: string; ids: PageId[] }) {
           ))}
       </View>
       {open && (
-        <Modal onRequestClose={close}>
-          <View style={styles.sheet}>
-            <LegalPage id={open} onBack={close} />
+        <Sheet title={pages.find((page) => page.id === open)!.title} close={() => setOpen(undefined)}>
+          <View style={styles.text}>
+            <Sections id={open} />
           </View>
-        </Modal>
+        </Sheet>
       )}
     </View>
   )
@@ -83,5 +85,5 @@ const styles = StyleSheet.create({
   mail: { color: color.press, fontWeight: '600', paddingVertical: space.medium, marginVertical: -space.medium },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   link: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.medium },
-  sheet: { flex: 1, backgroundColor: color.ground },
+  text: { gap: space.large },
 })

@@ -43,7 +43,6 @@ export function MachineMenu({ id }: { id: string }) {
         <Sheet
           title={mode === 'block' ? 'ブロックしますか？' : 'この機械について'}
           busy={busy}
-          afterClose={mode === 'reported' && block}
           close={() => setMode(undefined)}
         >
           {mode === 'block' ? (
@@ -53,9 +52,12 @@ export function MachineMenu({ id }: { id: string }) {
               <Button label="ブロックする" primary onPress={submit} disabled={busy} />
             </>
           ) : mode === 'reported' ? (
-            <Text style={words.body} accessibilityRole="alert">
-              通報を受け取りました。
-            </Text>
+            <>
+              <Text style={words.body} accessibilityRole="alert">
+                通報を受け取りました。
+              </Text>
+              {block}
+            </>
           ) : (
             <>
               <Button label="この機械を通報" disabled={busy} onPress={submit} />
