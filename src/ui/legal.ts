@@ -115,7 +115,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
     sections: [
       {
         title: '利用者の確認',
-        text: 'アプリの利用者番号、Appleでサインインしたときの識別番号とメールアドレス、ログインしたときのIPアドレスと端末の種類を記録します。本人の確認、持ち物の引き継ぎ、ログインの管理に使います。',
+        text: 'アプリの利用者番号と、AppleでサインインしたときのAppleの識別番号を記録します。本人の確認、持ち物の引き継ぎ、ログインの管理に使います。IPアドレスは、回数の制限と接続の記録に使います。',
       },
       {
         title: '購入と遊びの記録',
@@ -137,7 +137,7 @@ export const pages: { id: PageId; title: string; sections: Section[] }[] = [
       },
       {
         title: '情報の送り先',
-        text: 'サーバーにはSupabaseを使い、アプリの記録を保存します。サインインと購入はAppleが扱います。購入時は取引と結びつけるため、購入の番号をAppleに渡します。',
+        text: 'サーバーにはCloudflareを使い、アプリの記録を保存します。サインインと購入はAppleが扱います。購入時は取引と結びつけるため、購入の番号をAppleに渡します。',
       },
       {
         title: '利用状況と広告',
