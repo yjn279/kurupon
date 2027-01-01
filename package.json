@@ -41,6 +41,7 @@
     "@peculiar/x509": "3.1.1",
     "@types/react": "~19.3.0",
     "@types/three": "~0.188.0",
+    "jose": "6.3.1",
     "reflect-metadata": "0.2.2",
     "supabase": "3.8.0",
     "typescript": "~6.0.3",

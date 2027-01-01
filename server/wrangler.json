@@ -3,6 +3,7 @@
   "main": "index.ts",
   "compatibility_date": "2026-12-01",
   "send_metrics": false,
+  "vars": { "APPLE_BUNDLE_ID": "com.yjn279.kurupon", "APPLE_ID_URL": "https://appleid.apple.com" },
   "durable_objects": { "bindings": [{ "name": "MAIN", "class_name": "Main" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Main"] }],
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],

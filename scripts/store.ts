@@ -1,9 +1,20 @@
 // @peculiar/x509 より先に読み込む
 import 'reflect-metadata'
 import * as x509 from '@peculiar/x509'
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
+import {
+  createHash,
+  createHmac,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomUUID,
+  sign,
+  verify,
+  type KeyObject,
+} from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Recipe } from '../supabase/functions/_shared/recipe/format.ts'
@@ -160,11 +171,59 @@ export function notificationPayload(
   }
 }
 
+// identity token に署名する鍵。起動ごとに作る
+let identityKeys: { publicKey: KeyObject; privateKey: KeyObject } | undefined
+const identityKey = () => (identityKeys ??= generateKeyPairSync('rsa', { modulusLength: 2048 }))
+const IDENTITY_KID = 'TESTIDENTITY'
+
+/**
+ * Apple が端末に返すのと同じ形の identity token。claims で中身を差し替え、値が undefined の項目は入れない。
+ * alg が none か HS256 の物と、別の鍵で署名した物も作れる
+ */
+export function identityToken(
+  claims: Record<string, unknown>,
+  { key = identityKey().privateKey, alg = 'RS256', kid = IDENTITY_KID } = {},
+) {
+  const now = Math.floor(Date.now() / 1000)
+  const payload = { iss: 'https://appleid.apple.com', aud: BUNDLE_ID, iat: now, exp: now + 600, ...claims }
+  const input = `${base64url({ alg, kid })}.${base64url(payload)}`
+  const publicPem = () => identityKey().publicKey.export({ format: 'pem', type: 'spki' })
+  const signature =
+    alg === 'none'
+      ? ''
+      : alg === 'HS256'
+        ? createHmac('sha256', publicPem()).update(input).digest('base64url')
+        : sign('sha256', Buffer.from(input), key).toString('base64url')
+  return `${input}.${signature}`
+}
+
+const held = new Map<string, () => Promise<void>>()
+
+/** 次に release するまで、その受け口の返事を止める。arrived は依頼が届くと終わる */
+export function hold(route: 'GET /auth/keys' | 'POST /auth/token' | 'POST /auth/revoke') {
+  const arrived = Promise.withResolvers<void>()
+  const released = Promise.withResolvers<void>()
+  held.set(route, () => {
+    arrived.resolve()
+    return released.promise
+  })
+  return {
+    arrived: arrived.promise,
+    release: () => {
+      held.delete(route)
+      released.resolve()
+    },
+  }
+}
+
+/** Sign in with Apple の秘密鍵。Supabase の手元の起動はファイルの鍵、startStore はその場で作る鍵 */
+let signInKey = () => testPki().signInKey
+
 // Apple の認可の受け口に届く client_secret を確かめる
 function checkClient(form: URLSearchParams) {
   const [header, claims, signature] = (form.get('client_secret') ?? '').split('.')
   const decode = (part: string) => JSON.parse(Buffer.from(part, 'base64url').toString())
-  const key = { key: createPublicKey(testPki().signInKey), dsaEncoding: 'ieee-p1363' as const }
+  const key = { key: createPublicKey(signInKey()), dsaEncoding: 'ieee-p1363' as const }
   if (!signature || !verify('sha256', Buffer.from(`${header}.${claims}`), key, Buffer.from(signature, 'base64url'))) {
     throw new Refused('client_secret の署名')
   }
@@ -348,6 +407,7 @@ async function messages(body: string, request: IncomingMessage) {
   }
 }
 
+// GET /auth/keys は Apple の公開鍵（JWKS）と同じ形。POST /identity { sub, nonce } → { identityToken }
 // POST /transaction { productId, appAccountToken } → { transaction }
 // POST /notification { notificationType, transaction } → { signedPayload }
 // POST /auth/token、/auth/revoke は Apple と同じ形。認可コードに [交換失敗] か [取消失敗] があれば、そこで断る
@@ -358,6 +418,11 @@ async function messages(body: string, request: IncomingMessage) {
 // [重なり]、[空の題材]、[長い題材] は決まりに合わない題材、[一席混雑] は2席目の題材に [一度混雑] を付ける。STOP_REASONS の印があればその stop_reason、[混雑] は 529、[切断] は接続を切り、[無応答] は答えず、[遅い] は1.5秒待って答える
 // GET /v1/messages → 受け取った依頼の本文
 const routes: Record<string, (body: string, request: IncomingMessage) => object | Promise<object>> = {
+  'GET /auth/keys': () => {
+    const jwk = identityKey().publicKey.export({ format: 'jwk' })
+    return { keys: [{ ...jwk, kid: IDENTITY_KID, alg: 'RS256', use: 'sig' }] }
+  },
+  'POST /identity': (body) => ({ identityToken: identityToken(JSON.parse(body)) }),
   'POST /v1/messages': messages,
   'GET /v1/messages': () => asked,
   'POST /transaction': (body) => {
@@ -390,20 +455,45 @@ const routes: Record<string, (body: string, request: IncomingMessage) => object 
   'GET /auth/revoked': () => revoked,
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  // Edge Function のコンテナからも届くように、全部の接続元で待つ
+const createStore = () =>
   createServer(async (request, response) => {
     response.setHeader('Access-Control-Allow-Origin', '*')
     response.setHeader('Access-Control-Allow-Headers', 'content-type')
     if (request.method === 'OPTIONS') return void response.end()
-    const route = routes[`${request.method} ${request.url}`]
+    const key = `${request.method} ${request.url}`
+    const route = routes[key]
     if (!route) return void response.writeHead(404).end()
     try {
-      const result = await route(Buffer.concat(await request.toArray()).toString(), request)
+      const body = Buffer.concat(await request.toArray()).toString()
+      await held.get(key)?.()
+      const result = await route(body, request)
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
     } catch (error) {
       console.error(error)
       response.writeHead(error instanceof Refused ? error.status : 500).end(String(error))
     }
-  }).listen(PORT, () => console.log(`代役: http://127.0.0.1:${PORT}`))
+  })
+
+/** 代役を空いている番地で起動する。vars は、手元の workerd のサーバーが代役を Apple として使う設定 */
+export async function startStore() {
+  const key = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    .privateKey.export({ format: 'pem', type: 'pkcs8' })
+    .toString()
+  signInKey = () => key
+  const server = createStore()
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  return {
+    url,
+    vars: { APPLE_ID_URL: url, APPLE_TEAM_ID: TEAM_ID, APPLE_KEY_ID: KEY_ID, APPLE_PRIVATE_KEY: key },
+    close: () => {
+      server.closeAllConnections()
+      server.close()
+    },
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // Edge Function のコンテナからも届くように、全部の接続元で待つ
+  createStore().listen(PORT, () => console.log(`代役: http://127.0.0.1:${PORT}`))
 }

@@ -13,6 +13,7 @@ import {
   rejects,
   server,
   sql,
+  store,
   tokenHash,
 } from './helpers.ts'
 
@@ -50,7 +51,7 @@ test('トークンが無いか形が違えば sign_in_required、知らない入
 })
 
 test('同じ回線の匿名の開始は、回数を超えると rate_limited', async (t) => {
-  const limited = await startServer({ limit: 3 })
+  const limited = await startServer({ vars: store.vars, limit: 3 })
   t.after(() => limited.close())
   const start = () => post('/auth/anonymous', { url: limited.url })
   // 数え直しの区切りをまたいでも、8回のうちに制限にかかる

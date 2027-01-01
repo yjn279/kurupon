@@ -1,9 +1,12 @@
-// 手元のサーバーを、固定の番地（PORT で変える）に起動する。起動のたびに空の状態から始まる
+// 手元のサーバーと Apple の代役を起動する。サーバーは固定の番地（PORT で変える）で、起動のたびに空の状態から始まる
 import { createServer, request } from 'node:http'
+import { startStore } from './store.ts'
 import { startServer } from './workerd.ts'
 
 const port = Number(process.env.PORT ?? 8788)
-const server = await startServer()
+const store = await startStore()
+console.log(`代役: ${store.url}`)
+const server = await startServer({ vars: store.vars })
 
 // workerd の番地は選べないので、固定の番地からそのまま取り次ぐ
 const front = createServer((incoming, outgoing) => {

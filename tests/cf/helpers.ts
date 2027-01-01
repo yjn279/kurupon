@@ -1,11 +1,16 @@
-// 試験のファイルごとに、空のサーバーを1つ起動する。呼び出しは HTTP、前提づくりと確かめは SQL
+// 試験のファイルごとに、空のサーバーと Apple の代役を1つずつ起動する。呼び出しは HTTP、前提づくりと確かめは SQL
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { after } from 'node:test'
+import { startStore } from '../../scripts/store.ts'
 import { startServer } from '../../scripts/workerd.ts'
 
-export const server = await startServer()
-after(() => server.close())
+export const store = await startStore()
+export const server = await startServer({ vars: store.vars })
+after(async () => {
+  await server.close()
+  store.close()
+})
 export const sql = server.sql
 
 export const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -20,7 +25,9 @@ export async function post(
     headers: { ...(token && { Authorization: `Bearer ${token}` }), ...headers },
     body: body && JSON.stringify(body),
   })
-  return { status: response.status, data: await response.json() }
+  // サーバーの失敗（500）の返事は JSON でない
+  const json = response.headers.get('Content-Type')?.includes('json')
+  return { status: response.status, data: json ? await response.json() : await response.text() }
 }
 
 export type User = { id: string; token: string }
@@ -33,11 +40,16 @@ export async function anonymousUser(): Promise<User> {
 }
 
 /** 本登録の利用者。Apple の確認を通さず、番号を直接入れる */
-export async function registeredUser(): Promise<User> {
+export async function registeredUser(): Promise<User & { sub: string }> {
   const user = await anonymousUser()
-  await sql('UPDATE users SET apple_sub = ? WHERE id = ?', randomUUID(), user.id)
-  return user
+  const sub = randomUUID()
+  await sql('UPDATE users SET apple_sub = ? WHERE id = ?', sub, user.id)
+  return { ...user, sub }
 }
+
+/** 退会。本登録の利用者は、Apple の認可コードを付ける。代役は # より前を Apple の利用者番号にする */
+export const deleteAccount = (user: User, authorizationCode?: string) =>
+  post('/account/delete', { token: user.token, body: { authorizationCode } })
 
 export async function giveCoins(user: User, count: number) {
   const paid = new Date().toISOString()
