@@ -42,7 +42,11 @@ const button = (page, name) => page.getByRole('button', { name, exact: typeof na
 const tap = (page, name) => button(page, name).tap()
 const wait = (page, name) => button(page, name).waitFor()
 const tab = (page, name) => page.getByRole('tab', { name }).tap()
-const back = (page) => button(page, 'もどる').last().tap()
+// Web 版の「もどる」は、上の帯ではリンク、画面の中ではボタン
+const back = (page) => {
+  const named = { name: /^もどる/ }
+  return page.getByRole('button', named).or(page.getByRole('link', named)).last().tap()
+}
 /** 読み上げにだけ出ているボタンを、読み上げから操作するように押す */
 const say = (page, name) => button(page, name).dispatchEvent('click')
 /** run をして、その依頼の返事が届くまで待つ */
