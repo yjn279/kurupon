@@ -65,7 +65,8 @@ const css =
   stageCss +
   `
 /* 品は、枠の外の名前やボタンの所まで動いても切れない。全部が入りきらない大きな文字のときだけ、画面ごと送る */
-.play.held { position:relative; display:grid; grid-template:minmax(min-content,1fr) minmax(220px, min(100vw, 440px)) auto / 100%; justify-items:center; overflow:hidden auto }
+/* 低い画面では、上下の言葉が収まるように、中の絵を小さくする */
+.play.held { position:relative; display:grid; grid-template:minmax(min-content,1fr) minmax(140px, min(100vw, 440px)) auto / 100%; justify-items:center; overflow:hidden auto }
 .play.hand { position:absolute; inset:0 }
 .held .foot { position:relative; background:none }
 .play .question { max-width:480px; display:flex; flex-direction:column; justify-content:center; min-height:2.6em; padding:${space.small}px ${space.side}px; font-weight:850; line-height:1.3 }
