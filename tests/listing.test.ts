@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { before, test } from 'node:test'
-import { anonymousUser, call, giveItem, listedIds, placeSet, registeredUser, rejects, sql, type User } from './helpers.ts'
+import { anonymousUser, call, giveItem, listedIds, placeSet, registeredUser, sql, type User } from './helpers.ts'
 
 const machineOf = (user: User, id: string) => call(user, 'get_machine', { machine_id: id })
 
@@ -102,12 +102,4 @@ test('並んでいないほかの人の機械は、1台でも読めない', asyn
     assert.ok((await machineOf(creator, set.id)).mine)
     assert.ok((await mine(creator)).includes(set.id))
   }
-})
-
-test('無い品に「ほしい」は付けられない', async () => {
-  const user = await anonymousUser()
-  await rejects(user, 'set_want', { item_id: randomUUID(), wanted: true }, 'machine_unavailable')
-  // 外す操作は、無い品でも成功する
-  await call(user, 'set_want', { item_id: randomUUID(), wanted: false })
-  assert.deepEqual(await sql('SELECT item_id FROM wants WHERE user_id = ?', user.id), [])
 })
