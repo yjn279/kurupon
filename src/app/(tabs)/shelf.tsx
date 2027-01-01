@@ -19,7 +19,7 @@ async function read() {
 
 /** 集めた品の棚 */
 export default function Shelf() {
-  const { top } = useSafeAreaInsets()
+  const { top, bottom } = useSafeAreaInsets()
   const [height, setHeight] = useState(0)
   const { data, load, scene, trouble, notice, setNotice } = useLoaded(read)
   const swapped = useSwapped(data?.trades, load, setNotice)
@@ -34,7 +34,7 @@ export default function Shelf() {
     ? machines.filter(({ official, status }) => official && status === 'live').slice(0, 1)
     : machines.filter(({ items }) => items.some((item) => item.owned))
   return (
-    <View style={{ flex: 1, paddingTop: top + space.medium }}>
+    <View style={{ flex: 1, paddingTop: top + space.medium, paddingBottom: bottom }}>
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
           <ItemsStage

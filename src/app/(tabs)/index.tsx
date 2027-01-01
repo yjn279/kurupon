@@ -35,7 +35,7 @@ function Chips({ chips, chosen }: { chips: { name: string; on: boolean; press: (
 
 /** 機械の並び */
 export default function Machines() {
-  const { top } = useSafeAreaInsets()
+  const { top, bottom } = useSafeAreaInsets()
   const { refreshMe } = useSession()
   const [height, setHeight] = useState(0)
   /** 選んだラベル。無ければ、すべて */
@@ -83,7 +83,7 @@ export default function Machines() {
   const small = labels.filter(({ parent }) => parent !== null && parent === big)
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, paddingBottom: bottom }}>
       <View style={[styles.head, { paddingTop: top + space.medium }]}>
         <View style={styles.row}>
           <Pressable

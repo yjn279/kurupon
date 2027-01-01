@@ -31,7 +31,7 @@ const words = {
 
 /** 交換の一覧。左があなたの出す品、右がもらう品 */
 export default function Trades() {
-  const { top } = useSafeAreaInsets()
+  const { top, bottom } = useSafeAreaInsets()
   const { me, tell } = useSession()
   const [picked, setPicked] = useState<Trade>()
   const [step, setStep] = useState<keyof typeof words>('ask')
@@ -96,7 +96,7 @@ export default function Trades() {
   const mine = trades?.filter(({ mine }) => mine) ?? []
   const others = trades?.filter(({ mine, canAccept }) => !mine && !canAccept) ?? []
   return (
-    <View style={{ flex: 1, paddingTop: top + space.medium }}>
+    <View style={{ flex: 1, paddingTop: top + space.medium, paddingBottom: bottom }}>
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {trades && height > 0 && (
           <TradesStage

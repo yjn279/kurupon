@@ -31,6 +31,7 @@ export const size = {
   note: 13,
   /** 押す帯の高さ */
   button: 56,
+  /** 下の移動の高さのめやす。知らせを、その上に置く */
   tabBar: 62,
 }
 
