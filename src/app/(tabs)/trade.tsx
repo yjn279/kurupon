@@ -1,15 +1,17 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { acceptTrade, ApiError, cancelTrade, listTrades, nicknameText, replyLost, type Trade } from '@/lib'
 import TradesStage from '@/scenes/TradesStage'
+import { Quit } from '@/ui/Controls'
+import { Glass } from '@/ui/Glass'
 import { farewell, getting, giving, toScene, wished } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
 import { useSwapped } from '@/ui/swapped'
-import { space } from '@/ui/theme'
+import { color, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
 /** 応じる前、返事待ち、返事が届かず送り直す前 */
@@ -34,6 +36,8 @@ export default function Trades() {
   const { top, bottom } = useSafeAreaInsets()
   const { me, tell } = useSession()
   const [picked, setPicked] = useState<Trade>()
+  /** 取り消すかを確かめている、自分の募集 */
+  const [dropping, setDropping] = useState<string>()
   const [step, setStep] = useState<keyof typeof words>('ask')
   /** サインインの案内を出した理由。済んだら、その続きへ進む */
   const [signIn, setSignIn] = useState<'accept' | 'friends'>()
@@ -131,8 +135,7 @@ export default function Trades() {
               setStep('ask')
               setPicked(trades.find((trade) => trade.id === id))
             }}
-            onCancel={cancel}
-            onFriends={async () => (me.anonymous ? setSignIn('friends') : router.push('/friends'))}
+            onCancel={async (id) => setDropping(id)}
             onShelf={async () => router.navigate('/shelf')}
             {...(swapped ?? {
               swap: picked && {
@@ -150,6 +153,30 @@ export default function Trades() {
           />
         )}
       </View>
+      {trades && !picked && !swapped && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="友だち"
+          style={[styles.friends, { top: top + space.small }]}
+          onPress={() => (me.anonymous ? setSignIn('friends') : router.push('/friends'))}
+        >
+          <Glass style={styles.round}>
+            <Person small />
+            <Person />
+          </Glass>
+        </Pressable>
+      )}
+      {dropping && (
+        <Quit
+          title="募集を、取り消しますか？"
+          action="取り消す"
+          close={() => setDropping(undefined)}
+          onQuit={() => {
+            setDropping(undefined)
+            void cancel(dropping)
+          }}
+        />
+      )}
       {signIn && (
         <SignIn
           close={() => setSignIn(undefined)}
@@ -165,6 +192,14 @@ export default function Trades() {
   )
 }
 
+/** 友だちの印の、頭と肩 */
+const Person = ({ small }: { small?: boolean }) => (
+  <View style={[styles.person, small && { transform: [{ scale: 0.8 }], marginRight: -3 }]}>
+    <View style={styles.head} />
+    <View style={styles.shoulders} />
+  </View>
+)
+
 const from = ({ nickname }: Trade) => (nickname ? nicknameText(nickname) : undefined)
 
 /** 同じ組み合わせは、いちばん古い1つにまとめ、件数を添える */
@@ -176,3 +211,11 @@ function bundle(trades: Trade[]) {
   }
   return [...bundles.values()]
 }
+
+const styles = StyleSheet.create({
+  friends: { position: 'absolute', right: space.side },
+  round: { width: 44, height: 44, borderRadius: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  person: { alignItems: 'center', gap: 2 },
+  head: { width: 9, height: 9, borderRadius: 5, backgroundColor: color.ink },
+  shoulders: { width: 15, height: 8, borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundColor: color.ink },
+})
