@@ -1,44 +1,58 @@
-// 並んでいる機械が3000台の時の一覧（サーバー）。ほかの試験の一覧と時間が変わるので、npm test とは別に流す
+// 並んでいる機械が3000台の時の一覧（サーバー）と、読んだ行の数
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { after, test } from 'node:test'
-import { anonymousUser, call, execute, listedIds, registeredUser, sql, type User } from './helpers.ts'
+import { before, test } from 'node:test'
+import { anonymousUser, call, listedIds, registeredUser, server, sql, type User } from './helpers.ts'
 
 const tag = randomUUID().slice(0, 8)
-const blocked = (await registeredUser()).id
+const newId = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2)
+  || '-8' || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`
+let ours: Map<string, number>
 
 // 運営の品の設計図を使う。10台ずつ作った日時を同じにして、番号だけで続きが決まる所を作る。
-// 番号が3で割れる機械は、ある1人が作った物。2で割れる機械は「ごはんと麺」と「おやつ」
-execute(`
-  with made as (
-    insert into public.sets (creator_id, name, color, capsule_color, shape, status, created_at)
-    select case when n % 3 = 0 then '${blocked}'::uuid end, '${tag}-' || n, '#193fff', '#193fff', 'box', 'live',
-      timestamptz '2020-01-01' + (n / 10) * interval '1.000001 second'
-    from generate_series(1, 3000) n
-    returning id, name
+// 番号が3で割れる機械は、ある1人が作った物。2で割れる機械は「ごはんと麺」と「おやつ」。
+// ファイルの先頭で失敗すると後片付けが走らず workerd が残るので、入れるのは before で行う
+before(async () => {
+  const blocked = (await registeredUser()).id
+  await sql(
+    `WITH RECURSIVE made(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM made WHERE n < 3000)
+     INSERT INTO sets (id, creator_id, name, color, capsule_color, shape, status, created_at)
+     SELECT ${newId}, CASE WHEN n % 3 = 0 THEN ? END, ? || '-' || n, '#193fff', '#193fff', 'box', 'live',
+       strftime('%Y-%m-%dT%H:%M:%fZ', 1577836800 + (n / 10) * 1.001, 'unixepoch')
+     FROM made`,
+    blocked,
+    tag,
   )
-  insert into public.items (set_id, position, name, recipe)
-  select made.id, 1, 'しな', official.recipe
-  from made
-  join (
-    select recipe, row_number() over (order by id) - 1 as k from public.items
-    where set_id::text like '00000000-0000-4000-8000-%'
-  ) official on official.k = split_part(made.name, '-', 2)::int % 35
-`)
-execute(`
-  insert into public.set_labels (set_id, label_id)
-  select s.id, l from public.sets s, unnest(array[12, 13]) l
-  where s.name like '${tag}-%' and split_part(s.name, '-', 2)::int % 2 = 0
-`)
-// 本番と同じく、表の大きさを分かった上で問い合わせを組み立てさせる
-execute('analyze public.sets, public.items, public.set_labels')
-after(() => execute(`delete from public.sets where name like '${tag}-%'`))
+  await sql(
+    `INSERT INTO items (id, set_id, position, name, recipe)
+     SELECT ${newId}, s.id, 1, 'しな', official.recipe
+     FROM sets s
+     JOIN (
+       SELECT recipe, row_number() OVER (ORDER BY id) - 1 AS k FROM items
+       WHERE set_id GLOB '00000000-0000-4000-8000-*'
+     ) official ON official.k = CAST(substr(s.name, 10) AS INTEGER) % 35
+     WHERE s.name GLOB ?`,
+    `${tag}-*`,
+  )
+  await sql(
+    `INSERT INTO set_labels (set_id, label_id)
+     SELECT s.id, l.id FROM sets s JOIN labels l ON l.id IN (12, 13)
+     WHERE s.name GLOB ? AND CAST(substr(s.name, 10) AS INTEGER) % 2 = 0`,
+    `${tag}-*`,
+  )
+  const rows = await sql<{ id: string; n: number }>(
+    'SELECT id, CAST(substr(name, 10) AS INTEGER) AS n FROM sets WHERE name GLOB ?',
+    `${tag}-*`,
+  )
+  ours = new Map(rows.map(({ id, n }) => [id, n]))
+})
 
-const ours = new Map(
-  sql<{ id: string; n: number }>(
-    `select id, split_part(name, '-', 2)::int as n from public.sets where name like '${tag}-%'`,
-  ).map(({ id, n }) => [id, Number(n)]),
-)
+/** サーバーが記録した、直前の呼び出しが読んだ行の数 */
+const rowsRead = (rpc: string): number =>
+  server
+    .logs()
+    .flatMap((line) => (line.startsWith('{"rpc"') ? [JSON.parse(line)] : []))
+    .findLast((line) => line.rpc === rpc).rowsRead
 
 /** 1回の呼び出しを確かめる。24台以下、300KB以下、1秒以内 */
 async function page(user: User, args: object) {
@@ -93,4 +107,29 @@ test('手元の機械は、3000台あっても少ないまま', async () => {
   const machines = await call<any[]>(user, 'my_machines')
   console.log(`my_machines ${machines.length}台 ${Math.round(performance.now() - started)}ミリ秒`)
   assert.ok(machines.length <= 25, `${machines.length}台`)
+})
+
+test('一覧の返事ごとに読んだ行の数。最初のページは機械の数に比例し、続きは比例しない', async () => {
+  const user = await anonymousUser()
+  const read = async (rpc: string, args: object = {}) => {
+    const answer = await call(user, rpc, args)
+    const rows = rowsRead(rpc)
+    console.log(`${rpc} ${JSON.stringify(args)} ${rows}行`)
+    return { answer, rows }
+  }
+  const [{ total }] = await sql<{ total: number }>("SELECT count(*) AS total FROM sets WHERE status = 'live'")
+  const first = await read('list_machines')
+  const second = await read('list_machines', { after: first.answer.next })
+  const labelled = await read('list_machines', { label: 12 })
+  await read('list_machines', { label: 12, after: labelled.answer.next })
+  // 最後のページは、いちばん古い物の少し手前から
+  const [oldest] = await sql<{ id: string; created_at: string }>(
+    'SELECT id, created_at FROM sets ORDER BY created_at, id DESC LIMIT 1 OFFSET 30',
+  )
+  const last = await read('list_machines', {
+    after: { at: oldest.created_at.replace('Z', '+00:00'), id: oldest.id },
+  })
+  await read('my_machines')
+  assert.ok(first.rows <= total * 12, `${first.rows}行`)
+  for (const { rows } of [second, last]) assert.ok(rows < 1000, `${rows}行`)
 })

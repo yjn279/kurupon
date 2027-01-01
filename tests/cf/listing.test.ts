@@ -1,38 +1,31 @@
 // 一覧、1台、手元に関わる機械の、返す物と見える決まり（サーバー）
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { after, test } from 'node:test'
-import {
-  admin,
-  anonymousUser,
-  call,
-  execute,
-  giveItem,
-  listedIds,
-  machineOf,
-  placeSet,
-  registeredUser,
-  type User,
-} from './helpers.ts'
+import { before, test } from 'node:test'
+import { anonymousUser, call, giveItem, listedIds, placeSet, registeredUser, sql, type User } from './helpers.ts'
 
-// ほかの試験が使わないラベルで数える。大分類と、その下の小分類2つ
+const machineOf = (user: User, id: string) => call(user, 'get_machine', { machine_id: id })
+
+// このファイルで足したラベルで数える。大分類と、その下の小分類2つ
 const tag = randomUUID().slice(0, 8)
 const label = async (parent: number | null, name: string) => {
-  const { data, error } = await admin.from('labels').insert({ parent_id: parent, name, position: 99 }).select('id').single()
-  assert.ifError(error)
-  return data!.id as number
+  const [{ id }] = await sql<{ id: number }>(
+    'INSERT INTO labels (parent_id, name, position) VALUES (?, ?, 99) RETURNING id',
+    parent,
+    name,
+  )
+  return id
 }
-const big = await label(null, `大${tag}`)
-const [left, right] = [await label(big, `左${tag}`), await label(big, `右${tag}`)]
-after(() => {
-  execute(`delete from public.set_labels where label_id in (${left}, ${right})`)
-  execute(`delete from public.labels where id in (${left}, ${right})`)
-  execute(`delete from public.labels where id = ${big}`)
+let big: number, left: number, right: number
+// ファイルの先頭で失敗すると後片付けが走らず workerd が残るので、足すのは before で行う
+before(async () => {
+  big = await label(null, `大${tag}`)
+  ;[left, right] = [await label(big, `左${tag}`), await label(big, `右${tag}`)]
 })
 
 async function labelled(labels: number[], creator?: User) {
   const set = await placeSet({ creator })
-  assert.ifError((await admin.from('set_labels').insert(labels.map((label_id) => ({ set_id: set.id, label_id })))).error)
+  for (const id of labels) await sql('INSERT INTO set_labels (set_id, label_id) VALUES (?, ?)', set.id, id)
   return set
 }
 const counts = async (user: User) => {
@@ -83,7 +76,7 @@ test('手元の機械は、新しい24台より古くても、品を持つか「
   const user = await anonymousUser()
   const old = async () => {
     const set = await placeSet()
-    assert.ifError((await admin.from('sets').update({ created_at: '2001-01-01T00:00:00Z' }).eq('id', set.id)).error)
+    await sql('UPDATE sets SET created_at = ? WHERE id = ?', '2001-01-01T00:00:00.000Z', set.id)
     return set
   }
   const [wanted, held, neither] = [await old(), await old(), await old()]

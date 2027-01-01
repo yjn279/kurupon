@@ -22,6 +22,8 @@ export async function startServer({ limit = 1_000_000 } = {}) {
     /** Durable Object の中で SQL を実行し、行を返す */
     sql: <Row = Record<string, unknown>>(query: string, ...values: (string | number | null)[]) =>
       storage.exec(query, ...values) as Promise<Row[]>,
+    /** サーバーが console.log に書いた行 */
+    logs: () => server.getLogs().map(({ message }) => message),
     /** 保存した中身を残して、Durable Object を起動し直す */
     restart: () => worker.evictDurableObject('MAIN', { name: 'main' }),
     close: () => server.close(),
