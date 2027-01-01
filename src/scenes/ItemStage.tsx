@@ -73,11 +73,14 @@ const css =
 .play .aside { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; min-height:${size.button + space.large}px; padding:0 ${space.side}px }
 .play .explain { padding-bottom:${space.large}px; word-break:keep-all; overflow-wrap:anywhere; animation:appear ${motion.appear}ms }
 .hand .question > span, .hand .explain { animation-delay:${motion.quick}ms; animation-fill-mode:backwards }
-.play .next { position:relative; width:64px; height:64px; border-radius:50% }
+.play .next { position:relative; grid-column:3; justify-self:center; align-self:start; display:flex; flex-direction:column; align-items:center; line-height:1.2 }
+.next i { width:9px; height:9px; margin:3px 0 4px; border-left:3px solid ${color.free}; border-top:3px solid ${color.free}; rotate:45deg }
+.next div { position:relative; width:64px; height:64px }
 .next canvas { will-change:transform }
-.play .next span { position:absolute; left:100%; top:50%; translate:0 -50%; padding-left:${space.small}px; white-space:nowrap; color:${color.quiet} }
+.next span { white-space:nowrap }
 /* 次の硬貨と、たなへ引く所を置く帯。閉じている間も同じ高さにして、カプセルの位置を変えない */
-.play .band { height:116px; display:flex; flex-direction:column; align-items:center; justify-content:space-between }
+.play .band { height:116px; width:100%; display:grid; grid-template-columns:minmax(64px,1fr) minmax(0,auto) minmax(64px,1fr); align-items:end }
+.band .pull { grid-column:2 }
 .play .foot:has(.band) .aside { min-height:2.8em; justify-content:center }
 `
 
@@ -870,10 +873,7 @@ export default function ItemStage(props: Props) {
             {...mark}
             fontSize={Math.min(size.note * fontScale, 18)}
             linger={mark.leaving ? 0 : LINGER}
-            onGone={() => {
-              guide.current.gone = true
-              setMark(null)
-            }}
+            onGone={() => (guide.current.gone = true)}
           />
         )}
       </div>
@@ -955,7 +955,10 @@ function NextCoin({
   }
   return (
     <div className="grasp next" onPointerDown={grab}>
-      <canvas ref={canvas} />
+      <i />
+      <div>
+        <canvas ref={canvas} />
+      </div>
       <span style={{ fontSize }}>もう一度</span>
     </div>
   )

@@ -8,7 +8,8 @@ const FAR = 40
 const TAP = 5
 
 const css = `
-.pull { display:flex; flex-direction:column; align-items:center; padding:0 ${space.large}px; min-height:44px; justify-content:center; color:${color.press}; font-weight:700; touch-action:none; cursor:grab; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; transition:translate ${motion.rise}ms }
+.pull { display:flex; flex-direction:column; align-items:center; padding:0 ${space.small}px; min-height:44px; justify-content:center; word-break:keep-all; color:${color.quiet}; font-weight:700; touch-action:none; cursor:grab; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; transition:translate ${motion.rise}ms }
+.pull::before { content:''; width:38px; height:5px; margin-bottom:6px; border-radius:3px; background:${color.line} }
 .pull i { width:10px; height:10px; margin-top:-2px; border-right:3px solid; border-bottom:3px solid; rotate:45deg }
 `
 
