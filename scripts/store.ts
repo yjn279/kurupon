@@ -382,7 +382,6 @@ async function messages(body: string, request: IncomingMessage) {
 
 // GET /auth/keys は Apple の公開鍵（JWKS）と同じ形。POST /identity { sub, nonce } → { identityToken }
 // POST /transaction { productId, appAccountToken } → { transaction }
-// POST /notification { notificationType, transaction } → { signedPayload }
 // POST /auth/token、/auth/revoke は Apple と同じ形。認可コードに [交換失敗] か [取消失敗] があれば、そこで断る
 // /auth/token の id_token の sub は、認可コードの # より前
 // GET /auth/revoked → 取り消したトークン
@@ -401,10 +400,6 @@ const routes: Record<string, (body: string, request: IncomingMessage) => object 
   'POST /transaction': (body) => {
     const { productId, appAccountToken } = JSON.parse(body)
     return { transaction: signJws(transactionPayload({ productId, appAccountToken })) }
-  },
-  'POST /notification': (body) => {
-    const { notificationType, transaction } = JSON.parse(body)
-    return { signedPayload: signJws(notificationPayload(notificationType, transaction)) }
   },
   'POST /auth/token': (body) => {
     const form = new URLSearchParams(body)

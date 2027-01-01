@@ -17,7 +17,6 @@ import {
   placeSet,
   post,
   registeredUser,
-  rejects,
   server,
   sql,
   store,
