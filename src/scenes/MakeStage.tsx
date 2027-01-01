@@ -39,6 +39,8 @@ type Props = Common & {
   onPaint: (change: Partial<Look>) => Promise<void>
   /** 名前と色と形を直す */
   onDress: () => Promise<void>
+  /** 機械の絵を押してまわす。並んでいる機械だけ */
+  onSpin?: () => Promise<void>
   onPick: (seatId: string) => Promise<void>
   /** 品を消す。直せる機械の、並びの品だけ */
   onRemove: (itemId: string) => Promise<void>
@@ -52,7 +54,9 @@ const css =
   `
 @keyframes munch { 0%, 62%, 100% { transform:none } 70% { transform:translateY(-4px) rotate(-7deg) } 78% { transform:rotate(6deg) } 86% { transform:translateY(-3px) rotate(-5deg) } 94% { transform:rotate(3deg) } }
 .play .shopfront { display:flex; align-items:center; width:100%; padding:0 ${space.side}px 0 ${space.small}px; text-align:left }
-.shopfront .photo { flex:0 1 ${MACHINE}px; width:45% }
+.shopfront > .photo, .shopfront > .spin { flex:0 1 ${MACHINE}px; width:45% }
+.play .shopfront .spin { padding:0; text-align:center }
+.spin .photo { width:100% }
 .shopfront > div { flex:1; min-width:0; word-break:keep-all }
 .play h1 { margin:0; white-space:pre-line; font-weight:700; line-height:1.3; letter-spacing:-1px }
 .play .shopfront p { margin:0; padding:${space.small}px 0 0; white-space:pre-line }
@@ -67,7 +71,7 @@ const css =
 .play .remove { position:absolute; top:0; right:0; width:44px; height:44px; padding:0 }
 .remove span { display:block; width:24px; height:24px; margin:auto; border:2px solid ${color.line}; border-radius:50%; background:${color.white}; color:${color.quiet}; font-size:18px; font-weight:400; line-height:19px }
 .wide .seats li { width:33.33% }
-.play .wide .shopfront .photo { flex-basis:32% }
+.play .wide .shopfront > .photo, .play .wide .shopfront > .spin { flex-basis:32% }
 .play .wide .message, .play .wide .odds { padding-block:4px }
 .play .wide .shopfront p { padding-top:0 }
 .play .seat { width:100%; padding:0 6px ${space.small}px; color:${color.ink}; font-size:inherit; font-weight:600; letter-spacing:-.04em }
@@ -100,10 +104,17 @@ export default function MakeStage(props: Props) {
           ) : (
             <section className={fontScale > 1.1 ? 'wide' : undefined} style={{ fontSize: size.note * fontScale }}>
               <div className="shopfront">
-                <MachinePicture look={props.look} sample={sample} />
+                {props.onSpin ? (
+                  <button className="spin" aria-label="この機械をまわす" onClick={() => tap(props.onSpin!())}>
+                    <MachinePicture look={props.look} sample={sample} />
+                    タップでまわす
+                  </button>
+                ) : (
+                  <MachinePicture look={props.look} sample={sample} />
+                )}
                 <div>
                   {/* 機械の横に収まる大きさにとどめる */}
-                  <h1 style={{ fontSize: size.title }}>{title}</h1>
+                  <h1 style={{ fontSize: `min(${size.title}px, 7.4vw)` }}>{title}</h1>
                   <p>{lead}</p>
                   {editable && (
                     <button style={{ fontSize: size.machine * fontScale }} onClick={() => tap(props.onDress())}>

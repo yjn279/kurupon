@@ -7,7 +7,7 @@ import { BLANK } from '@/recipe/blank'
 import { randomLook } from '@/recipe/looks'
 import MachinesStage from '@/scenes/MachinesStage'
 import PaintStage from '@/scenes/PaintStage'
-import { BackButton, Button, Waiting, words } from '@/ui/Controls'
+import { BackButton, Button, Name, Waiting, words } from '@/ui/Controls'
 import { Earnings } from '@/ui/Earnings'
 import { yen } from '@/ui/format'
 import { useLoaded } from '@/ui/loaded'
@@ -56,8 +56,8 @@ export default function Create() {
     )
   }
   return (
-    <View style={{ flex: 1, paddingBottom: bottom }}>
-      <ScrollView contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: space.large }}>
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: bottom + space.large }}>
         <View style={[styles.row, styles.head]}>
           <Text style={styles.title}>うちの機械</Text>
           <Pressable accessibilityRole="button" style={styles.earned} onPress={() => setEarnings(true)}>
@@ -82,10 +82,16 @@ export default function Create() {
           }))}
           onPick={async (id) => router.push({ pathname: '/set/[id]', params: { id } })}
         />
+        {/* 並びの最後の、空の台 */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="もう1台つくる"
+          style={({ pressed }) => [styles.vacant, pressed && { opacity: 0.76 }]}
+          onPress={() => setStarting(true)}
+        >
+          <Text style={styles.plus}>＋</Text>
+        </Pressable>
       </ScrollView>
-      <View style={styles.foot}>
-        <Button primary label="もう1台つくる" onPress={() => setStarting(true)} />
-      </View>
       {earnings && <Earnings close={() => setEarnings(false)} />}
       {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
@@ -156,7 +162,7 @@ function Start({
   }
   return (
     <View style={{ flex: 1, paddingTop: top + space.medium, paddingBottom: bottom }}>
-      <View style={[styles.row, { paddingRight: space.side, paddingLeft: onBack ? 4 : space.side }]}>
+      <View style={[styles.row, styles.start]}>
         {onBack && <BackButton onPress={onBack} />}
         <Text style={styles.title}>{onBack ? 'つぎは、どんなの？' : 'どんな機械にする？'}</Text>
       </View>
@@ -166,6 +172,8 @@ function Start({
           {STANDARD.min}つそろえて審査に通ると、みんながまわせます
         </Text>
       )}
+      {/* 送った後は、結果が分かるまで変えられない */}
+      <Name value={name} disabled={!!starting.kept} onPress={() => setText(name)} />
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
           <PaintStage
@@ -181,7 +189,6 @@ function Start({
         )}
       </View>
       <View style={styles.foot}>
-        <Button label={`${name}　なおす`} disabled={!!starting.kept} onPress={() => setText(name)} />
         <Text style={[words.note, styles.price]}>
           {starting.unsure
             ? (starting.error ? messages[starting.error.code] : '返事が、届いていません。') +
@@ -232,8 +239,21 @@ function Start({
 const styles = StyleSheet.create({
   head: { paddingHorizontal: space.side, paddingBottom: space.medium },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
-  title: { flexGrow: 1, color: color.ink, fontSize: size.title, fontWeight: '700', letterSpacing: -1 },
+  title: { flexGrow: 1, flexShrink: 1, color: color.ink, fontSize: size.title, fontWeight: '700', letterSpacing: -1 },
+  start: { justifyContent: 'flex-start', gap: space.medium, paddingHorizontal: space.side },
   lead: { paddingHorizontal: space.side, paddingTop: space.small },
+  vacant: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 160,
+    height: 96,
+    borderRadius: 80,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: color.line,
+  },
+  plus: { color: color.press, fontSize: 34 },
   line: { color: color.ink, fontSize: size.note, fontWeight: '600' },
   earned: { flexDirection: 'row', alignItems: 'center', gap: space.small, minHeight: 44 },
   chevron: {
