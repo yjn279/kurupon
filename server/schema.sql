@@ -101,7 +101,7 @@ CREATE TABLE capsules (
 -- 同じ日の同じ番号の無料は、1人1つ
 CREATE UNIQUE INDEX capsules_free ON capsules (pulled_by, free_on, free_no) WHERE free_on IS NOT NULL;
 CREATE INDEX capsules_puller ON capsules (pulled_by);
-CREATE INDEX capsules_owner ON capsules (owner_id);
+CREATE INDEX capsules_owner ON capsules (owner_id, item_id);
 CREATE INDEX capsules_item ON capsules (item_id);
 
 CREATE TABLE purchases (
@@ -204,6 +204,18 @@ CREATE TABLE friendships (
   CHECK (user_id <> friend_id)
 ) STRICT;
 CREATE INDEX friendships_friend ON friendships (friend_id);
+
+-- ブロックと同じ取引で、自分の募集のうち相手の機械の品を含む物を取り消し、両向きの友だちを解く
+CREATE TRIGGER blocks_cleanup AFTER INSERT ON blocks BEGIN
+  DELETE FROM trades WHERE offered_by = new.user_id AND completed_at IS NULL AND EXISTS (
+    SELECT 1 FROM capsules c, items i, sets s
+    WHERE c.id = trades.capsule_id AND i.id IN (c.item_id, trades.want_item_id) AND s.id = i.set_id
+      AND s.creator_id = new.creator_id
+  );
+  DELETE FROM friendships
+  WHERE (user_id = new.user_id AND friend_id = new.creator_id)
+    OR (user_id = new.creator_id AND friend_id = new.user_id);
+END;
 
 INSERT INTO labels (id, parent_id, position, name) VALUES
   (1, null, 1, 'いきもの'),
