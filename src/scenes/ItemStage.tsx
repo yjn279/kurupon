@@ -926,7 +926,7 @@ export default function ItemStage(props: Props) {
                 </Pull>
                 {props.onAgain && (
                   <NextCoin
-                    fontSize={Math.min(size.note * fontScale, 16)}
+                    fontSize={Math.min(size.note * fontScale, 15)}
                     onNext={() => void props.onAgain!().catch(fail)}
                     onError={fail}
                   />
