@@ -136,9 +136,7 @@ export default function Withdraw() {
               {data.rows.length > 0 && (
                 <Phrases
                   parts={[
-                    ...data.rows.map(
-                      ({ label, amount }, i) => label + amount + (i < data.rows.length - 1 ? '、' : 'は'),
-                    ),
+                    ...data.rows.map(({ label, amount }, i) => label + amount + (i < data.rows.length - 1 ? '、' : 'は')),
                     '戻りません。',
                   ]}
                 />
