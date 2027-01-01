@@ -1,10 +1,12 @@
 import { DurableObject } from 'cloudflare:workers'
 import { deleteUser, issueNonce, signIn } from './account.ts'
+import { checkApp, refuse, verifySigned, verifyTransaction } from './apple.ts'
 import { appleKeys, revokeAppleSignIn, verifyIdentity } from './apple-id.ts'
 import { invalid, object } from './args.ts'
 import { newToken, sessionUser, startAnonymous, tokenHash, type User } from './auth.ts'
 import { migrate } from './db.ts'
 import { ApiError } from './errors.ts'
+import { confirmPurchase, refundPurchase } from './purchases.ts'
 import { rpc } from './rpc/index.ts'
 
 /** データと処理の全部を持つ、1個だけの Durable Object */
@@ -32,6 +34,8 @@ export class Main extends DurableObject<Env> {
       if (pathname === '/auth/nonce') return this.nonce(request)
       if (pathname === '/auth/apple') return this.signInWithApple(request)
       if (pathname === '/account/delete') return this.deleteAccount(request)
+      if (pathname === '/purchases/confirm') return this.confirmTransaction(request)
+      if (pathname === '/apple/notifications') return this.appleNotification(request)
       if (pathname.startsWith('/rpc/')) return this.call(request, pathname.slice('/rpc/'.length))
     }
     throw new ApiError('not_found', 404)
@@ -80,6 +84,35 @@ export class Main extends DurableObject<Env> {
     return {}
   }
 
+  /** ログインは要らない。取引は、署名と購入の番号で購入の行に結びつく */
+  private async confirmTransaction(request: Request) {
+    const { transaction } = await signedBody(request)
+    const verified = await verifyTransaction(this.env, transaction)
+    this.ctx.storage.transactionSync(() =>
+      confirmPurchase(this.ctx.storage.sql, verified, new Date().toISOString()),
+    )
+    return {}
+  }
+
+  /** App Store の通知。反映するのは返金と返金の取り消しで、ほかの種類は受け取るだけ */
+  private async appleNotification(request: Request) {
+    const { signedPayload } = await signedBody(request)
+    const { notificationType, data, signedDate } = await verifySigned(this.env, signedPayload)
+    if (notificationType !== 'REFUND' && notificationType !== 'REFUND_REVERSED') return {}
+
+    const claims = (data ?? {}) as Record<string, unknown>
+    checkApp(this.env, claims)
+    const verified = await verifyTransaction(this.env, claims.signedTransactionInfo)
+    const notice = {
+      refunded: notificationType === 'REFUND',
+      signedAt: new Date(signedDate as number).toISOString(),
+    }
+    this.ctx.storage.transactionSync(() =>
+      refundPurchase(this.ctx.storage.sql, verified, notice, new Date().toISOString()),
+    )
+    return {}
+  }
+
   private async call(request: Request, name: string) {
     const hashed = await tokenHash(request)
     const args = parse(await request.text())
@@ -102,6 +135,15 @@ export class Main extends DurableObject<Env> {
     const total = (key: 'rowsRead' | 'rowsWritten') => cursors.reduce((sum, cursor) => sum + cursor[key], 0)
     console.log(JSON.stringify({ rpc: name, rowsRead: total('rowsRead'), rowsWritten: total('rowsWritten') }))
     return result
+  }
+}
+
+/** 署名つきの文字列を運ぶ本文。読めない本文は、検証できない物 */
+async function signedBody(request: Request): Promise<Record<string, unknown>> {
+  try {
+    return Object(JSON.parse(await request.text()))
+  } catch (cause) {
+    throw refuse(`本文が JSON でない ${cause}`)
   }
 }
 

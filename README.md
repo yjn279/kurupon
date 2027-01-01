@@ -199,7 +199,7 @@ eas submit --platform ios
 
 ## Cloudflare のサーバー
 
-`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、Apple でサインイン、匿名の持ち物の引き継ぎ、退会、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロックを持つ。アプリがつながるのは Supabase のサーバー。
+`server/` は、Cloudflare Workers と、SQLite を持つ Durable Object 1個で動くサーバー。匿名の開始とトークンの確かめ、Apple でサインイン、匿名の持ち物の引き継ぎ、退会、残高と無料の回数、機械の一覧と中身、回して開ける操作、「ほしい」の印、通報とブロック、コインの購入と返金を持つ。アプリがつながるのは Supabase のサーバー。
 
 手元では Docker も Cloudflare のサインインも要らない。
 
@@ -209,6 +209,8 @@ npm run test:cf     # 試験。ファイルごとに自分のサーバーを起�
 ```
 
 サインインと退会に使う設定は、バンドル ID と Apple の接続先が `server/wrangler.json`、秘密の値が `APPLE_TEAM_ID`、`APPLE_KEY_ID`、`APPLE_PRIVATE_KEY`（`npx wrangler secret put <名前> --config server/wrangler.json` で入れる）。
+
+購入の取引と通知は、`server/wrangler.json` の `APPLE_ROOT_CERTS`（信頼するルート。Apple Root CA - G3 の DER を base64 にした公開の値）につながる署名だけを受け付ける。アプリは `POST /purchases/confirm` に `{ transaction }` を送り、App Store の通知（本番と Sandbox）の送り先は `/apple/notifications`。検証できない物は 400、ほかの失敗は 500 で、Apple は 500 の通知を送り直す。
 
 ### 費用
 
