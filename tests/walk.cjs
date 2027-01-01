@@ -155,7 +155,7 @@ async function turning(browser, page, shoot, errors) {
   }
 }
 
-/** 作る側の始まり。無料の回で棚に品を1個持ち、本登録して、コインを9枚持つ。買えると、買う所は閉じる */
+/** 作る側の始まり。無料の回で棚に品を1個持つ。「つくる」はコインが足りないので、買う画面で本登録して買い、12枚持つ。買えると、買う所は閉じる */
 async function register(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(URL)
@@ -168,9 +168,14 @@ async function register(page) {
   await tap(page, 'たなへ')
   await tab(page, 'まわす')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  for (let coins = 0; coins < 9; coins++) {
+  await tab(page, 'つくる')
+  await tap(page, 'コインを買う')
+  await tap(page, 'Appleでサインイン')
+  await tap(page, '1枚　100円')
+  await reading(page, '手持ち　1枚（あと2枚）')
+  await tab(page, 'まわす')
+  for (let coins = 1; coins < 12; coins++) {
     await tap(page, `コイン ${coins}枚`)
-    if (!coins) await tap(page, 'Appleでサインイン')
     await tap(page, '1枚　100円')
     await wait(page, `コイン ${coins + 1}枚`)
   }
@@ -684,7 +689,7 @@ async function create(page, shoot, errors) {
   await chosen(page, ['まるやね', '赤', '黄'])
   await drawn(page, '.painted .photo, .shapes .photo')
   await shoot('make-start')
-  await tap(page, '無料ではじめる')
+  await tap(page, 'コイン3枚ではじめる')
   // 始めた機械はテーマから書ける。1品ずつ作る入口は、空いた席
   await reading(page, 'どんな1台に？')
   const machine = new global.URL(page.url()).pathname.split('/').at(-1)
@@ -868,7 +873,7 @@ async function review(page, shoot, machine) {
   await tab(page, 'つくる')
 }
 
-/** 2台目はコイン3枚。始まったか分からないまま戻り、もう一度始めても、3枚で1台 */
+/** もう1台もコイン3枚。始まったか分からないまま戻り、もう一度始めても、3枚で1台 */
 async function second(page, shoot) {
   await tap(page, 'もう1台つくる')
   await reading(page, 'コイン3枚（300円）')

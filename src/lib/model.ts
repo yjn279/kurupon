@@ -5,7 +5,7 @@ import type { Recipe } from '../../supabase/functions/_shared/recipe/format.ts'
 export type { Recipe, Slot }
 
 export const COIN_YEN = 100
-/** 2台目からの、セットを作る値段 */
+/** セットを作る値段 */
 export const SET_COINS = 3
 export const MONTHLY_LIMIT_YEN = 10000
 export const CREATOR_YEN = 40
@@ -109,8 +109,6 @@ export type Me = {
   stamps: number
   /** 今月あと何円分のコインを買えるか */
   coinYenLeft: number
-  /** 次に新しく作るセットに要る枚数 */
-  nextSetCoins: 0 | typeof SET_COINS
   /** 収益の合計 */
   earnedYen: number
   /** まだ申請していない額 */

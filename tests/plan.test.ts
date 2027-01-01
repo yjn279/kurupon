@@ -97,6 +97,7 @@ test('見本版は、同じ決まりで題材を決め、品を同時に作れ�
   } as unknown as Parameters<typeof createApi>[0]
   let app = createApi(platform)
   await app.signInWithApple()
+  await app.buyCoins(10)
   const set = 'set'
   await app.startSet(set, '風呂', { color: '#193fff', capsuleColor: '#193fff', shape: 'box' })
   const machine = async () => (await app.getMachine(set))!

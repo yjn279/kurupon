@@ -43,7 +43,6 @@ as $$
     'anonymous', (auth.jwt() ->> 'is_anonymous')::boolean,
     'coins', public.coin_balance(auth.uid()),
     'coinYenLeft', public.coin_yen_left(auth.uid()),
-    'nextSetCoins', public.next_set_coins(auth.uid()),
     'earnedYen', public.earned_yen(auth.uid()),
     'payableYen', public.payable_yen(auth.uid())
   ) || public.free_state(auth.uid())

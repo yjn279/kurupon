@@ -80,7 +80,7 @@ as $$
 declare
   uid uuid := auth.uid();
   creator uuid;
-  cost int;
+  cost constant int := 3;
 begin
   if (auth.jwt() ->> 'is_anonymous')::boolean then
     raise exception 'sign_in_required';
@@ -102,9 +102,7 @@ begin
   if not public.valid_set_label(name, color, capsule_color, shape) then
     raise exception 'invalid_set';
   end if;
-  cost := public.next_set_coins(uid);
-  -- 返金で残高がマイナスでも、無料の1台目は作れる
-  if cost > 0 and public.coin_balance(uid) < cost then
+  if public.coin_balance(uid) < cost then
     raise exception 'not_enough_coins';
   end if;
   insert into public.sets (id, creator_id, name, color, capsule_color, shape, paid_coins)
