@@ -423,14 +423,6 @@ test('動いた姿と alt は、休みの中心から最長辺の1.5倍まで', 
   }
 })
 
-test('見本版の設計図は、すべて通る', () => {
-  const seed = JSON.parse(readFileSync('src/lib/demo/demo-seed.json', 'utf8'))
-  const found: unknown[] = []
-  JSON.stringify(seed, (key, value) => (key === 'recipe' && found.push(value), value))
-  assert.ok(found.length > 35)
-  found.forEach(checkRecipe)
-})
-
 test('仕掛けの先頭の組が印刷だけでも、影で組んで動かせる', () => {
   const data: Recipe = {
     v: 3,

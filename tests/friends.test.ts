@@ -14,6 +14,7 @@ import {
   sql,
   type User,
 } from './helpers.ts'
+import { readCode } from '../src/lib/model.ts'
 
 type Nickname = { first: number; second: number; number: number }
 const profile = (user: User) => call<{ nickname: Nickname }>(user, 'my_profile')
@@ -305,4 +306,10 @@ test('言葉の組や全部の呼び名に空きが無ければ nickname_full �
     'nickname_full',
   )
   assert.deepEqual(await sql('SELECT id FROM trades WHERE offered_by = ?', newcomer.id), [])
+})
+
+test('合言葉は、貼り付けた文や全角からも読み取る', () => {
+  assert.equal(readCode('くるポンの合言葉は KAERU234 です。「こうかん」の「友だち」に入れてね。'), 'KAERU234')
+  assert.equal(readCode(' ｋａｅｒｕ２３４ '), 'KAERU234')
+  assert.equal(readCode('みじかい'), 'みじかい')
 })

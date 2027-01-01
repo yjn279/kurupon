@@ -9,9 +9,8 @@ on:
 permissions:
   contents: read
 
-# 本番用として確かめる。配らないので版は 0.0.0。両方の版のまとめは npm test が書き出す
+# 配らないので版は 0.0.0
 env:
-  APP_VARIANT: live
   APP_VERSION: 0.0.0
   WRANGLER_SEND_METRICS: false
 

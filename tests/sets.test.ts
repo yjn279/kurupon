@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { DESIGNS } from '../scripts/store.ts'
-import seed from '../src/lib/demo/demo-seed.json' with { type: 'json' }
 import {
   aiRequests,
   anonymousUser,
@@ -340,11 +339,5 @@ test('小分類の無い品は数えず、同じラベルを複数の機械に�
     await sql('UPDATE items SET label_id = 25 WHERE id = ?', set.items[0].id)
     await call(user, 'submit_set', { machine_id: set.id })
     assert.deepEqual(await labelsOn(set.id), [25])
-  }
-})
-
-test('運営の5台に、見本版と同じラベルが付いている', async () => {
-  for (const set of seed.sets.filter(({ creator }) => creator === 'official')) {
-    assert.deepEqual(await labelsOn(set.id), [...set.labels!].sort((a, b) => a - b), set.name)
   }
 })

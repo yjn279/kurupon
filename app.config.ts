@@ -12,11 +12,6 @@ const requiredInProduction = [
   'EXPO_PUBLIC_TERMS_START',
 ]
 
-// どちらを作るか。demo はサーバー無しで端末の中だけで動く見本版、live はサーバーにつながる本番用
-const variant = process.env.APP_VARIANT
-if (variant !== 'demo' && variant !== 'live')
-  throw new Error(`APP_VARIANT は demo か live にします: ${variant ?? '指定がありません'}`)
-
 if (!process.env.APP_VERSION) throw new Error('APP_VERSION で版を指定します')
 
 if (process.env.APP_ENV === 'production') {
@@ -27,18 +22,16 @@ if (process.env.APP_ENV === 'production') {
   const start = process.env.EXPO_PUBLIC_TERMS_START!
   const date = new Date(start)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(date.getTime()) || !date.toISOString().startsWith(start))
-    throw new Error(`EXPO_PUBLIC_TERMS_START は、2027-01-31 の形の日付にします: ${start}`)
+    throw new Error('EXPO_PUBLIC_TERMS_START は、2027-01-31 の形の日付にします')
   if (process.env.APP_STANDIN) throw new Error('本番に代役は入れられません。APP_STANDIN を外します')
 }
 
-// 接続先が無いか形の違うアプリは、起動しても動かないので、作る時に止める
-if (variant === 'live') {
-  const server = process.env.EXPO_PUBLIC_SERVER_URL ?? ''
-  if (!URL.canParse(server) || new URL(server).origin !== server)
-    throw new Error(
-      `EXPO_PUBLIC_SERVER_URL は、https://example.com の形（末尾の / なし）にします: ${server || '指定がありません'}`,
-    )
-}
+// 接続先が無いか形の違うアプリは、起動しても動かないので、作る時に止める。本番は https だけ
+const server = process.env.EXPO_PUBLIC_SERVER_URL ?? ''
+if (!URL.canParse(server) || new URL(server).origin !== server)
+  throw new Error('EXPO_PUBLIC_SERVER_URL は、https://example.com の形（末尾の / なし）にします')
+if (process.env.APP_ENV === 'production' && !server.startsWith('https://'))
+  throw new Error('本番の EXPO_PUBLIC_SERVER_URL は、https にします')
 
 /** 絵を描く仕組みの指紋。端末に残した絵は、これが変わると使わない */
 function drawing() {

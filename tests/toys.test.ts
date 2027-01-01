@@ -1,18 +1,12 @@
-// 運営の35品の仕掛けと、同じ設計図を持つ2か所
+// 運営の35品の仕掛け
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { DESIGNS } from '../scripts/store.ts'
 import official from '../server/official.json' with { type: 'json' }
 import { checkRecipe } from '../server/recipe/check.ts'
 import type { Recipe } from '../server/recipe/format.ts'
 
 type Item = { id: string; name: string; secret: boolean; recipe: Recipe }
-const seed: { sets: { items: Item[] }[]; designs: { recipe: Recipe }[] } = JSON.parse(
-  readFileSync('src/lib/demo/demo-seed.json', 'utf8'),
-)
-// 見本データの先頭の5台が運営の機械
-const items = seed.sets.slice(0, 5).flatMap((set) => set.items)
+const items = official.flatMap((set) => set.items as unknown as Item[])
 
 /** 品ごとの仕掛け。press は、部品の go で押し込むボタン */
 const TOYS: Record<string, string> = {
@@ -67,17 +61,4 @@ test('運営の35品は、どれにも仕掛けが1〜2か所ある', () => {
     for (const act of recipe.acts ?? []) assert.ok(act.g || act.alt || act.do === 'squish', name)
     if (recipe.touch) assert.ok([...recipe.parts, ...recipe.groups].some(({ go }) => go === 'push'), name)
   }
-})
-
-test('運営の品の名前と設計図は、サーバーと見本データで同じ', () => {
-  const byId = (list: Item[]) =>
-    Object.fromEntries(list.map(({ id, name, secret, recipe }) => [id, { name, secret, recipe }]))
-  assert.deepEqual(byId(official.flatMap((set) => set.items as unknown as Item[])), byId(items))
-})
-
-test('言葉から作る品の元になる4つの設計は、代役と見本データで同じ', () => {
-  assert.deepEqual(
-    seed.designs.map(({ recipe }) => recipe),
-    DESIGNS.map(({ recipe }) => recipe),
-  )
 })

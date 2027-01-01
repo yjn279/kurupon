@@ -1,11 +1,11 @@
 #!/bin/bash
-# いまの作業ツリーの見本版を専用のシミュレータに入れ、主な流れを操作して、画像と動画と時間を残す。
+# いまの作業ツリーのアプリを専用のシミュレータに入れ、主な流れを操作して、画像と動画と時間を残す。
 # 使い方: e2e/run.sh [test1Roll test3Coins …]（指定しなければ全部）
 set -euo pipefail
 export LANG=en_US.UTF-8 CI=1
 unset APP_ENV
 # 配らないビルドなので、版は 0.0.0
-export APP_VARIANT=demo APP_VERSION=0.0.0
+export APP_VERSION=0.0.0
 
 fail() {
   echo "$1" >&2

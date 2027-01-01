@@ -252,7 +252,7 @@ final class KuruponUITests: AppTestCase {
         shot("2-14-edited")
         let after = try recipe("見本の品8")
         XCTAssertNotEqual(after, before, "直しても品が変わりません")
-        XCTAssertEqual(after["parts"] as? NSArray, before["parts"] as? NSArray, "見本版の直しは、形を変えない")
+        XCTAssertEqual(after["parts"] as? NSArray, before["parts"] as? NSArray, "直しは、形を変えない")
         tap(put, then: button("審査に出す"), "機械に入れる → ならび")
         wait(element("あと11回つくれます"))
         measurePictures("1品足して直した後、絵がそろう")
@@ -493,8 +493,8 @@ final class KuruponUITests: AppTestCase {
         for (number, title, words) in [
             (2, "利用規約", "実物は届きません"),
             (3, "プライバシー", "Anthropic"),
-            (4, "特定商取引法に基づく表示", "見本版（運営者は未定）"),
-            (5, "問い合わせ先", "mihon@example.com"),
+            (4, "特定商取引法に基づく表示", "未設定"),
+            (5, "問い合わせ先", "未設定"),
         ] {
             tap(button(title), then: text(words), "\(title) → 本文")
             shot("5-0\(number)-document")

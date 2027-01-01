@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const settings = [
@@ -21,19 +20,15 @@ const filled = {
 function expoConfig(overrides: Record<string, string>) {
   // 手元の .env と環境変数に結果が左右されないようにする
   const env: NodeJS.ProcessEnv = { ...process.env, EXPO_NO_DOTENV: '1' }
-  for (const key of ['APP_ENV', 'APP_STANDIN', 'APP_VARIANT', 'APP_VERSION', 'APP_BUILD_NUMBER', ...settings]) delete env[key]
+  for (const key of ['APP_ENV', 'APP_STANDIN', 'APP_VERSION', 'APP_BUILD_NUMBER', ...settings]) delete env[key]
   return spawnSync('node_modules/.bin/expo', ['config', '--json'], {
     env: Object.assign(env, overrides),
     encoding: 'utf8',
   })
 }
 
-// 版は eas.json ではなく、EAS の production の環境が持つ
-const productionEnv: Record<string, string> = {
-  ...JSON.parse(readFileSync('eas.json', 'utf8')).build.production.env,
-  APP_VERSION: '0.0.0',
-}
-const developmentEnv = { APP_VARIANT: 'live', APP_VERSION: '0.0.0', ...server }
+const productionEnv = { APP_ENV: 'production', APP_VERSION: '0.0.0' }
+const developmentEnv = { APP_VERSION: '0.0.0', ...server }
 
 test('本番は、足りない設定の名前を全部示して失敗する', () => {
   const result = expoConfig(productionEnv)
@@ -61,19 +56,23 @@ test('本番は、設定がそろえば成功する', () => {
   assert.equal(result.status, 0, result.stderr)
 })
 
-test('開発中は、見本版も本番用も、本番の設定が無くても成功する。接続先が要るのは本番用だけ', () => {
-  for (const env of [{ APP_VARIANT: 'demo', APP_VERSION: '0.0.0' }, developmentEnv]) {
-    const result = expoConfig(env)
-    assert.equal(result.status, 0, result.stderr)
-  }
+test('開発中は、本番の設定が無くても、接続先があれば成功する', () => {
+  const result = expoConfig(developmentEnv)
+  assert.equal(result.status, 0, result.stderr)
 })
 
-test('本番用は、接続先が無いか形が違えば失敗する', () => {
+test('接続先が無いか形が違えば失敗する', () => {
   for (const value of ['', 'example.com', 'https://example.com/', 'https://example.com/api', ' https://example.com']) {
     const result = expoConfig({ ...developmentEnv, EXPO_PUBLIC_SERVER_URL: value })
     assert.notEqual(result.status, 0, value)
     assert.match(result.stderr, /EXPO_PUBLIC_SERVER_URL/)
   }
+})
+
+test('本番は、接続先が https でなければ失敗する', () => {
+  const result = expoConfig({ ...productionEnv, ...filled, EXPO_PUBLIC_SERVER_URL: 'http://127.0.0.1:8788' })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /https にします/)
 })
 
 test('本番には、代役を入れられない', () => {
@@ -82,16 +81,8 @@ test('本番には、代役を入れられない', () => {
   assert.match(result.stderr, /APP_STANDIN/)
 })
 
-test('APP_VARIANT が無いか、demo でも live でもなければ失敗する', () => {
-  for (const env of [{ APP_VERSION: '0.0.0' }, { ...developmentEnv, APP_VARIANT: 'x' }]) {
-    const result = expoConfig(env)
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /APP_VARIANT/)
-  }
-})
-
 test('APP_VERSION が無ければ失敗する', () => {
-  const result = expoConfig({ APP_VARIANT: 'live', ...server })
+  const result = expoConfig(server)
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /APP_VERSION/)
 })

@@ -116,24 +116,3 @@ export type Me = {
 }
 
 export type SetDraft = Look & { name: string; items: { id: string; name: string; secret: boolean }[] }
-
-/** 日本時間の日付 */
-export const jstDate = (at: string | number = Date.now()) => new Date(new Date(at).getTime() + 9 * 3600_000).toISOString().slice(0, 10)
-
-/**
- * きょうの無料のあと回数と、たまった日数。pulls は利用者が回した記録の全部。
- * 本番用の supabase/migrations の free_state と同じ式
- */
-export function freeState(pulls: { createdAt: string; freeOn: string | null }[]): Pick<Me, 'freeRolls' | 'stamps'> {
-  const today = jstDate()
-  const dates = new Set(pulls.map((pull) => jstDate(pull.createdAt)))
-  const past = [...dates].filter((date) => date < today).sort()
-  /** 初めて回した日を1日目とした、きょうの番号 */
-  const day = (Date.parse(today) - Date.parse(past[0] ?? today)) / 86_400_000 + 1
-  const bonus = (past.length + 1) % 7 === 0
-  const allowance = (day === 1 ? 10 : day <= 3 ? 5 : day <= 7 ? 3 : 1) + (bonus ? 1 : 0)
-  return {
-    freeRolls: Math.max(allowance - pulls.filter((pull) => pull.freeOn === today).length, 0),
-    stamps: bonus ? 7 : (past.length + (dates.has(today) ? 1 : 0)) % 7,
-  }
-}
