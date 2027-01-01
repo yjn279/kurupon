@@ -145,7 +145,7 @@ export default function Friends() {
       )}
       {quitting && (
         <Confirm
-          title="待つのを、やめますか？"
+          title="やめますか？"
           action="やめる"
           close={() => setQuitting(undefined)}
           onAction={() => {
