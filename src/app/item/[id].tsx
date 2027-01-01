@@ -1,25 +1,25 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
-import { Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { ApiError, myMachines, newId, offerTrade, replyLost, type Item } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
 import ItemStage from '@/scenes/ItemStage'
 import { Button, Screen, words as text } from '@/ui/Controls'
+import { Glass } from '@/ui/Glass'
 import { farewell, getting, giving, toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { messages } from '@/ui/messages'
 import { buzz } from '@/ui/scene'
 import { useSession } from '@/ui/session'
 import { SignIn } from '@/ui/Shop'
-import { space } from '@/ui/theme'
+import { color, size, space } from '@/ui/theme'
 import { Tilted } from '@/ui/tilt'
 import { Notice, Trouble } from '@/ui/Trouble'
 
 const ask = {
-  title: 'これで、いい？',
+  title: '交換に出しますか？',
   note: '相手が応じるまでは、取り消せます。\n入れ替わったら、戻せません。',
   action: '交換に出す',
-  back: '選びなおす',
 }
 const words = {
   ask,
@@ -85,10 +85,25 @@ export default function ItemScreen() {
 
   const spare = item && item.owned > item.offered
   const live = machine?.status === 'live'
+  const offerable = !!item && !trouble && !choosing && step === 'ask' && live && spare
   return (
     <Screen
       title={choosing ? 'なにが、ほしい？' : (machine?.name ?? '')}
       onBack={choosing ? () => (offer && step === 'ask' ? setOffer(undefined) : setChoosing(false)) : undefined}
+      tools={
+        offerable && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="交換に出す"
+            style={styles.trade}
+            onPress={() => (me.anonymous ? setSignIn(true) : setChoosing(true))}
+          >
+            <Text style={styles.arrows} allowFontScaling={false}>
+              ⇄
+            </Text>
+          </Pressable>
+        )
+      }
     >
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {trouble ? (
@@ -131,10 +146,9 @@ export default function ItemScreen() {
                 setOffer({ id: newId(), want: machines!.flatMap(({ items }) => items).find((one) => one.id === id)! })
               }
               onSwap={() => send(item)}
-              onBack={async () => setOffer(undefined)}
             />
           ) : (
-            <Tilted>
+            <Tilted recipe={item.recipe}>
               {(ref) => (
                 <ItemStage
                   ref={ref}
@@ -151,22 +165,21 @@ export default function ItemScreen() {
           ))
         )}
       </View>
-      {item && !trouble && !choosing && (
+      {item && !trouble && !choosing && !offerable && (
         <View style={{ paddingHorizontal: space.side, gap: space.small }}>
           {step !== 'ask' ? (
             <>
               <Text style={text.note}>{words[step].title}</Text>
               <Button primary label="つづきを見る" onPress={() => setChoosing(true)} />
             </>
-          ) : live && spare ? (
-            <Button primary label="交換に出す" onPress={() => (me.anonymous ? setSignIn(true) : setChoosing(true))} />
+          ) : live ? (
+            <Pressable accessibilityRole="button" style={styles.waiting} onPress={() => router.dismissTo('/trade')}>
+              <Glass style={styles.tag}>
+                <Text style={text.body}>お相手を待っています ›</Text>
+              </Glass>
+            </Pressable>
           ) : (
-            <>
-              <Text style={text.note}>
-                {live ? 'お相手を待っています' : '機械が店じまいしたので、交換には出せません'}
-              </Text>
-              {live && <Button primary label="こうかんを見る" onPress={() => router.dismissTo('/trade')} />}
-            </>
+            <Text style={text.note}>機械が店じまいしたので、交換には出せません</Text>
           )}
         </View>
       )}
@@ -186,6 +199,13 @@ export default function ItemScreen() {
     </Screen>
   )
 }
+
+const styles = StyleSheet.create({
+  trade: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  arrows: { color: color.ink, fontSize: size.title, fontWeight: '600' },
+  waiting: { alignSelf: 'center' },
+  tag: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.side, borderRadius: 24 },
+})
 
 /** ほしい品があるセットか */
 const wanted = ({ items }: { items: { wanted?: boolean }[] }) => items.some((item) => item.wanted)

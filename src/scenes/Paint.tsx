@@ -16,7 +16,7 @@ export const paintCss = `
 .play .painted { flex:1 1 0; min-height:${SHAPE + 6}px; display:flex; align-items:center; justify-content:center; width:100% }
 .painted .photo { height:100%; max-height:min(${MACHINE * 1.7}px, 92vw); margin:0 }
 .picks { display:flex; justify-content:center; width:100%; padding:0 4px }
-.play .picks button { flex:0 1 50px; height:44px; padding:0; display:grid; place-items:center }
+.play .picks button { flex:0 1 50px; min-width:0; height:44px; padding:0; display:grid; place-items:center }
 .play .shapes button { flex:0 1 ${SHAPE + space.medium}px; height:auto }
 .shapes .photo { width:${SHAPE}px; border-radius:${space.medium}px }
 .shapes [aria-checked=true] .photo { box-shadow:inset 0 0 0 3px ${color.press} }

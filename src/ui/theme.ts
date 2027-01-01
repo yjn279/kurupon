@@ -1,10 +1,13 @@
 // 画面の見た目の値。色、余白、文字の大きさ、動きの長さはここだけで決める
 
 export const color = {
-  ground: '#ffffff',
+  ground: '#f1f2f6',
+  white: '#ffffff',
   ink: '#121933',
   quiet: '#5f626b',
   shade: '#12193355',
+  /** 下に浮かぶ1枚で、ガラスに重ねる白 */
+  veil: '#ffffffcc',
   line: '#dcdde1',
   /** 押す所 */
   press: '#193fff',
@@ -23,13 +26,14 @@ export const size = {
   reveal: 32,
   screen: 18,
   odds: 14,
-  /** 名前のしるしの横の文字、コインの枚数 */
+  /** コインの枚数 */
   brand: 24,
   body: 17,
   machine: 15,
   note: 13,
   /** 押す帯の高さ */
   button: 56,
+  /** 下の移動の高さのめやす。知らせを、その上に置く */
   tabBar: 62,
 }
 
@@ -42,7 +46,7 @@ export const motion = {
   rim: 120,
   sink: 90,
   settle: 420,
-  /** まわす：段の途中で離すと手前へ戻る、ボタンで回す軽い11段、重い最後の段 */
+  /** まわす：段の途中で離すと手前へ戻る、タップで回す軽い11段、重い最後の段 */
   notch: 120,
   turn: 1000,
   heavy: 480,
@@ -77,8 +81,7 @@ export const motion = {
   land: 190,
   press: 90,
   rise: 160,
-  /** 回す：ボタンで45度、指を離した後に勢いが約3分の1になるまで */
-  look: 300,
+  /** 回す：指を離した後に勢いが約3分の1になるまで */
   coast: 320,
   /** 交換で、行き違う */
   swap: 720,
@@ -98,7 +101,7 @@ body { margin:0 }
 @keyframes appear { from { opacity:0 } }
 .photo { display:block; position:relative; aspect-ratio:1; margin:0 auto }
 .photo img { display:block; width:100%; animation:appear ${motion.appear}ms }
-.photo svg.heart { position:absolute; inset:0 auto auto 0; width:22px; height:22px; fill:${color.ground}; stroke:${color.quiet}; stroke-width:2; stroke-linejoin:round; overflow:visible }
+.photo svg.heart { position:absolute; inset:0 auto auto 0; width:22px; height:22px; fill:${color.white}; stroke:${color.quiet}; stroke-width:2; stroke-linejoin:round; overflow:visible }
 .photo svg.heart.on { fill:${color.free}; stroke:${color.free} }
 .photo:not(:has(img))::before { content:''; position:absolute; inset:auto 12% 6%; height:18%; background:radial-gradient(closest-side, ${color.shade}, transparent) }
 @media (prefers-reduced-motion) { .photo, .photo img { transition:none !important; animation:none !important } }
@@ -106,10 +109,10 @@ body { margin:0 }
 
 export const stageCss = `
 ${photoCss}
-.play { width:100%; min-width:0; font-family: -apple-system, system-ui, sans-serif; color:${color.ink}; text-align:center; font-weight:700; overflow-y:auto; overscroll-behavior:contain; -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100% }
+.play { width:100%; min-width:0; font-family: -apple-system, system-ui, sans-serif; color:${color.ink}; text-align:center; font-weight:600; overflow-y:auto; overscroll-behavior:contain; -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100% }
 .play * { box-sizing:border-box; flex-shrink:0; text-wrap:balance; overflow-wrap:anywhere }
 .play section { min-height:100%; display:flex; flex-direction:column; align-items:center; max-width:480px; margin:auto }
-.play button { border:0; font:inherit; color:${color.press}; background:none; padding:${space.small}px; min-height:44px; min-width:44px; font-size:${size.body}px; font-weight:800; -webkit-tap-highlight-color:transparent; cursor:pointer }
+.play button { border:0; font:inherit; color:${color.press}; background:none; padding:${space.small}px; min-height:44px; min-width:44px; font-size:${size.body}px; font-weight:700; -webkit-tap-highlight-color:transparent; cursor:pointer }
 .play button:active { opacity:.76 }
 .play button.main { min-height:${size.button}px; border-radius:${size.button / 2}px; color:${color.onPress}; background:${color.press}; margin-top:${space.small}px; width:calc(100% - ${space.side * 2}px) }
 .play button:disabled { cursor:default }

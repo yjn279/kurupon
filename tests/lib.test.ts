@@ -404,18 +404,18 @@ test('サーバーが返した失敗は unexpected で、network と分け、ト
   await lib.startSession()
   const token = stored.get('token')
   const real = globalThis.fetch
-  const replies: [string, number][] = [
-    ['Internal Server Error', 500],
-    // session_lost は、401 の時だけ
-    ['{"error":"session_lost"}', 503],
-    ['{"error":"sign_in_required"}', 401],
+  const replies: [string, number, ApiError['code']][] = [
+    ['Internal Server Error', 500, 'unexpected'],
+    // 始め直すのは 401 の時だけ
+    ['{"error":"session_lost"}', 503, 'session_lost'],
+    ['{"error":"sign_in_required"}', 401, 'sign_in_required'],
   ]
-  for (const [body, status] of replies) {
+  for (const [body, status, code] of replies) {
     globalThis.fetch = async () => new Response(body, { status })
     try {
       const runs = [lib.startSession, lib.getMe, () => lib.makeItem(randomUUID(), randomUUID(), 'たこ焼き')]
       for (const run of runs) {
-        await fails(run(), body.includes('sign_in') ? 'sign_in_required' : 'unexpected')
+        await fails(run(), code)
       }
     } finally {
       globalThis.fetch = real
@@ -455,9 +455,8 @@ test('消えた利用者のログインで起動すると、新しい匿名の�
     await sql('DELETE FROM users WHERE id = ?', userId)
     // 起動の前の呼び出しは、失敗するだけでトークンを残す
     const token = stored.get('token')
-    await fails(lib.getMe(), 'unexpected')
-    assert.equal(stored.get('token'), token)
     const app = launch()
+    assert.equal(stored.get('token'), token)
     await app.startSession()
     assert.notEqual((await saved()).userId, userId)
     assert.equal((await app.getMe()).anonymous, true)
@@ -495,9 +494,68 @@ test('返事を待つ間に別のトークンに替わっていれば、その�
       stored.set('token', other)
       return reply
     },
-    () => fails(lib.startSession(), 'unexpected'),
+    () => fails(lib.startSession(), 'session_lost'),
   )
   assert.deepEqual(await saved(), { token: other, userId })
+})
+
+test('使っている途中でログインが古くなると、1回だけ始め直し、失敗した操作は送り直さない', async () => {
+  const machine = await placeSet()
+  stored.clear()
+  const app = createApi(platform)
+  const restarts: Promise<void>[] = []
+  app.onSessionLost((restarted) => restarts.push(restarted))
+  await app.startSession()
+  const { userId } = await saved()
+  await sql('DELETE FROM users WHERE id = ?', userId)
+
+  await Promise.all(
+    [app.getMe(), app.listCapsules(), app.roll(platform.newId(), machine.id, 'free')].map((run) =>
+      fails(run, 'session_lost'),
+    ),
+  )
+  assert.equal(restarts.length, 1)
+  await restarts[0]
+  assert.notEqual((await saved()).userId, userId)
+  assert.deepEqual(await app.listCapsules(), [])
+  assert.equal((await app.getMe()).freeRolls, 10)
+})
+
+test('返事が来なければ時間切れで network。言葉から作る依頼は、サーバーの上限より長く待つ', async (t) => {
+  stored.clear()
+  await lib.startSession()
+  const token = stored.get('token')
+  const real = globalThis.fetch
+  globalThis.fetch = (_, init) =>
+    new Promise((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    let made = false
+    const making = fails(lib.makeItem(randomUUID(), randomUUID(), 'たこ焼き'), 'network').then(() => (made = true))
+    const reading = fails(lib.getMe(), 'network')
+    t.mock.timers.tick(20_000)
+    await reading
+    // サーバーが AI を待つ上限（50秒）では、まだ待っている
+    t.mock.timers.tick(30_000)
+    await new Promise(setImmediate)
+    assert.equal(made, false)
+    t.mock.timers.tick(10_000)
+    await making
+  } finally {
+    globalThis.fetch = real
+  }
+  assert.equal(stored.get('token'), token)
+})
+
+test('回数の制限は rate_limited', async () => {
+  stored.clear()
+  const real = globalThis.fetch
+  globalThis.fetch = async () => new Response('{"error":"rate_limited"}', { status: 429 })
+  try {
+    await fails(lib.startSession(), 'rate_limited')
+  } finally {
+    globalThis.fetch = real
+  }
 })
 
 test('トークンは Authorization ヘッダーだけで送り、URL、本文、エラー、サーバーの記録に出ない', async () => {

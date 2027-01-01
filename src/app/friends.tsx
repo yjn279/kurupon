@@ -15,8 +15,9 @@ import {
   type Friend,
   type Nickname,
 } from '@/lib'
-import { Button, Screen, words } from '@/ui/Controls'
+import { Button, Dots, Phrases, Screen, words } from '@/ui/Controls'
 import { useLoaded } from '@/ui/loaded'
+import { Confirm } from '@/ui/Sheet'
 import { color, size, space } from '@/ui/theme'
 import { Notice, Trouble } from '@/ui/Trouble'
 
@@ -31,6 +32,8 @@ export default function Friends() {
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [entered, setEntered] = useState('')
+  /** やめるかを確かめている、待ち中の相手 */
+  const [quitting, setQuitting] = useState<Friend>()
 
   /** 1つずつ行い、失敗は下で伝える */
   async function run(work: () => Promise<void>) {
@@ -84,28 +87,29 @@ export default function Friends() {
             <Text style={styles.nickname}>{nicknameText(data.nickname)}</Text>
             <Text style={styles.change}>選び直す</Text>
           </Pressable>
-          <View style={styles.give}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`あなたの合言葉 ${data.code} を送る`}
+            disabled={busy}
+            onPress={give}
+            style={({ pressed }) => [styles.give, pressed && { opacity: 0.76 }]}
+          >
             <Text style={words.note}>あなたの合言葉</Text>
-            <Text style={styles.code} selectable>
-              {data.code}
-            </Text>
-            <Button primary label="合言葉をわたす" onPress={give} />
-          </View>
-          <View style={styles.enter}>
-            <TextInput
-              accessibilityLabel="もらった合言葉"
-              placeholder="もらった合言葉"
-              placeholderTextColor={color.quiet}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              returnKeyType="done"
-              value={entered}
-              onChangeText={setEntered}
-              onSubmitEditing={() => entered && add()}
-              style={styles.input}
-            />
-            <Button label="友だちになる" disabled={!entered || busy} onPress={add} />
-          </View>
+            <Text style={styles.code}>{data.code}</Text>
+            <Text style={styles.change}>タップして送る</Text>
+          </Pressable>
+          <TextInput
+            accessibilityLabel="もらった合言葉"
+            placeholder="もらった合言葉"
+            placeholderTextColor={color.quiet}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            returnKeyType="done"
+            value={entered}
+            onChangeText={setEntered}
+            onSubmitEditing={() => entered && !busy && add()}
+            style={styles.input}
+          />
           <View>
             {data.friends.map((one) =>
               one.friend ? (
@@ -120,17 +124,37 @@ export default function Friends() {
                   <Text style={styles.change}>たなを見る</Text>
                 </Pressable>
               ) : (
-                <View key={one.id} style={styles.row}>
+                <Pressable
+                  key={one.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${nicknameText(one.nickname)}を待っています。やめる`}
+                  disabled={busy}
+                  onPress={() => setQuitting(one)}
+                  style={styles.row}
+                >
                   <View style={styles.waiting}>
                     <Text style={[styles.friend, { color: color.quiet }]}>{nicknameText(one.nickname)}</Text>
-                    <Text style={styles.next}>待っています。相手も、あなたの合言葉を入れると友だちに。</Text>
+                    <Text style={styles.next}>{'待っています。\n相手も、あなたの合言葉を\n入れると友だちに。'}</Text>
                   </View>
-                  <Button label="やめる" disabled={busy} onPress={() => cancel(one)} />
-                </View>
+                  <Dots />
+                </Pressable>
               ),
             )}
           </View>
         </ScrollView>
+      )}
+      {quitting && (
+        <Confirm
+          title="待つのをやめますか？"
+          action="待つのをやめる"
+          close={() => setQuitting(undefined)}
+          onAction={() => {
+            setQuitting(undefined)
+            void cancel(quitting)
+          }}
+        >
+          <Phrases parts={[`「${nicknameText(quitting.nickname)}」を`, '待っています。']} />
+        </Confirm>
       )}
       {notice && !trouble && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </Screen>
@@ -180,14 +204,11 @@ function Chooser({ from, busy, onChoose }: { from: Nickname; busy: boolean; onCh
 const styles = StyleSheet.create({
   page: { padding: space.side, gap: space.large },
   name: { alignItems: 'center', minHeight: 44 },
-  nickname: { ...words.body, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
+  nickname: { ...words.body, fontSize: size.title, fontWeight: '700', letterSpacing: -1 },
   change: { ...words.note, color: color.press },
-  give: { gap: space.small },
-  code: { ...words.body, fontSize: size.reveal, fontWeight: '900', letterSpacing: 3 },
-  enter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.small },
+  give: { alignItems: 'center', gap: space.small },
+  code: { ...words.body, fontSize: size.reveal, fontWeight: '700', letterSpacing: 3 },
   input: {
-    flexGrow: 1,
-    flexBasis: 180,
     minHeight: size.button,
     borderWidth: 1,
     borderColor: color.line,
@@ -195,7 +216,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.large,
     color: color.ink,
     fontSize: size.body,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   row: {
     flexDirection: 'row',
@@ -207,7 +228,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: color.line,
   },
-  friend: { color: color.ink, fontSize: size.body, fontWeight: '800', flexShrink: 1 },
+  friend: { color: color.ink, fontSize: size.body, fontWeight: '700', flexShrink: 1 },
   waiting: { flex: 1, gap: 2 },
   next: { color: color.quiet, fontSize: size.note, fontWeight: '600' },
   columns: { flex: 1, flexDirection: 'row', gap: space.small, paddingHorizontal: space.side },

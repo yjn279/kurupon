@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ApiError } from '@/lib'
 import { Button } from './Controls'
+import { Glass } from './Glass'
 import { messages } from './messages'
 import { color, size, space } from './theme'
 
@@ -43,15 +44,15 @@ export function post(words: string, close?: () => void) {
 }
 
 /** 画面はそのままで、うまくいかなかったことを下で伝える。画面が見えている間だけ出す */
-export function Notice({ onClose, ...news }: { onClose: () => void } & ({ error: ApiError } | { say: string })) {
-  const say = 'say' in news ? news.say : messages[news.error.code]
+export function Notice({ error, onClose }: { error: ApiError; onClose: () => void }) {
+  const say = messages[error.code]
   const close = useRef(onClose)
   close.current = onClose
   useFocusEffect(useCallback(() => post(say, () => close.current()), [say]))
   return null
 }
 
-/** 知らせの置き場。主ボタンのすぐ上に1つだけ出し、押すと消えて次を出す */
+/** 知らせの置き場。下の方に1つだけ出し、押すと消えて次を出す */
 export function Notices() {
   const { bottom } = useSafeAreaInsets()
   const first = useSyncExternalStore(
@@ -71,26 +72,25 @@ export function Notices() {
     <Pressable
       accessibilityRole="alert"
       onPress={next}
-      style={[styles.notice, { bottom: Math.max(space.side, bottom) + size.button + 10 }]}
+      style={[styles.place, { bottom: Math.max(space.side, bottom) + size.button }]}
     >
-      <Text style={styles.noticeWords}>{first.words}</Text>
+      <Glass style={styles.notice}>
+        <Text style={styles.noticeWords}>{first.words}</Text>
+      </Glass>
     </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, justifyContent: 'center', gap: space.large, padding: space.side, backgroundColor: color.ground },
-  words: { color: color.ink, fontSize: size.body, fontWeight: '700', textAlign: 'center' },
+  words: { color: color.ink, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
+  place: { position: 'absolute', left: space.side, right: space.side },
   notice: {
-    position: 'absolute',
-    left: space.side,
-    right: space.side,
     minHeight: size.button,
     justifyContent: 'center',
     paddingHorizontal: space.large,
     paddingVertical: space.medium,
     borderRadius: size.button / 2,
-    backgroundColor: color.ink,
   },
-  noticeWords: { color: color.ground, fontSize: size.body, fontWeight: '700', textAlign: 'center' },
+  noticeWords: { color: color.ink, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
 })

@@ -181,18 +181,18 @@ export function Writer({
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.ground },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: space.side },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: space.side, paddingLeft: 4 },
   body: { flexGrow: 1, justifyContent: 'center', gap: space.small, paddingHorizontal: space.side },
   title: {
     ...words.body,
     fontSize: size.title,
     letterSpacing: -1,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   field: {
     color: color.ink,
     fontSize: size.title,
-    fontWeight: '800',
+    fontWeight: '700',
     textAlign: 'center',
     paddingVertical: space.small,
     borderBottomWidth: 2,
@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
   },
   foot: { paddingHorizontal: space.side, paddingTop: space.small, gap: space.small },
   choice: { flexDirection: 'row', alignItems: 'center' },
-  choiceName: { color: color.ink, fontSize: size.note, fontWeight: '700' },
+  choiceName: { color: color.ink, fontSize: size.note, fontWeight: '600' },
   // 2つの列の、選ぶ位置をそろえる
   choiceLabel: { minWidth: 88 },
   option: {

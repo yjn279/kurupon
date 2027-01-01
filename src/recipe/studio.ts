@@ -165,9 +165,27 @@ function keepPose(object: T.Object3D) {
   }
 }
 
+/** 描画を失った状態では、撮影台を作れない */
+export class Lost extends Error {}
+
+/**
+ * 描画先を新しく作れるようになると解ける。毎秒確かめ、RETURN 秒で戻らなければ失敗する。
+ * 画面を見ていない間は、秒を数えない
+ */
+export async function drawable(waited = 0): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  const probe = document.createElement('canvas').getContext('webgl2')
+  if (probe && !probe.isContextLost()) return void probe.getExtension('WEBGL_lose_context')?.loseContext()
+  if (waited >= RETURN) throw new Error('描画が戻りません')
+  return drawable(waited + (document.hidden ? 0 : 1))
+}
+
 /** 1つの描画先を使い回す撮影台 */
 export function createStudio() {
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true })
+  const canvas = document.createElement('canvas')
+  const context = canvas.getContext('webgl2', { antialias: true })
+  if (context?.isContextLost()) throw new Lost('描画が止まっています')
+  const renderer = new T.WebGLRenderer({ canvas, context: context ?? undefined, alpha: true, antialias: true })
   renderer.autoClear = false
   renderer.outputColorSpace = T.LinearSRGBColorSpace
   renderer.setClearColor(0, 0)
@@ -512,6 +530,10 @@ void main(){
         const caster = new T.Raycaster()
         caster.setFromCamera(new T.Vector2(x, y), camera)
         return caster.ray
+      },
+      /** 立体の中の点が、切り取りのどこに写るか（-1〜1、右と上が正） */
+      point(at: T.Vector3) {
+        return at.clone().project(camera)
       },
       /** 見る角度を変える */
       turn(x: number, y: number) {

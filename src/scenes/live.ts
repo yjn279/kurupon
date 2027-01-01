@@ -2,7 +2,7 @@ import type { DOMProps } from 'expo/dom'
 import { useEffect, useRef, type PointerEvent } from 'react'
 import type { Model, Toy } from '@/recipe/model'
 import { getStudio, stumbled } from '@/recipe/photos'
-import { watchDrawing, type View } from '@/recipe/studio'
+import { drawable, Lost, watchDrawing, type View } from '@/recipe/studio'
 import type { Feedback } from '@/ui/scene'
 import { motion } from '@/ui/theme'
 import { play, unlock, type Sound } from './sound'
@@ -92,6 +92,7 @@ export function mount<M extends Model>(canvas: HTMLCanvasElement, model: M, view
     draw,
     turn: frame.turn,
     ray: frame.ray,
+    point: frame.point,
     /** 手前の側だけを、重ねて置く別の場所にも描く。間に挟んだ物は、中にあるように見える */
     wrap(front: HTMLCanvasElement | null) {
       cover = front
@@ -176,10 +177,13 @@ export function useLive(props: Common) {
     },
     [],
   )
+  const report = (error: unknown) => void latest.current.onError(String(error))
   function fail(error: unknown) {
+    // 撮影台を作る前に、描画が止まっていた。戻ったら、読み込み直して作る
+    if (error instanceof Lost) return void drawable().then(() => location.reload(), report)
     // 描画が止まっている間の失敗は、画面に出さない。戻れば読み込み直して続けられる
     if (stumbled()) return console.error(error)
-    void latest.current.onError(String(error))
+    report(error)
   }
   /** 時計で進め、遅れた分のコマは飛ばす。done は終わるはずだった時刻を受け取り、続きの動きの from に渡せる */
   function run(duration: number, update: (t: number) => void, done: (end: number) => void, from: number) {

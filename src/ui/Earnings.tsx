@@ -112,11 +112,11 @@ export function Earnings({ close }: { close: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  title: { ...words.body, fontWeight: '800' },
+  title: { ...words.body, fontWeight: '700' },
   sum: {
     ...words.body,
     fontSize: 44,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: -1,
     fontVariant: ['tabular-nums'],
   },

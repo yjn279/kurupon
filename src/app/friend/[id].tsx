@@ -3,10 +3,11 @@ import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { ApiError, blockFriend, friendShelf, nicknameText, removeFriend } from '@/lib'
 import ItemsStage from '@/scenes/ItemsStage'
-import { Button, Phrases, Screen, Sheet, words } from '@/ui/Controls'
+import { Button, More, Phrases, Screen, words } from '@/ui/Controls'
 import { wished } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
 import { blockParts, messages } from '@/ui/messages'
+import { Confirm, Sheet } from '@/ui/Sheet'
 import { Notice, Trouble } from '@/ui/Trouble'
 import { relist } from '@/ui/listing'
 import { useWant } from '@/ui/want'
@@ -55,13 +56,17 @@ export default function FriendShelfScreen() {
   }
 
   const items = data?.machines.flatMap(({ items }) => items) ?? []
+  const failed = error && (
+    <Text style={words.body} accessibilityRole="alert">
+      {messages[error.code]}
+    </Text>
+  )
   return (
     <Screen
       title={data ? nicknameText(data.nickname) : ''}
       tools={
         data && (
-          <Button
-            label="その他"
+          <More
             onPress={() => {
               setError(undefined)
               setMenu('menu')
@@ -97,24 +102,23 @@ export default function FriendShelfScreen() {
           )
         )}
       </View>
-      {menu && (
-        <Sheet title={menu === 'block' ? 'ブロックしますか？' : 'この友だち'} busy={busy} close={() => setMenu(undefined)}>
-          {menu === 'block' ? (
-            <>
-              <Phrases parts={blockParts} />
-              <Button primary label="ブロックする" disabled={busy} onPress={() => leave(async (id) => (await blockFriend(id), relist()))} />
-            </>
-          ) : (
-            <>
-              <Button label="友だちをやめる" disabled={busy} onPress={() => leave(removeFriend)} />
-              <Button label="ブロック" disabled={busy} onPress={() => setMenu('block')} />
-            </>
-          )}
-          {error && (
-            <Text style={words.body} accessibilityRole="alert">
-              {messages[error.code]}
-            </Text>
-          )}
+      {menu === 'block' && (
+        <Confirm
+          title="ブロックしますか？"
+          action="ブロックする"
+          busy={busy}
+          onAction={() => leave(async (id) => (await blockFriend(id), relist()))}
+          close={() => setMenu(undefined)}
+        >
+          <Phrases parts={blockParts} />
+          {failed}
+        </Confirm>
+      )}
+      {menu === 'menu' && (
+        <Sheet title="この友だち" busy={busy} close={() => setMenu(undefined)}>
+          <Button label="友だちをやめる" disabled={busy} onPress={() => leave(removeFriend)} />
+          <Button label="ブロック" disabled={busy} onPress={() => setMenu('block')} />
+          {failed}
         </Sheet>
       )}
       {notice && !trouble && <Notice error={notice} onClose={() => setNotice(undefined)} />}

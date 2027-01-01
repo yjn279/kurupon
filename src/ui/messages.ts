@@ -1,8 +1,6 @@
 import type { ApiError } from '@/lib'
 
 export const capsuleNote = 'カプセルは「たな」にもあります'
-export const openingMessage = (error: ApiError) =>
-  error.code === 'network' ? `電波が切れました。\n${capsuleNote}` : messages[error.code]
 
 /** ブロックを確かめる文。語の区切りで分ける */
 export const blockParts = [
@@ -46,6 +44,8 @@ export const messages: Record<ApiError['code'], string> = {
   friend_unavailable: 'もう友だちではないので、\nたなは見られません。',
   nickname_full: 'その呼び名は、いっぱいです。\n別の言葉で、どうぞ。',
   payout_too_small: '申請できるのは3,000円から。\nもう少しです。',
+  session_lost: 'ログインが切れたので、\nはじめ直しました。\nAppleでサインインし直すと、\n戻ります。',
+  rate_limited: 'いま混み合っています。\n1分ほど待って、もう一度。',
   network: '電波が、どこかで詰まっています。',
   unexpected: 'なにかが、引っかかりました。',
 }

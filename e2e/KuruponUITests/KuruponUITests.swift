@@ -6,6 +6,8 @@ final class KuruponUITests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.yjn279.kurupon")
     /// 機械の絵が置かれている枠（幅 390 × 高さ 368 の比）。
     var cabinet = CGRect.zero
+    /// 開いた機械が、しかくい形か。寄り方が違う。
+    var box = true
     /// 表示と返事を待つ長さの上限。混んだ Mac でのシミュレーターは、描くのに数十秒かかる。
     let patience: TimeInterval = 120
 
@@ -21,25 +23,49 @@ final class KuruponUITests: XCTestCase {
     func test1Launch() throws {
         try launchFresh()
         XCTAssertEqual(try rows("SELECT id FROM users").count, 1, "起動した利用者がサーバーにいません")
+        _ = still()
+        shoot("machines")
     }
 
     func test2Touch() throws {
         try launchFresh()
         let user = try newestUser()
         try openMachine()
-        try insertCoin(user)
-        try turnAndOpen(user)
-        let item = try items(user)[0]
-        // 回して見る。絵が変わる
+        try insertCoin(user, 1)
+        try turnAndOpen(user, 1)
+        // 回して見る。案内が消えた後の絵が変わる
+        Thread.sleep(forTimeInterval: 7)
         let before = still()
-        drag(screen(0.3, 0.5), to: screen(0.7, 0.5))
+        drag(screen(0.3, 0.45), to: screen(0.7, 0.45))
+        Thread.sleep(forTimeInterval: 7)
         XCTAssertFalse(same(still(), before), "なぞっても、品の向きが変わりません")
-        screen(0.5, 0.5).tap()
+        // 次の硬貨を上へはじくと、機械の画面へ戻る。硬貨はまだ入らない
+        let again = element(containing: "もう一度", in: app.staticTexts).frame
+        flick(point(again.midX, again.midY), to: point(again.midX, again.midY - 200))
+        // 「無料 ×」と回数は、別の文字として読める
+        XCTAssertTrue(app.staticTexts["9"].waitForExistence(timeout: patience), "はじいても、機械の画面へ戻りません")
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertEqual(try items(user).count, 1, "はじいただけで、硬貨が入りました")
         _ = still()
-        // 端からなぞって一覧へ戻り、たなを開く
+        try insertCoin(user, 2)
+        try turnAndOpen(user, 2)
+        // 下へ引くと、たなへ。指はホームバーの所まで下ろす
+        let pull = element(containing: "下へ引いて", in: app.staticTexts).frame
+        drag(point(pull.midX, pull.midY), to: point(pull.midX, app.frame.height - 2))
+        let item = try items(user)[0]
+        XCTAssertTrue(element(containing: "うちのみんな", in: app.staticTexts).waitForExistence(timeout: patience), "下へ引いても、たなに出ません")
+        XCTAssertEqual(app.state, .runningForeground, "下へ引くと、アプリが隠れました")
+        XCTAssertTrue(app.tabBars.buttons["たな"].isSelected)
+        _ = still()
+        shoot("shelf")
+        // 持っている品を開き、端からなぞって戻る
+        tap(element(containing: item, in: app.buttons))
+        let trade = app.buttons["交換に出す"]
+        XCTAssertTrue(trade.waitForExistence(timeout: patience), "持っている品の画面が出ません")
+        _ = still()
+        shoot("item")
         drag(screen(0, 0.5), to: screen(0.9, 0.5))
-        openShelf(item)
-        XCTAssertEqual(try items(user).count, 1)
+        XCTAssertTrue(trade.waitForNonExistence(timeout: patience), "端からなぞっても、戻りません")
     }
 
     func test3Keep() throws {
@@ -47,10 +73,13 @@ final class KuruponUITests: XCTestCase {
         let user = try newestUser()
         signIn()
         waitUntil("サインインがサーバーに届く") { try number("SELECT count(*) AS n FROM users WHERE id = '\(user)' AND apple_sub IS NOT NULL") == 1 }
+        XCTAssertTrue(element(containing: "手持ち", in: app.staticTexts).waitForExistence(timeout: patience), "買う画面が出ません")
+        _ = still()
+        shoot("shop")
         relaunch()
         try openMachine()
-        try insertCoin(user)
-        try turnAndOpen(user)
+        try insertCoin(user, 1)
+        try turnAndOpen(user, 1)
         let item = try items(user)[0]
         let users = try number("SELECT count(*) AS n FROM users")
         relaunch()
@@ -63,7 +92,7 @@ final class KuruponUITests: XCTestCase {
         try launchFresh()
         let user = try newestUser()
         try openMachine()
-        try insertCoin(user)
+        try insertCoin(user, 1)
         let before = still()
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
@@ -72,7 +101,7 @@ final class KuruponUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         XCTAssertTrue(same(still(), before), "戻ると、絵が変わりました")
         // コインは入れ直さずに、続きから回せる
-        try turnAndOpen(user)
+        try turnAndOpen(user, 1)
         XCTAssertEqual(try items(user).count, 1)
     }
 
@@ -117,15 +146,20 @@ final class KuruponUITests: XCTestCase {
     }
 
     func openMachine() throws {
-        try machineRows().min { $0.frame.minY < $1.frame.minY }!.tap()
-        // 絵の枠は、画面の中身の上端から、確率の行の上の線まで
+        let row = try machineRows().min { $0.frame.minY < $1.frame.minY }!
+        let machine = try rows("SELECT name, shape FROM sets WHERE status = 'live'").first { row.label.contains($0["name"] as! String) }!
+        box = machine["shape"] as! String == "box"
+        row.tap()
+        // 絵は、機械の画面の上端から、確率の面の上の余白までの中央にある
         let odds = element(containing: "定番", in: app.staticTexts)
         XCTAssertTrue(odds.waitForExistence(timeout: patience), "機械の画面が出ません")
         _ = still()
+        shoot("machine-coin")
         let stage = app.webViews.allElementsBoundByIndex.last!.frame
-        let height = odds.frame.minY - 13 - stage.minY
-        let width = height * 390 / 368
-        cabinet = CGRect(x: stage.midX - width / 2, y: stage.minY, width: width, height: height)
+        let bay = odds.frame.minY - 26 - stage.minY
+        let width = min(stage.width * 1.06, bay * 390 / 368)
+        let height = width * 368 / 390
+        cabinet = CGRect(x: stage.midX - width / 2 + width * 0.015, y: stage.minY + (bay - height) / 2, width: width, height: height)
     }
 
     /// サインインの案内は、手持ちのコインから開く。
@@ -136,38 +170,56 @@ final class KuruponUITests: XCTestCase {
 
     /// たなを開き、サーバーが持たせた品が出るのを待つ。
     func openShelf(_ item: String) {
-        tap(element(containing: "たな, ", in: app.descendants(matching: .any)))
+        tap(app.tabBars.buttons["たな"])
         XCTAssertTrue(element(containing: item, in: app.descendants(matching: .any)).waitForExistence(timeout: patience), "たなに \(item) がありません")
     }
 
-    /// 投入口まで、コインを指で運ぶ。回した 1 回がサーバーにできるまで繰り返す。
-    func insertCoin(_ user: String) throws {
+    /// 投入口まで、コインを指で運ぶ。count 個目の品がサーバーにできるまで繰り返す。
+    func insertCoin(_ user: String, _ count: Int) throws {
         waitUntil("コインが入る") {
-            drag(machine(335, 217), to: machine(190, 241))
-            return try waits(3) { try items(user).count == 1 }
+            drag(machine(324, 216), to: machine(190, 238))
+            return try waits(3) { try items(user).count == count }
         }
         _ = still()
+        shoot("machine-handle")
     }
 
-    /// 取っ手をまわし、カプセルを取り出して、ひねる。開けたことがサーバーに届くまで繰り返す。
-    func turnAndOpen(_ user: String) throws {
-        waitUntil("カプセルが開く") {
+    /// 取っ手をまわし、受け口のカプセルをタップして、ひねる。
+    func turnAndOpen(_ user: String, _ count: Int) throws {
+        // 硬貨を入れた後は、操作する所へ寄る。[倍率、左上がずれる長さ]
+        let handle: (CGFloat, CGFloat, CGFloat) = box ? (1.15, 32, -30) : (1.08, 39, -7)
+        let outlet: (CGFloat, CGFloat, CGFloat) = box ? (1.1, 39, -29) : (1.05, 47, -7)
+        let take = element(containing: "取り出す", in: app.staticTexts)
+        waitUntil("カプセルが落ちる") {
             // 指はまっすぐにしか動かせないので、取っ手の中心の上を何度も横切る
-            for _ in 0..<4 { drag(machine(105, 228), to: machine(210, 228)) }
-            Thread.sleep(forTimeInterval: 2)
-            machine(188, 310).tap()
-            Thread.sleep(forTimeInterval: 2)
-            drag(screen(0.65, 0.45), to: screen(0.2, 0.45))
-            return try waits(4) { try number("SELECT count(*) AS n FROM capsules WHERE owner_id = '\(user)' AND opened_at IS NOT NULL") == 1 }
+            for _ in 0..<3 { drag(machine(69, 205, handle), to: machine(149, 205, handle)) }
+            return take.waitForExistence(timeout: 5)
         }
         _ = still()
+        shoot("machine-outlet")
+        machine(135, 305, outlet).tap()
+        XCTAssertTrue(element(containing: "ひねるか", in: app.staticTexts).waitForExistence(timeout: patience), "カプセルが手元に来ません")
+        _ = still()
+        shoot("capsule")
+        let pull = element(containing: "下へ引いて", in: app.staticTexts)
+        waitUntil("カプセルが開く") {
+            drag(screen(0.65, 0.42), to: screen(0.2, 0.42))
+            return try waits(4) { try number("SELECT count(*) AS n FROM capsules WHERE owner_id = '\(user)' AND opened_at IS NOT NULL") == count }
+        }
+        XCTAssertTrue(pull.waitForExistence(timeout: patience), "品が出ません")
+        // 印と言葉が出ている間に撮る
+        Thread.sleep(forTimeInterval: 3.5)
+        shoot("prize")
     }
 
-    /// 機械の絵（幅 390 の絵）の上の位置。操作する所へ寄った後の見た目で指定する。
-    func machine(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+    /// 機械の絵（幅 390 の絵）の上の位置。zoom は、操作する所へ寄った後の見た目。
+    func machine(_ x: CGFloat, _ y: CGFloat, _ zoom: (CGFloat, CGFloat, CGFloat) = (1, 0, 0)) -> XCUICoordinate {
         let scale = cabinet.width / 390
-        return app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: cabinet.minX + x * scale, dy: cabinet.minY + y * scale))
+        return point(cabinet.minX + (x * zoom.0 + zoom.1) * scale, cabinet.minY + (y * zoom.0 + zoom.2) * scale)
+    }
+
+    func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
 
     func screen(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
@@ -176,6 +228,10 @@ final class KuruponUITests: XCTestCase {
 
     func drag(_ from: XCUICoordinate, to: XCUICoordinate) {
         from.press(forDuration: 0.05, thenDragTo: to)
+    }
+
+    func flick(_ from: XCUICoordinate, to: XCUICoordinate) {
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
     }
 
     func element(containing text: String, in query: XCUIElementQuery) -> XCUIElement {
@@ -223,6 +279,14 @@ final class KuruponUITests: XCTestCase {
             return Date().timeIntervalSince(changed) >= 2
         }
         return last
+    }
+
+    /// 画面の写しを、結果（result.xcresult）に残す。
+    func shoot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// 時計の出る上端を除いた、画面の小さな写し。

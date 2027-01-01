@@ -4,7 +4,7 @@ import { View } from 'react-native'
 import { ApiError, listCapsules, type Capsule } from '@/lib'
 import ItemStage from '@/scenes/ItemStage'
 import { Screen } from '@/ui/Controls'
-import { openingMessage } from '@/ui/messages'
+import { useWaiting } from '@/ui/loaded'
 import { useOpening } from '@/ui/opening'
 import { useScene } from '@/ui/scene'
 import { Tilted } from '@/ui/tilt'
@@ -29,6 +29,7 @@ export default function CapsuleScreen() {
       setError(e as ApiError)
     }
   }, [id])
+  useWaiting(!capsule && !error)
   useEffect(() => {
     void load()
   }, [load])
@@ -40,7 +41,7 @@ export default function CapsuleScreen() {
         ) : (
           capsule &&
           height > 0 && (
-            <Tilted>
+            <Tilted recipe={opening.item?.recipe}>
               {(ref) => (
                 <ItemStage
                   ref={ref}
@@ -50,14 +51,14 @@ export default function CapsuleScreen() {
                   capsuleColor={capsule.color}
                   making={false}
                   onAgain={async () => router.replace({ pathname: '/machine/[id]', params: { id: capsule.machineId } })}
-                  onShelf={async () => router.dismissTo('/shelf')}
+                  onPull={async () => router.dismissTo('/shelf')}
                 />
               )}
             </Tilted>
           )
         )}
       </View>
-      {notice && <Notice say={openingMessage(notice)} onClose={() => setNotice(undefined)} />}
+      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </Screen>
   )
 }

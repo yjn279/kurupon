@@ -24,9 +24,8 @@ export type HandView = {
 }
 
 export const handCss = `
-/* 言葉から品の名前まで、カプセルが同じ所にとどまるように、下の言葉の場所を取っておく */
-/* 下の言葉が画面に収まるように、狭い画面ではカプセルを小さくする */
-.eater .play.held { grid-template-rows:1fr minmax(140px, min(100vw, 440px)) auto }
+/* 言葉から品の名前まで、カプセルが同じ所にとどまるように、上と下の言葉の場所を取っておく */
+.eater .play .question { min-height:4.4em }
 .eater .play .aside { min-height:5.4em }
 /* カプセルの手前の側は、品より手前に重ねる */
 .inHand .cover { z-index:1; visibility:hidden }

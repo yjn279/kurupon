@@ -1,49 +1,52 @@
 import { useState } from 'react'
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Screen, words } from './Controls'
 import { pages, type PageId } from './legal'
 import { useSession } from './session'
 import { color, size, space } from './theme'
 
-/** 規約などの文書1つ */
-export function LegalPage({ id, onBack }: { id: PageId; onBack?: () => void }) {
-  const { tell } = useSession()
+/** 規約などの文書1つの画面 */
+export function LegalPage({ id }: { id: PageId }) {
   const { bottom } = useSafeAreaInsets()
-  const { width, fontScale } = useWindowDimensions()
-  const { title, sections } = pages.find((page) => page.id === id)!
-  const wide = width - 48 - space.side - space.small >= title.length * size.screen * fontScale
   return (
-    <Screen reading title={wide ? title : title.replace('に基づく', '\nに基づく')} onBack={onBack}>
+    <Screen reading title={pages.find((page) => page.id === id)!.title}>
       <ScrollView contentContainerStyle={[reading.page, { paddingBottom: bottom + space.large }]}>
-        {sections.map(({ title, text, mail }) => (
-          <View key={title} style={reading.section}>
-            <Text style={reading.heading}>{title}</Text>
-            {mail ? (
-              <Text
-                selectable
-                accessibilityRole="link"
-                onPress={() => Linking.openURL('mailto:' + text).catch(() => tell('メールを開けませんでした。'))}
-                style={[reading.text, styles.mail]}
-              >
-                {text}
-              </Text>
-            ) : (
-              <Text selectable style={reading.text}>
-                {text}
-              </Text>
-            )}
-          </View>
-        ))}
+        <Sections id={id} />
       </ScrollView>
     </Screen>
   )
 }
 
-/** 買う前や本登録の前に、文書を開く。読み終えると元の案内に戻る */
+function Sections({ id }: { id: PageId }) {
+  const { tell } = useSession()
+  return pages
+    .find((page) => page.id === id)!
+    .sections.map(({ title, text, mail }) => (
+      <View key={title} style={reading.section}>
+        <Text style={reading.heading}>{title}</Text>
+        {mail ? (
+          <Text
+            selectable
+            accessibilityRole="link"
+            onPress={() => Linking.openURL('mailto:' + text).catch(() => tell('メールを開けませんでした。'))}
+            style={[reading.text, styles.mail]}
+          >
+            {text}
+          </Text>
+        ) : (
+          <Text selectable style={reading.text}>
+            {text}
+          </Text>
+        )}
+      </View>
+    ))
+}
+
+/** 買う前や本登録の前に、文書を大きな1枚で開く。下へ送って閉じると、元の案内に戻る */
 export function LegalLinks({ note, ids }: { note?: string; ids: PageId[] }) {
   const [open, setOpen] = useState<PageId>()
-  const close = () => setOpen(undefined)
+  const { bottom } = useSafeAreaInsets()
   return (
     <View>
       {note && <Text style={words.note}>{note}</Text>}
@@ -62,10 +65,17 @@ export function LegalLinks({ note, ids }: { note?: string; ids: PageId[] }) {
           ))}
       </View>
       {open && (
-        <Modal onRequestClose={close}>
-          <View style={styles.sheet}>
-            <LegalPage id={open} onBack={close} />
-          </View>
+        <Modal
+          visible
+          animationType="slide"
+          presentationStyle="pageSheet"
+          allowSwipeDismissal
+          onRequestClose={() => setOpen(undefined)}
+        >
+          <ScrollView style={styles.paper} contentContainerStyle={[reading.page, { paddingBottom: bottom + space.large }]}>
+            <Text style={words.title}>{pages.find((page) => page.id === open)!.title}</Text>
+            <Sections id={open} />
+          </ScrollView>
         </Modal>
       )}
     </View>
@@ -76,12 +86,12 @@ export function LegalLinks({ note, ids }: { note?: string; ids: PageId[] }) {
 export const reading = StyleSheet.create({
   page: { padding: space.side, gap: space.large },
   section: { gap: space.small },
-  heading: { color: color.ink, fontSize: size.body, fontWeight: '800' },
+  heading: { color: color.ink, fontSize: size.body, fontWeight: '700' },
   text: { color: color.ink, fontSize: size.machine, lineHeight: size.machine * 1.6, fontWeight: '500' },
 })
 const styles = StyleSheet.create({
-  mail: { color: color.press, fontWeight: '700', paddingVertical: space.medium, marginVertical: -space.medium },
+  mail: { color: color.press, fontWeight: '600', paddingVertical: space.medium, marginVertical: -space.medium },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
   link: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.medium },
-  sheet: { flex: 1, backgroundColor: color.ground },
+  paper: { flex: 1, backgroundColor: color.ground },
 })

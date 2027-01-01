@@ -5,8 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { listMachines, type ApiError, type Cursor, type Label } from '@/lib'
 import MachinesStage from '@/scenes/MachinesStage'
 import { CoinCount } from '@/ui/CoinCount'
-import { Button } from '@/ui/Controls'
 import { FreeTicket } from '@/ui/FreeTicket'
+import { Glass } from '@/ui/Glass'
 import { listEpoch } from '@/ui/listing'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
@@ -16,28 +16,32 @@ import { Notice, Trouble } from '@/ui/Trouble'
 /** ラベルの札の列。横に送る */
 function Chips({ chips, chosen }: { chips: { name: string; on: boolean; press: () => void }[]; chosen: string }) {
   return (
-    // 列が替わると、左の端から出す
-    <ScrollView key={chosen} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-      {chips.map(({ name, on, press }) => (
-        <Pressable
-          key={name}
-          accessibilityRole="button"
-          aria-selected={on}
-          onPress={press}
-          style={({ pressed }) => [styles.chip, on && styles.chosen, pressed && { opacity: 0.76 }]}
-        >
-          <Text style={[styles.chipWords, on && { color: color.onPress }]}>{name}</Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+    <Glass style={styles.labels}>
+      {/* 列が替わると、左の端から出す */}
+      <ScrollView key={chosen} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        {chips.map(({ name, on, press }) => (
+          <Pressable
+            key={name}
+            accessibilityRole="button"
+            aria-selected={on}
+            onPress={press}
+            style={({ pressed }) => [styles.chip, on && styles.chosen, pressed && { opacity: 0.76 }]}
+          >
+            <Text style={[styles.chipWords, on && { color: color.onPress }]}>{name}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </Glass>
   )
 }
 
 /** 機械の並び */
 export default function Machines() {
-  const { top } = useSafeAreaInsets()
+  const { top, bottom } = useSafeAreaInsets()
   const { refreshMe } = useSession()
   const [height, setHeight] = useState(0)
+  /** 並びの上に浮かぶ物の高さ */
+  const [over, setOver] = useState(0)
   /** 選んだラベル。無ければ、すべて */
   const [label, setLabel] = useState<number>()
   const wanted = useRef(label)
@@ -84,41 +88,6 @@ export default function Machines() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={[styles.head, { paddingTop: top + space.medium }]}>
-        <View style={styles.row}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="このアプリについて"
-            onPress={() => router.push('/about')}
-            style={({ pressed }) => [styles.brand, pressed && { opacity: 0.76 }]}
-          >
-            <Image source={require('@/ui/images/mark.png')} style={styles.mark} />
-            <Text style={styles.brandWords}>くるポン</Text>
-            <View style={styles.info}>
-              <View style={styles.point} />
-              <View style={styles.stem} />
-            </View>
-          </Pressable>
-          <CoinCount />
-        </View>
-        <Text style={styles.title}>どれ、まわす？</Text>
-        <View style={styles.free}>
-          <FreeTicket />
-        </View>
-        {/* 1ページに収まらない時に出す。絞った並びでは、戻れるようにいつも出す */}
-        {data && (data.label !== undefined || data.next) && (
-          <View style={styles.labels}>
-            <Chips
-              chosen="big"
-              chips={[
-                { name: 'すべて', on: label === undefined, press: () => pick(undefined) },
-                ...labels.filter(({ parent }) => parent === null).map(chip),
-              ]}
-            />
-            {small.length > 0 && <Chips chosen={String(big)} chips={small.map(chip)} />}
-          </View>
-        )}
-      </View>
       {/* 隠れている間の高さ0は使わない。並びを作り直すと、読んだ続きと送った位置が消える */}
       <View style={{ flex: 1 }} onLayout={(e) => setHeight((old) => e.nativeEvent.layout.height || old)}>
         {trouble ? (
@@ -126,14 +95,16 @@ export default function Machines() {
         ) : data?.label !== undefined && !data.machines.length ? (
           <View style={styles.none}>
             <Text style={styles.noneWords}>この分類の機械は、いまありません。</Text>
-            <Button primary label="すべての機械を見る" onPress={() => pick(undefined)} />
           </View>
         ) : (
           data &&
-          height > 0 && (
+          height > 0 &&
+          over > 0 && (
             <MachinesStage
               {...scene}
               height={height}
+              over={over}
+              under={bottom + space.large}
               machines={data.machines}
               next={data.next}
               epoch={data.epoch}
@@ -143,47 +114,76 @@ export default function Machines() {
           )
         )}
       </View>
-      {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
+      {/* 並びの上に浮かべる。すき間では、下の並びを触れる */}
+      <View
+        style={[styles.float, { paddingTop: top + space.small }]}
+        onLayout={(e) => setOver((old) => e.nativeEvent.layout.height || old)}
+      >
+        <View style={styles.row}>
+          <Glass style={styles.about}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="このアプリについて"
+              onPress={() => router.push('/about')}
+              style={({ pressed }) => [styles.aboutPress, pressed && { opacity: 0.76 }]}
+            >
+              <Image source={require('@/ui/images/mark.png')} style={styles.mark} />
+            </Pressable>
+          </Glass>
+          <View style={styles.free}>
+            <FreeTicket />
+          </View>
+          <CoinCount />
+        </View>
+        {/* 1ページに収まらない時に出す。絞った並びでは、戻れるようにいつも出す */}
+        {data && (data.label !== undefined || data.next) && (
+          <>
+            <Chips
+              chosen="big"
+              chips={[
+                { name: 'すべて', on: label === undefined, press: () => pick(undefined) },
+                ...labels.filter(({ parent }) => parent === null).map(chip),
+              ]}
+            />
+            {small.length > 0 && <Chips chosen={String(big)} chips={small.map(chip)} />}
+          </>
+        )}
+      </View>
+      {notice && !trouble && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  head: { paddingHorizontal: space.side, paddingBottom: space.large, gap: space.medium },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 44, maxWidth: '100%' },
-  info: {
-    marginLeft: space.small,
-    width: 17,
-    height: 17,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    borderColor: color.quiet,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 1.5,
+  float: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: space.medium,
+    paddingBottom: space.small,
+    gap: space.small,
+    pointerEvents: 'box-none',
   },
-  point: { width: 2.5, height: 2.5, borderRadius: 2, backgroundColor: color.quiet },
-  stem: { width: 2, height: 5, borderRadius: 1, backgroundColor: color.quiet },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.small, pointerEvents: 'box-none' },
+  about: { borderRadius: 24 },
+  aboutPress: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   mark: { width: 32, height: 32 },
-  brandWords: { flexShrink: 1, color: color.ink, fontSize: size.brand, fontWeight: '900', letterSpacing: -2 },
-  title: { color: color.ink, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
-  free: { alignItems: 'flex-start' },
-  // 画面の端まで使い、右の札が途中で切れて見えるようにする
-  labels: { marginHorizontal: -space.side, gap: space.small },
-  chips: { paddingHorizontal: space.side, gap: space.small },
+  free: { flex: 1, pointerEvents: 'box-none' },
+  // 丸い面の中で送り、端の札が途中で切れて見えるようにする
+  labels: { borderRadius: 24, overflow: 'hidden' },
+  chips: { flexGrow: 1, padding: 2 },
   chip: {
+    flexGrow: 1,
     minWidth: 44,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: space.side,
-    borderWidth: 1,
-    borderColor: color.line,
     borderRadius: 999,
   },
-  chosen: { borderColor: color.press, backgroundColor: color.press },
-  chipWords: { color: color.ink, fontSize: size.body, fontWeight: '800' },
-  none: { flex: 1, justifyContent: 'center', gap: space.large, padding: space.side },
-  noneWords: { color: color.ink, fontSize: size.body, fontWeight: '700', textAlign: 'center' },
+  chosen: { backgroundColor: color.press },
+  chipWords: { color: color.ink, fontSize: size.body, fontWeight: '700' },
+  none: { flex: 1, justifyContent: 'center', padding: space.side },
+  noneWords: { color: color.ink, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
 })

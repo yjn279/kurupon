@@ -2,12 +2,13 @@ import { useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { ApiError, buyCoins, claimCoins, COIN_YEN, MONTHLY_LIMIT_YEN, signInWithApple } from '@/lib'
 import { AppleButton } from './AppleButton'
-import { Button, Phrases, Sheet, words } from './Controls'
+import { Button, Phrases, words } from './Controls'
 import { yen } from './format'
 import { LegalLinks } from './LegalPage'
 import { relist } from './listing'
 import { messages } from './messages'
 import { useSession } from './session'
+import { Sheet } from './Sheet'
 
 /** 購入、交換、作成で同じ引き継ぎの案内を使う */
 export function SignIn({ close, onSignedIn }: { close: () => void; onSignedIn: () => void }) {
@@ -37,7 +38,7 @@ export function SignIn({ close, onSignedIn }: { close: () => void; onSignedIn: (
     }
   }
   return (
-    <Sheet title={left ? '引き継げない品があります' : '一度だけ、本登録'} close={signed.current ? enter : close} busy={busy}>
+    <Sheet title={left ? '引き継げない品があります' : '一度だけ、本登録'} close={close} busy={busy || signed.current}>
       {left ? (
         <Phrases
           parts={[

@@ -1,6 +1,6 @@
 'use dom'
 
-import { Suspense, use, type CSSProperties, type ReactNode } from 'react'
+import { Suspense, use, type ReactNode } from 'react'
 import { capsulePhoto } from '@/recipe/photos'
 import type { SceneItem } from '@/ui/scene'
 import { color, motion, size, space, stageCss } from '@/ui/theme'
@@ -14,6 +14,8 @@ type Props = Common & {
   lead: string
   /** 交換に出す品。lead に絵を添える */
   from?: SceneItem
+  /** 下の移動に隠れる高さ。中身はその下まで流し、終わりは上まで送れるようにする */
+  under?: number
   /** lead の下に小さく添える決まり */
   rule?: string
   /** あけていないカプセル。機械ごとに1つにまとめる */
@@ -32,16 +34,15 @@ type Props = Common & {
   onPick: (itemId: string) => Promise<void>
 }
 
-/** 並べるときの絵の1辺。1列に4つ並ぶ。1セットだけのときは、3つずつ大きく並べる */
-const SMALL = '27vw'
-const LARGE = `min(${PICTURE}px, 36vw)`
+/** 並べるときの絵の1辺。1列に3つまで並ぶ */
+const SIZE = `min(${PICTURE}px, 36vw)`
 
 const css =
   stageCss +
   listCss +
   `
 .group { width:100%; padding:${space.large}px 0 0 }
-.group h2 { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 ${space.medium}px; margin:0; padding:0 ${space.side}px; font-size:inherit; font-weight:800 }
+.group h2 { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 ${space.medium}px; margin:0; padding:0 ${space.side}px; font-size:inherit; font-weight:700 }
 .group h2 small { color:${color.quiet}; font-size:.88em }
 .from { display:flex; align-items:center; gap:${space.medium}px }
 .from .photo { width:72px; margin:0 }
@@ -51,7 +52,7 @@ const css =
 .play .capsule { min-width:46%; padding:0; color:${color.ink}; font-size:inherit; line-height:1.3 }
 .capsule .photo { width:30vw; margin-bottom:-${space.small}px }
 .capsule strong { display:block; color:${color.press} }
-.family { padding:${space.small}px 0 }
+.family { --picture:${SIZE}; padding:${space.small}px 0 }
 .row { display:flex; justify-content:center; height:calc(var(--picture) * .87) }
 .play .toy { position:relative; width:calc(var(--picture) * .89); padding:0; z-index:1 }
 .play .toy.away { z-index:0 }
@@ -62,15 +63,14 @@ const css =
 .away img { filter:brightness(0) invert(.89) ${['2px 0', '-2px 0', '0 2px', '0 -2px'].map((at) => `drop-shadow(${at} ${color.ground})`).join(' ')} }
 .arrived img { animation:appear ${motion.appear}ms, hop ${motion.touch}ms ${motion.appear}ms }
 @keyframes hop { 40% { transform:translateY(-18%) } 75% { transform:scale(1.06, .92) } }
-.toy b { position:absolute; right:-4px; bottom:calc(var(--picture) * .6); padding:0 7px; border-radius:99px; background:${color.ink}; color:${color.ground}; font-size:.88em; line-height:1.6 }
+.toy b { position:absolute; right:-4px; bottom:calc(var(--picture) * .6); padding:0 7px; border-radius:99px; background:${color.ink}; color:${color.white}; font-size:.88em; line-height:1.6 }
 .toy:not(:has(img)) b { visibility:hidden }
 `
 
 export default function ItemsStage(props: Props) {
-  const { fontScale, title, lead, from, rule, capsules = [], groups, wants, arrived, swap } = props
+  const { fontScale, title, lead, from, under, rule, capsules = [], groups, wants, arrived, swap } = props
   const { feel, touched, fail } = useLive(props)
   const photos = capsules.map(({ color }) => capsulePhoto(color, Math.round(PICTURE * devicePixelRatio)))
-  const roomy = groups.length === 1 && groups[0].items.length < 10
   function pick(id: string, take: (id: string) => Promise<void>) {
     feel('soft')
     void take(id).catch(fail)
@@ -84,15 +84,16 @@ export default function ItemsStage(props: Props) {
           <Swap
             key={swap.id}
             {...swap}
+            under={under}
             fontScale={fontScale}
             reduceMotion={props.reduceMotion}
             feel={feel}
             onAction={() => void props.onSwap!().catch(fail)}
-            onBack={() => void props.onBack!().catch(fail)}
+            onBack={props.onBack && (() => void props.onBack!().catch(fail))}
           />
         )}
         <div className="play" style={{ height: '100%' }} inert={!!swap}>
-          <section style={{ fontSize: size.machine * fontScale }}>
+          <section style={{ fontSize: size.machine * fontScale, paddingBottom: under }}>
             <div className="top">
               {title && <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>}
               {from ? (
@@ -134,8 +135,8 @@ export default function ItemsStage(props: Props) {
                       {label}
                       <small>{sub}</small>
                     </h2>
-                    <div className="family" style={{ '--picture': roomy ? LARGE : SMALL } as CSSProperties}>
-                      {rows(items, roomy || items.length > 7).map((row, i) => (
+                    <div className="family">
+                      {rows(items).map((row, i) => (
                         <div key={i} className="row">
                           {row.map((item) => (
                             <button
@@ -186,11 +187,9 @@ function AfterCapsules({ photos, children }: { photos: Promise<string>[]; childr
   return children
 }
 
-/** 集合写真のように、前後の列をずらして並べる */
-function rows(items: Entry[], three: boolean) {
-  if (items.length < 4) return [items]
-  const side = Math.round(items.length / 3)
-  const back = three ? side : Math.ceil(items.length / 2)
-  const front = three ? items.length - side : items.length
-  return [items.slice(0, back), items.slice(back, front), items.slice(front)].filter((row) => row.length)
+/** 1列は3つまで。数をならして分け、集合写真のように前後の列がずれるようにする */
+function rows(items: Entry[]) {
+  const count = Math.ceil(items.length / 3)
+  const end = (row: number) => Math.round((row * items.length) / count)
+  return Array.from({ length: count }, (_, i) => items.slice(end(i), end(i + 1)))
 }

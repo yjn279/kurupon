@@ -4,7 +4,8 @@ import { Image, StyleSheet, Text, View } from 'react-native'
 import { ApiError, removeItem, saveSet, submitSet, SET_MAKES, WORDS_MAX, type Item, type Look, type Machine, type SetDraft } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import MakeStage from '@/scenes/MakeStage'
-import { Button, Screen, Sheet, Waiting, words } from '@/ui/Controls'
+import { Button, More, Name, Screen, words } from '@/ui/Controls'
+import { Confirm, Sheet } from '@/ui/Sheet'
 import { percent } from '@/ui/format'
 import { toScene } from '@/ui/items'
 import { useLoaded } from '@/ui/loaded'
@@ -81,9 +82,7 @@ export default function SetScreen() {
   const [counts, setCounts] = useState<NonNullable<Job['plan']>>({})
   /** 直している途中の、機械の名前と色と形 */
   const [dress, setDress] = useState<Look & { name: string }>()
-  const [sheet, setSheet] = useState<'more' | 'submit'>()
-  /** 消すかを確かめている品の番号 */
-  const [removing, setRemoving] = useState<string>()
+  const [sheet, setSheet] = useState<'more' | 'remove' | 'submit'>()
   const [busy, setBusy] = useState(false)
   const { data, load, scene, trouble, notice, setNotice } = useLoaded(loadWorkshop)
 
@@ -109,7 +108,7 @@ export default function SetScreen() {
     return (
       <Frame>
         {/* 始めたばかりの機械は、取り直すまで並びに無い */}
-        {data ? <Trouble error={new ApiError('machine_unavailable')} onRetry={load} /> : <Waiting />}
+        {data && <Trouble error={new ApiError('machine_unavailable')} onRetry={load} />}
       </Frame>
     )
 
@@ -118,7 +117,6 @@ export default function SetScreen() {
   const { title, lead, ready, end } = standing(machine, jobs)
   const job = jobs.find((one) => one.id === held)
   const item = machine.items.find((one) => one.id === (job ? job.made : held))
-  const doomed = machine.items.find((one) => one.id === removing)
   /** 手に取っている番号。席の品ができて、頼み事が無くなれば、並びに戻る */
   const holding = job || item ? held : undefined
   /** テーマから作っている途中は、ほかの品を足せない */
@@ -138,7 +136,6 @@ export default function SetScreen() {
   const reword = job?.failure === 'words_refused' || job?.failure === 'make_unusable'
   /** できたかどうかが分からない。同じ番号で確かめるまで、ほかの言葉は勧めない */
   const unknown = job?.failure === 'unexpected'
-  const ripe = jobs.find((one) => one.state === 'made' && one.id !== holding)
 
   function write(next: Writing, words = '') {
     setWriting(next)
@@ -196,7 +193,7 @@ export default function SetScreen() {
     await removeItem(target.id).catch(setNotice)
     await loadWorkshop().catch(setNotice)
     setBusy(false)
-    setRemoving(undefined)
+    setSheet(undefined)
   }
 
   /** 返事が届かなくても、取り直した機械が審査中なら、出せている */
@@ -236,15 +233,25 @@ export default function SetScreen() {
     write({ kind: left < SET_MAKES ? 'words' : 'theme' }, words)
   }
 
+  /** 手に取っている品。直せる機械なら、名前と言葉をなおせる */
+  const revisable = editable && !hatching ? item : undefined
+
   return (
     <Screen
       title={machine.name}
       onBack={dress ? () => setDress(undefined) : holding ? putBack : undefined}
-      tools={editable && <Left count={left} />}
+      tools={
+        editable && (
+          <>
+            <Left count={left} />
+            {revisable && <More onPress={() => setSheet('more')} />}
+          </>
+        )
+      }
     >
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
-          <Tilted when={!!holding}>
+          <Tilted when={!!holding} recipe={item?.recipe}>
             {(ref) => (
               <MakeStage
                 ref={ref}
@@ -258,7 +265,7 @@ export default function SetScreen() {
                     ? {
                         id: held,
                         // 書いている間にできた品は、書き終わってから見せる
-                        item: item && !(hatching && writing) ? toScene(item, item.words ? `「${item.words}」` : '') : null,
+                        item: item && !(hatching && writing) ? toScene(item, said(item, editable && left > 0)) : null,
                         secret: !!item?.secret,
                         capsule: job && {
                           color: machine.capsuleColor,
@@ -285,11 +292,24 @@ export default function SetScreen() {
                 onBorn={async () => setBorn(held)}
                 onPaint={async (change) => restyle(change)}
                 onDress={async () => setDress(dressing.get(id) ?? { name: machine.name, ...lookOf(machine) })}
+                onSpin={
+                  machine.status === 'live'
+                    ? async () => router.push({ pathname: '/machine/[id]', params: { id } })
+                    : undefined
+                }
                 onPick={async (seat) => {
                   // 題材を決めている間の席には、まだ見る物が無い
                   if (!jobs.some((one) => one.id === seat && one.plan && isOpen(one))) setHeld(seat)
                 }}
-                onRemove={async (itemId) => setRemoving(itemId)}
+                // できなかった席にはしまう物が無い。作っている間も場所を取り、品が出る時にカプセルを動かさない
+                onPull={holding && job?.state !== 'failed' ? async () => putBack() : undefined}
+                pullWords={job ? '下へ引いて、機械に入れる' : '下へ引いて、機械にもどす'}
+                onName={
+                  revisable && (async () => write({ kind: 'name', itemId: revisable.id }, revisable.name!))
+                }
+                onWords={
+                  revisable && left > 0 ? async () => write({ kind: 'words', itemId: revisable.id }) : undefined
+                }
                 onAdd={left > 0 ? async () => write({ kind: 'words' }) : undefined}
               />
             )}
@@ -305,7 +325,7 @@ export default function SetScreen() {
         )}
         {dress ? (
           <>
-            <Button label={`${dress.name}　なおす`} onPress={() => write({ kind: 'dress' }, dress.name)} />
+            <Name value={dress.name} onPress={() => write({ kind: 'dress' }, dress.name)} />
             <Button
               primary
               label="これにする"
@@ -319,13 +339,7 @@ export default function SetScreen() {
               }
             />
           </>
-        ) : job && (isOpen(job) || hatching) ? (
-          ripe ? (
-            <Button label="できた品を見る" onPress={() => setHeld(ripe.id)} />
-          ) : (
-            <Button label="ならびを見る" onPress={() => setHeld(undefined)} />
-          )
-        ) : job?.state === 'failed' ? (
+        ) : job && (isOpen(job) || hatching) ? null : job?.state === 'failed' ? (
           <>
             {reword
               ? left > 0 && <Button primary label="言葉をなおす" onPress={() => rewrite(job)} />
@@ -337,20 +351,10 @@ export default function SetScreen() {
               {cancel}
             </View>
           </>
-        ) : item ? (
-          <>
-            {editable && (
-              <View style={styles.row}>
-                {left > 0 && <Button label="ここを変える" onPress={() => write({ kind: 'words', itemId: item.id })} />}
-                <Button label="名前" onPress={() => write({ kind: 'name', itemId: item.id }, item.name!)} />
-                <Button label="その他" onPress={() => setSheet('more')} />
-              </View>
-            )}
-            <Button primary label={job ? '機械に入れる' : '機械にもどす'} onPress={putBack} />
-          </>
-        ) : editable && bare && left >= SET_MAKES ? (
+        ) : item ? null : editable && bare && left >= SET_MAKES ? (
           <Button primary label="テーマからつくる" onPress={() => write({ kind: 'theme' })} />
-        ) : editable ? (
+        ) : (
+          editable && (
           <>
             {left < 1 && !end && <Text style={words.note}>{messages.make_limit}</Text>}
             {end === 'over' && <Button primary label="つくるにもどる" onPress={() => router.dismissTo('/create')} />}
@@ -373,13 +377,6 @@ export default function SetScreen() {
               />
             )}
           </>
-        ) : (
-          machine.status === 'live' && (
-            <Button
-              primary
-              label="この機械をまわす"
-              onPress={() => router.push({ pathname: '/machine/[id]', params: { id } })}
-            />
           )
         )}
       </View>
@@ -473,19 +470,33 @@ export default function SetScreen() {
               }
             />
           )}
+          <Button label="はずす" disabled={busy} onPress={() => setSheet('remove')} />
         </Sheet>
       )}
-      {doomed && (
-        <Sheet title="はずしますか？" busy={busy} close={() => setRemoving(undefined)}>
+      {sheet === 'remove' && item && (
+        <Confirm
+          erase
+          title="はずしますか？"
+          action="はずす"
+          busy={busy}
+          onAction={() => remove(item)}
+          close={() => setSheet(undefined)}
+        >
           <Text style={words.body}>
-            「{doomed.name}」は、もどせません。{'\n'}つくった1回も、もどりません。
+            「{item.name}」は、もどせません。{'\n'}つくった1回も、もどりません。
             {left < 1 && machine.items.length === STANDARD.min && '\nもう、審査に出せなくなります。'}
           </Text>
-          <Button primary erase label="はずす" busy={busy} onPress={() => remove(doomed)} />
-        </Sheet>
+        </Confirm>
       )}
       {sheet === 'submit' && (
-        <Sheet title="これで、いい？" busy={busy} close={() => setSheet(undefined)}>
+        <Confirm
+          title="審査に出しますか？"
+          action={refusal?.unsure ? '確かめる' : '審査に出す'}
+          unsure={refusal?.unsure}
+          busy={busy}
+          onAction={submit}
+          close={() => setSheet(undefined)}
+        >
           <Text style={words.body}>
             「{machine.name}」{'\n'}定番{standard}種{secret > 0 && `と、シークレット${secret}種`}
             {missed > 0 && `\nできなかった${missed}席は、入りません`}
@@ -501,8 +512,7 @@ export default function SetScreen() {
                     ? 'まだ中で動いている品があるようです。\n2分ほどおいて、もう一度どうぞ。'
                     : messages[refusal.code] + '\nまだ、出していません。'}
           </Text>
-          <Button primary label={refusal?.unsure ? '確かめる' : '審査に出す'} busy={busy} onPress={submit} />
-        </Sheet>
+        </Confirm>
       )}
     </Screen>
   )
@@ -521,6 +531,9 @@ function explain(code: ApiError['code']) {
   const [title, note] = failures[code] ?? ['できませんでした', messages[code]]
   return { title, note }
 }
+
+/** 手に取った品に添える、作った時の言葉。なおせるのに言葉の無い品は、なおし始める所にする */
+const said = ({ words }: Item, rewritable: boolean) => (words ? `「${words}」` : rewritable ? '言葉でなおす' : '')
 
 /** 定番とシークレットの、いまの割合 */
 function odds({ items }: Machine) {
@@ -563,6 +576,6 @@ const styles = StyleSheet.create({
     columnGap: space.small,
   },
   roll: { width: 24, height: 24, tintColor: color.press },
-  left: { color: color.ink, fontSize: size.note, fontWeight: '700' },
-  count: { fontSize: size.brand, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  left: { color: color.ink, fontSize: size.note, fontWeight: '600' },
+  count: { fontSize: size.brand, fontWeight: '700', fontVariant: ['tabular-nums'] },
 })

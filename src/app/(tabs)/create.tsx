@@ -1,13 +1,13 @@
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { COIN_YEN, SET_COINS, startSet, type ApiError, type Look } from '@/lib'
 import { BLANK } from '@/recipe/blank'
 import { randomLook } from '@/recipe/looks'
 import MachinesStage from '@/scenes/MachinesStage'
 import PaintStage from '@/scenes/PaintStage'
-import { BackButton, Button, Waiting, words } from '@/ui/Controls'
+import { BackButton, Button, Name, words } from '@/ui/Controls'
 import { Earnings } from '@/ui/Earnings'
 import { yen } from '@/ui/format'
 import { useLoaded } from '@/ui/loaded'
@@ -23,17 +23,19 @@ import { Writer } from '@/ui/Writer'
 
 /** 自分の機械の並び。1台も無ければ、そのまま作り始める画面を出す */
 export default function Create() {
-  const { top } = useSafeAreaInsets()
+  const { top, bottom } = useSafeAreaInsets()
   const { me, refreshMe } = useSession()
   const { machines, jobs } = useWorkshop()
   const [starting, setStarting] = useState(false)
   /** 次に始める機械の名前と見た目。始める画面を閉じても残す */
   const [draft, setDraft] = useState(newDraft)
   const [earnings, setEarnings] = useState(false)
+  /** 並びに使える高さ */
+  const [height, setHeight] = useState(0)
   const { load, scene, trouble, notice, setNotice } = useLoaded(() => Promise.all([loadWorkshop(), refreshMe()]))
 
   if (trouble && !(machines && notice)) return <Trouble error={trouble} onRetry={load} />
-  if (!machines) return <Waiting />
+  if (!machines) return null
   if (starting || !machines.length) {
     return (
       <Start
@@ -56,35 +58,36 @@ export default function Create() {
     )
   }
   return (
-    <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingTop: top + space.medium, paddingBottom: space.large }}>
-        <View style={[styles.row, styles.head]}>
-          <Text style={styles.title}>うちの機械</Text>
-          <Pressable accessibilityRole="button" style={styles.earned} onPress={() => setEarnings(true)}>
-            <Text style={styles.line}>収益　{yen(me.payableYen)}</Text>
-            <View style={styles.chevron} />
-          </Pressable>
-        </View>
-        <MachinesStage
-          {...scene}
-          dom={{ matchContents: true, scrollEnabled: false }}
-          machines={machines.map((machine) => ({
-            id: machine.id,
-            name: machine.name,
-            color: machine.color,
-            capsuleColor: machine.capsuleColor,
-            shape: machine.shape,
-            sample: machine.items[0]?.recipe ?? BLANK,
-            ...brief(
-              machine,
-              jobs.filter((job) => job.machineId === machine.id),
-            ),
-          }))}
-          onPick={async (id) => router.push({ pathname: '/set/[id]', params: { id } })}
-        />
-      </ScrollView>
-      <View style={styles.foot}>
-        <Button primary label="もう1台つくる" onPress={() => setStarting(true)} />
+    <View style={{ flex: 1, paddingTop: top + space.medium }}>
+      <View style={[styles.row, styles.head]}>
+        <Text style={styles.title}>うちの機械</Text>
+        <Pressable accessibilityRole="button" style={styles.earned} onPress={() => setEarnings(true)}>
+          <Text style={styles.line}>収益　{yen(me.payableYen)}</Text>
+          <View style={styles.chevron} />
+        </Pressable>
+      </View>
+      <View style={{ flex: 1 }} onLayout={(e) => setHeight((old) => e.nativeEvent.layout.height || old)}>
+        {height > 0 && (
+          <MachinesStage
+            {...scene}
+            height={height}
+            under={bottom + space.large}
+            machines={machines.map((machine) => ({
+              id: machine.id,
+              name: machine.name,
+              color: machine.color,
+              capsuleColor: machine.capsuleColor,
+              shape: machine.shape,
+              sample: machine.items[0]?.recipe ?? BLANK,
+              ...brief(
+                machine,
+                jobs.filter((job) => job.machineId === machine.id),
+              ),
+            }))}
+            onPick={async (id) => router.push({ pathname: '/set/[id]', params: { id } })}
+            onAdd={async () => setStarting(true)}
+          />
+        )}
       </View>
       {earnings && <Earnings close={() => setEarnings(false)} />}
       {notice && <Notice error={notice} onClose={() => setNotice(undefined)} />}
@@ -120,7 +123,7 @@ function Start({
   notice?: ApiError
   onError: (error: ApiError) => void
 }) {
-  const { top } = useSafeAreaInsets()
+  const { top, bottom } = useSafeAreaInsets()
   const { me, refreshMe, tell } = useSession()
   const starting = useOnce('start', (id, { name, look }: Draft) => startSet(id, name, look).then(() => id), known)
   // 送った後は、結果が分かるまで、送った中身を見せる
@@ -155,8 +158,8 @@ function Start({
     await Promise.all([refreshMe(), loadWorkshop()]).catch(onError)
   }
   return (
-    <View style={{ flex: 1, paddingTop: top + space.medium }}>
-      <View style={[styles.row, { paddingRight: space.side, paddingLeft: onBack ? 0 : space.side }]}>
+    <View style={{ flex: 1, paddingTop: top + space.medium, paddingBottom: bottom }}>
+      <View style={[styles.row, styles.start]}>
         {onBack && <BackButton onPress={onBack} />}
         <Text style={styles.title}>{onBack ? 'つぎは、どんなの？' : 'どんな機械にする？'}</Text>
       </View>
@@ -166,6 +169,8 @@ function Start({
           {STANDARD.min}つそろえて審査に通ると、みんながまわせます
         </Text>
       )}
+      {/* 送った後は、結果が分かるまで変えられない */}
+      <Name value={name} disabled={!!starting.kept} onPress={() => setText(name)} />
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
         {height > 0 && (
           <PaintStage
@@ -181,7 +186,6 @@ function Start({
         )}
       </View>
       <View style={styles.foot}>
-        <Button label={`${name}　なおす`} disabled={!!starting.kept} onPress={() => setText(name)} />
         <Text style={[words.note, styles.price]}>
           {starting.unsure
             ? (starting.error ? messages[starting.error.code] : '返事が、届いていません。') +
@@ -232,9 +236,10 @@ function Start({
 const styles = StyleSheet.create({
   head: { paddingHorizontal: space.side, paddingBottom: space.medium },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
-  title: { flexGrow: 1, color: color.ink, fontSize: size.title, fontWeight: '900', letterSpacing: -1 },
+  title: { flexGrow: 1, flexShrink: 1, color: color.ink, fontSize: size.title, fontWeight: '700', letterSpacing: -1 },
+  start: { justifyContent: 'flex-start', gap: space.medium, paddingHorizontal: space.side },
   lead: { paddingHorizontal: space.side, paddingTop: space.small },
-  line: { color: color.ink, fontSize: size.note, fontWeight: '700' },
+  line: { color: color.ink, fontSize: size.note, fontWeight: '600' },
   earned: { flexDirection: 'row', alignItems: 'center', gap: space.small, minHeight: 44 },
   chevron: {
     width: 8,

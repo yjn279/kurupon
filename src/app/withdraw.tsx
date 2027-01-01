@@ -1,14 +1,15 @@
-import { useNavigation } from 'expo-router'
+import { Stack, useNavigation } from 'expo-router'
 import { CommonActions, type NavigationProp } from 'expo-router/react-navigation'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { type ApiError, deleteAccount, getMe, listCapsules, listFriends, listTrades, myMachines } from '@/lib'
-import { Button, Phrases, Screen, Sheet, words } from '@/ui/Controls'
+import { Button, Phrases, Screen, words } from '@/ui/Controls'
 import { lost, published, retained } from '@/ui/legal'
 import { reading } from '@/ui/LegalPage'
 import { useLoaded } from '@/ui/loaded'
 import { useSession } from '@/ui/session'
+import { Confirm } from '@/ui/Sheet'
 import { color, size, space } from '@/ui/theme'
 import { Trouble } from '@/ui/Trouble'
 
@@ -84,6 +85,8 @@ export default function Withdraw() {
   if (step === 'deleted') {
     return (
       <View style={styles.result}>
+        {/* 退会した後は、戻れない */}
+        <Stack.Screen options={{ headerShown: false, gestureEnabled: false }} />
         <Text accessibilityRole="alert" style={words.body}>
           退会しました。{'\n'}最初の画面は、まだ読み込めていません。
         </Text>
@@ -132,7 +135,14 @@ export default function Withdraw() {
             <Button label="退会の確認へ" onPress={() => setStep('confirm')} />
           </View>
           {step === 'confirm' && (
-            <Sheet title="退会しますか？" close={() => setStep('review')} busy={busy}>
+            <Confirm
+              erase
+              title="退会しますか？"
+              action="退会する"
+              busy={busy}
+              onAction={withdraw}
+              close={() => setStep('review')}
+            >
               {data.rows.length > 0 && (
                 <Phrases
                   parts={[
@@ -143,20 +153,16 @@ export default function Withdraw() {
               )}
               <Text style={words.body}>退会は、取り消せません。</Text>
               {!data.anonymous && <Text style={words.note}>Appleで本人確認をします。</Text>}
-              <Button primary erase label={busy ? '退会の手続き中…' : '退会する'} disabled={busy} onPress={withdraw} />
-            </Sheet>
+            </Confirm>
           )}
         </>
-      ) : (
-        <Text style={[words.note, styles.waiting]}>持ち物を調べています…</Text>
-      )}
+      ) : null}
     </Screen>
   )
 }
 
 const styles = StyleSheet.create({
   result: { flex: 1, justifyContent: 'center', padding: space.side, gap: space.large },
-  waiting: { padding: space.large },
   action: {
     paddingHorizontal: space.side,
     paddingTop: space.small,
@@ -173,5 +179,5 @@ const styles = StyleSheet.create({
     borderColor: color.line,
   },
   label: { color: color.ink, fontSize: size.machine, fontWeight: '600' },
-  value: { color: color.ink, fontSize: size.body, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  value: { color: color.ink, fontSize: size.body, fontWeight: '700', fontVariant: ['tabular-nums'] },
 })

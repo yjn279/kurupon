@@ -42,9 +42,11 @@ const button = (page, name) => page.getByRole('button', { name, exact: typeof na
 const tap = (page, name) => button(page, name).tap()
 const wait = (page, name) => button(page, name).waitFor()
 const tab = (page, name) => page.getByRole('tab', { name }).tap()
-const back = (page) => button(page, 'もどる').last().tap()
-/** 読み上げにだけ出ているボタンを、読み上げから操作するように押す */
-const say = (page, name) => button(page, name).dispatchEvent('click')
+// Web 版の「もどる」は、上の帯ではリンク、画面の中ではボタン
+const back = (page) => {
+  const named = { name: /^もどる/ }
+  return page.getByRole('button', named).or(page.getByRole('link', named)).last().tap()
+}
 /** run をして、その依頼の返事が届くまで待つ */
 async function answered(page, path, run) {
   const [response] = await Promise.all([page.waitForResponse((response) => response.url().endsWith(path)), run()])
@@ -66,6 +68,51 @@ const lose = (page, path) =>
     }
   }, path)
 const restore = (page) => page.evaluate(() => window.restore())
+/** path への次の依頼を1回だけ、サーバーに届けずに、サーバーの失敗として返す */
+const breakOnce = (page, path) =>
+  page.evaluate((path) => {
+    const send = window.fetch
+    window.fetch = (input, ...args) => {
+      if (!String(input).endsWith(path)) return send.call(window, input, ...args)
+      window.fetch = send
+      return Promise.resolve(new Response('', { status: 500 }))
+    }
+  }, path)
+
+// 機械の画面の、触る物。触れる時だけ出る
+const coin = (page) => page.locator('.cabinet .coin')
+const handle = (page) => page.locator('.cabinet .handle')
+const outlet = (page) => page.locator('.cabinet .outlet')
+// 手に取った物。閉じたカプセル、開いて出た品、下の帯の次の硬貨と、たなへ引く所
+const capsule = (page) => page.locator('.inHand .grasp:not(.whole)')
+/** 閉じたカプセルが手元に来て、触れる。印が出る */
+const inHand = (page) => page.locator('.inHand .grasp:not(.whole) ~ .guide').waitFor()
+const toy = (page) => page.locator('.inHand .grasp.whole')
+const nextCoin = (page) => page.locator('.band .next')
+const pull = (page) => page.locator('.band .pull')
+/** 指で target の中央をつかみ、下へ dy だけ動かして離す。負なら上へ */
+async function swipe(page, target, dy) {
+  await still(page)
+  const { x, y, width, height } = await target.boundingBox()
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, moved = 0) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: x + width / 2, y: y + height / 2 + moved }],
+    })
+  await touch('touchStart')
+  for (let i = 1; i <= 4; i++) await touch('touchMove', (dy * i) / 4)
+  await touch('touchEnd')
+  await cdp.detach()
+}
+/** 有料の硬貨は、1回目のタップでは入らず、3秒以内の2回目で入る */
+async function payByTap(page) {
+  const again = page.getByText('もう一度タップ')
+  await coin(page).tap()
+  await again.waitFor()
+  // 描画の遅い機械では2回目が3秒を過ぎることがあり、その時は待ちが始め直しになる。入るまで押す
+  while (await coin(page).isVisible()) await coin(page).tap()
+}
 
 /** ページが描画に使う文脈を、止めたり戻したりできるように控える。予約した次の描画も数える */
 function holdDrawing() {
@@ -147,7 +194,7 @@ async function byHand(page) {
   await machine('Move', 250, 230)
   await machine('Move', 190, 238)
   await machine('End')
-  await wait(page, '取っ手をまわす')
+  await handle(page).waitFor()
 
   /** held は、離す前に待つこと */
   const arc = async (from, to, held = async () => {}) => {
@@ -160,20 +207,19 @@ async function byHand(page) {
     await machine('End')
   }
   await arc(0, Math.PI)
-  await wait(page, '取っ手をまわす')
+  await handle(page).waitFor()
   // 回している途中で止まっても、取っ手の角度と操作の段階はそのまま
   await interrupt(page)
   // 玉が落ちて取っ手が動かなくなるまで、持ったままでいる
-  await arc(Math.PI, 4 * Math.PI, () => page.locator('.outlet').waitFor())
-  await wait(page, 'カプセルを取り出す')
-  await page.locator('.outlet').tap()
-  await wait(page, 'ひねってあける')
+  await arc(Math.PI, 4 * Math.PI, () => outlet(page).waitFor())
+  await outlet(page).tap()
+  await inHand(page)
   const twist = finger('.inHand')
   await twist('Start', 230, 150)
   await twist('Move', 180, 139)
   await twist('Move', 110, 123)
   await twist('End')
-  await wait(page, 'さわる')
+  await toy(page).waitFor()
   await cdp.detach()
 }
 
@@ -234,7 +280,8 @@ async function walk(page, shoot) {
 
   // 2. 機械の品は7つ。シークレットの名前は、本文にも一覧の返事にも無い
   await tap(page, new RegExp(frogs.name))
-  await wait(page, '無料コインを入れる')
+  await coin(page).waitFor()
+  await page.getByText('無料 ×10').waitFor()
   await page.waitForFunction(() => document.querySelectorAll('.prizes img').length === 7)
   page.off('response', listed)
   const answers = [await page.locator('body').innerText(), ...(await Promise.all(lists))].join()
@@ -248,28 +295,32 @@ async function walk(page, shoot) {
     await byHand(page)
     await page.emulateMedia({ reducedMotion: 'reduce' })
   } else {
-    await tap(page, '無料コインを入れる')
-    await tap(page, '取っ手をまわす')
-    await tap(page, 'カプセルを取り出す')
-    await say(page, 'ひねってあける')
-    await wait(page, 'さわる')
+    await coin(page).tap()
+    await handle(page).tap()
+    await outlet(page).tap()
+    await inHand(page)
+    await capsule(page).tap()
+    await toy(page).waitFor()
   }
   const opened = await sql('SELECT id FROM capsules WHERE owner_id = ? AND opened_at IS NOT NULL', me)
   assert.equal(opened.length, 1)
   await shoot('prize')
 
   // 4. 棚の品を手に取って回す。品は、交換できる定番にそろえる
-  const [give, want] = prizes.filter(({ secret }) => !secret)
+  const [give, want, extra] = prizes.filter(({ secret }) => !secret)
   if (mode === 'all') {
     await sql('UPDATE capsules SET item_id = ? WHERE id = ?', give.id, opened[0].id)
-    await tap(page, 'たなへ')
+    await swipe(page, pull(page), 80)
     await owned(page, give.name).tap()
-    await wait(page, 'さわる')
+    await toy(page).waitFor()
     await turn(page)
     await shoot('item')
     await back(page)
     await tab(page, 'まわす')
   } else {
+    // 次の硬貨をタップすると機械へ戻る。硬貨はまだ入らない
+    await nextCoin(page).tap()
+    await page.getByText('無料 ×9').waitFor()
     await back(page)
   }
 
@@ -299,20 +350,39 @@ async function walk(page, shoot) {
   await wait(page, 'コインを受け取る')
   await restore(page)
   await answered(page, '/purchases/confirm', () => tap(page, 'コインを受け取る'))
-  await wait(page, 'コインを1枚入れる')
+  await page.getByText('1枚 100円').and(page.locator('.price')).waitFor()
   assert.equal(await coins(page), 1)
 
-  // 7. 回した返事が届かないまま戻って入り直しても、減るのは1枚で、出るのは1個
+  // 7. 回せたか分からなければ「確かめる」を出す。返事が届かないまま戻って入り直しても、減るのは1枚で、出るのは1個
+  await breakOnce(page, '/roll')
+  await payByTap(page)
+  await wait(page, '確かめる')
   await lose(page, '/roll')
-  await tap(page, 'コインを1枚入れる')
+  await tap(page, '確かめる')
   await page.waitForFunction(() => window.dropped >= 2)
+  await page.getByText('入ったか確かめています').waitFor()
   await back(page)
   await restore(page)
   await answered(page, '/roll', () => tap(page, new RegExp(frogs.name)))
-  await wait(page, '取っ手をまわす')
+  await handle(page).waitFor()
   assert.equal(await coins(page), 0)
   const paid = await sql('SELECT count(*) AS n FROM capsules WHERE pulled_by = ? AND free_on IS NULL', me)
   assert.equal(paid[0].n, 1)
+
+  // 開ける通信に失敗したら、カプセルをタップしてやり直す。次の硬貨を上へはじくと、機械へ戻る
+  await handle(page).tap()
+  await outlet(page).tap()
+  await inHand(page)
+  await breakOnce(page, '/open_capsule')
+  await capsule(page).tap()
+  await page.getByText('カプセルは「たな」にもあります').waitFor()
+  await inHand(page)
+  await capsule(page).tap()
+  await toy(page).waitFor()
+  // 出る品は選べないので、交換に出す品と重ならない定番にそろえる
+  await sql('UPDATE capsules SET item_id = ? WHERE pulled_by = ? AND free_on IS NULL', extra.id, me)
+  await swipe(page, nextCoin(page), -80)
+  await wait(page, 'コインを買う')
   if (mode === 'ci') return
 
   // 8. 交換に出し、相手が応じると、持ち主が替わる
@@ -336,6 +406,8 @@ async function walk(page, shoot) {
     other,
     new Date().toISOString(),
   )
+  // 「こうかん」を開いたままだと、そこで入れ替わりを見せて済みになることがある
+  await page.goto('about:blank')
   await api('/rpc/accept_trade', { id: offers[0].id, give_item_id: give.id, want_item_id: want.id }, partner)
 
   await page.goto(APP)
@@ -369,10 +441,18 @@ async function walk(page, shoot) {
   await wait(page, '同意して、つくる')
   assert.equal(asked, 0)
   await tap(page, '同意して、つくる')
-  await wait(page, 'さわる')
+  await toy(page).waitFor()
   assert.equal(asked, 1)
   const makesLeft = async () => (await asUser(page, 'my_machines')).find(({ id }) => id === machine).makesLeft
   assert.equal(await makesLeft(), 19)
+  // 名前と言葉は、その文字をタップしてなおす。下へ引くと、機械に入る
+  await shoot('made')
+  await tap(page, '「雨やどりするポスト」')
+  await page.getByText('どこを、変える？').waitFor()
+  await back(page)
+  await swipe(page, pull(page), 80)
+  await wait(page, '空いた席')
+  await shoot('making')
 
   // 10. 審査に出し、承認すると一覧に並ぶ
   for (const position of [2, 3, 4])
@@ -386,7 +466,7 @@ async function walk(page, shoot) {
     )
   await page.reload()
   await tap(page, '審査に出す')
-  await page.getByText('これで、いい？').waitFor()
+  await page.getByText('審査に出しますか？').waitFor()
   await answered(page, '/submit_set', () => button(page, '審査に出す').last().tap())
   const name = `通し${randomUUID().slice(0, 8)}`
   const approved = await sql(

@@ -1,8 +1,37 @@
 import { useFocusEffect } from 'expo-router'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import type { ApiError } from '@/lib'
 import { useScene } from './scene'
+
+/** 最初の読み込みを待っている、見えている画面の数 */
+let waiting = 0
+const watchers = new Set<() => void>()
+function count(by: number) {
+  waiting += by
+  watchers.forEach((update) => update())
+}
+
+/** 見えている画面が、最初の読み込みを待っている間を知らせる */
+export function useWaiting(on: boolean) {
+  useFocusEffect(
+    useCallback(() => {
+      if (!on) return
+      count(1)
+      return () => count(-1)
+    }, [on]),
+  )
+}
+
+/** どれかの画面が待っているか */
+export const useAnyWaiting = () =>
+  useSyncExternalStore(
+    (update) => {
+      watchers.add(update)
+      return () => watchers.delete(update)
+    },
+    () => waiting > 0,
+  )
 
 /** 画面を開くたびに取り直す。一度見えた物は、取り直せなくても残す。最新の読み込みが失敗したら、出ている物を onFail に渡す */
 export function useLoaded<Data>(read: () => Promise<Data>, onFail?: (shown: Data | undefined) => void) {
@@ -38,6 +67,7 @@ export function useLoaded<Data>(read: () => Promise<Data>, onFail?: (shown: Data
       return () => awake.remove()
     }, [load]),
   )
+  useWaiting(data === undefined && !notice && !broken)
   return {
     data,
     setData,

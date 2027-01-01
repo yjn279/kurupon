@@ -4,37 +4,38 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Cursor, Look, MachinePage, Recipe } from '@/lib'
 import { color, motion, photoCss, size, space } from '@/ui/theme'
 import { useLive, type Common } from './live'
-import { MACHINE, MachinePicture, Pictures } from './Picture'
+import { LISTED, MachinePicture, Pictures } from './Picture'
 
 const css = `
 ${photoCss}
-.machines { display: flex; flex-wrap: wrap; row-gap: 2px; width: 100%; margin: 0; padding: 0; list-style: none; font-family: system-ui, sans-serif; font-weight: 800; line-height: 1.45 }
-.machines li { flex: 0 1 max(50%, 8em); display: flex; align-items: flex-start }
-.machines button { flex: 1; min-width: 0; padding: 0 ${space.small}px; border: 0; background: none; color: ${color.ink}; font: inherit; text-wrap: balance; -webkit-tap-highlight-color: transparent }
+/* 送る並び。いちばん外に幅が無いと、iPhone では中の文字の幅まで縮む */
+.list { width: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100% }
+.machines { display: flex; flex-direction: column; row-gap: ${space.large}px; width: 100%; margin: 0; padding: 0; list-style: none; font-family: system-ui, sans-serif; font-weight: 700; line-height: 1.45 }
+.machines button { width: 100%; padding: 0 ${space.small}px; border: 0; background: none; color: ${color.ink}; font: inherit; text-wrap: balance; -webkit-tap-highlight-color: transparent }
 .machines button:active .photo { transform: scale(.96) }
-.machines .photo { width: min(${MACHINE}px, 100%); margin-bottom: ${-space.small}px; transition: transform ${motion.appear}ms }
+/* 低い画面でも、次の機械の頭が見える大きさにする */
+.machines .photo { width: min(${LISTED}px, 100%, 52vh); margin-bottom: ${-space.medium}px; transition: transform ${motion.appear}ms }
 .machines small { display: block; color: ${color.quiet}; font-size: .88em }
 .machines .call { color: ${color.press} }
-/* 上の行を残して、並びだけを送る。いちばん外に幅が無いと、iPhone では中の文字の幅まで縮む */
-.list { width: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-text-size-adjust: 100% }
-.list .machines { padding-bottom: ${space.large}px }
+/* 空の台。まわりの余白は、機械の絵に合わせる */
+.vacant { position: absolute; inset: 6% 20% 10%; display: flex; align-items: center; justify-content: center; border: 3px dashed ${color.shade}; border-radius: 12%; color: ${color.press}; font-size: 56px; font-weight: 400 }
 `
 
 /** 画面の前後1画面分。ここに入った行の絵を描き、端がここに来たら続きを頼む */
 const NEARBY = '100% 0px'
 
-
 /** sample は、機械の窓に載せる品。note は、名前の下に添える言葉。call は、それが次にできること */
 type Entry = Look & { id: string; name: string; sample: Recipe; note?: string; call?: boolean }
 
-type Props = Omit<Common, 'height'> & {
+type Props = Common & {
   machines: Entry[]
   onPick: (machineId: string) => Promise<void>
-  /**
-   * 渡すと、この高さの中で送る並びになる。machines は最初のページで、続きは next を onMore に渡して読む。
-   * 遠い行は絵を外す。渡さなければ、全部を中身の高さで並べる
-   */
-  height?: number
+  /** 渡すと、並びの最後に空の台を置く */
+  onAdd?: () => Promise<void>
+  /** 並びの上と下に重なる物の高さ。その分を空けて、最初と最後の機械が隠れないようにする */
+  over?: number
+  under: number
+  /** machines は最初のページで、続きは next を onMore に渡して読む */
   next?: Cursor | null
   /** 変わると、読んだ続きを捨てて、先頭に戻る */
   epoch?: string
@@ -71,11 +72,17 @@ function useNearby(root: RefObject<HTMLDivElement | null>, change: (near: boolea
 
 type Pressing = (machine: Entry) => void
 
+/** 画素は2倍までにして、描く時間と持つ量を抑える */
 function Choice({ machine, drawn, pick }: { machine: Entry; drawn: boolean | undefined; pick: Pressing }) {
   return (
     <button type="button" onClick={() => pick(machine)}>
       {drawn ? (
-        <MachinePicture look={machine} sample={machine.sample} />
+        <MachinePicture
+          look={machine}
+          sample={machine.sample}
+          size={LISTED}
+          density={Math.min(devicePixelRatio, 2)}
+        />
       ) : (
         // data-far は、遠いので描かない絵
         <span className="photo" data-far={drawn === false || undefined} />
@@ -100,13 +107,12 @@ function Row({ root, machine, pick }: { root: RefObject<HTMLDivElement | null>; 
 /** 並びの終わり。近づくと続きを頼む */
 function End({ root, onNear }: { root: RefObject<HTMLDivElement | null>; onNear: () => void }) {
   const place = useNearby(root, (near) => near && onNear())
-  return <li ref={place} aria-hidden style={{ flexBasis: '100%', height: 1 }} />
+  return <li ref={place} aria-hidden style={{ height: 1 }} />
 }
 
 export default function MachinesStage(props: Props) {
-  const { machines, fontScale, drawing, height, next, epoch, onMore, onPick, onError } = props
-  // 高さは渡されたまま使うので、持たない
-  const { feel, fail, touched } = useLive({ ...props, height: height ?? 0 })
+  const { machines, fontScale, drawing, height, over, under, next, epoch, onMore, onPick, onAdd, onError } = props
+  const { feel, fail, touched } = useLive(props)
   const root = useRef<HTMLDivElement>(null)
   /** 続きを頼んでいる所 */
   const loading = useRef('')
@@ -148,35 +154,47 @@ export default function MachinesStage(props: Props) {
     failed.current = false
     setTries((n) => n + 1)
   }
-  const style = { fontSize: size.machine * fontScale }
+  function add() {
+    feel('soft')
+    void onAdd!().catch(fail)
+  }
   return (
     <Pictures drawing={drawing} onError={onError}>
       <style>{css}</style>
-      {height === undefined ? (
-        <ul className="machines" style={style} {...touched}>
-          {machines.map((machine) => (
-            <li key={machine.id}>
-              <Choice machine={machine} drawn pick={pick} />
-            </li>
+      {/* 下の移動の後ろは淡くする。暗い物が来ると、iOS 26 は下の移動のまわりを灰色にする */}
+      <div
+        ref={root}
+        className="list"
+        style={{ height, maskImage: `linear-gradient(#000 calc(100% - ${under}px), #0004 calc(100% - ${under / 2}px))` }}
+        onScroll={retry}
+        {...touched}
+      >
+        <ul className="machines" style={{ fontSize: size.body * fontScale, paddingTop: over, paddingBottom: under }}>
+          {listed.machines.map((machine) => (
+            <Row key={machine.id} root={root} machine={machine} pick={pick} />
           ))}
+          {/* 絞り込みを替えた時と、読めなかった後に置き直し、近づいた知らせをもう一度受ける */}
+          {listed.next && (
+            <End
+              key={`${listed.epoch} ${listed.next.id} ${tries}`}
+              root={root}
+              onNear={() => void more(listed.next!).catch(fail)}
+            />
+          )}
+          {onAdd && (
+            <li>
+              <button type="button" onClick={add}>
+                <span className="photo">
+                  <span className="vacant" aria-hidden>
+                    ＋
+                  </span>
+                </span>
+                もう1台つくる
+              </button>
+            </li>
+          )}
         </ul>
-      ) : (
-        <div ref={root} className="list" style={{ height }} onScroll={retry} {...touched}>
-          <ul className="machines" style={style}>
-            {listed.machines.map((machine) => (
-              <Row key={machine.id} root={root} machine={machine} pick={pick} />
-            ))}
-            {/* 絞り込みを替えた時と、読めなかった後に置き直し、近づいた知らせをもう一度受ける */}
-            {listed.next && (
-              <End
-                key={`${listed.epoch} ${listed.next.id} ${tries}`}
-                root={root}
-                onNear={() => void more(listed.next!).catch(fail)}
-              />
-            )}
-          </ul>
-        </div>
-      )}
+      </div>
     </Pictures>
   )
 }

@@ -9,6 +9,8 @@ import { Arrows, listCss, Side, Swap, type SwapView } from './Swap'
 /** from は、募集を出した人の呼び名 */
 type Pair = { id: string; give: SceneItem; get: SceneItem; count: number; from?: string }
 type Props = Common & {
+  /** 下の移動に隠れる高さ。中身はその下まで流し、終わりは上まで送れるようにする */
+  under: number
   title: string
   lead: string
   /** 応じられる物、自分が出している物、応じるための品が無い物 */
@@ -20,17 +22,16 @@ type Props = Common & {
   onCancel: (tradeId: string) => Promise<void>
   onShelf: () => Promise<void>
   onSwap: () => Promise<void>
-  onBack: () => Promise<void>
-  onFriends: () => Promise<void>
+  onBack?: () => Promise<void>
 }
 
 const css =
   stageCss +
   listCss +
   `
-.play .head { display:flex; align-items:center; justify-content:space-between; gap:${space.small}px }
-.play .head h1 { flex:1 1 0; min-width:0 }
-.play .head button { flex-shrink:0; white-space:nowrap }
+/* 右上の「友だち」の丸の分を空ける */
+.play .top h1 { padding-right:${44 + space.small}px }
+.why small { display:block; color:${color.quiet}; font-size:.88em }
 .play .from { margin:0; padding:${space.small}px 0 0; color:${color.quiet}; font-size:.88em; text-align:center }
 .trades li:has(.from) { padding-top:${space.small}px }
 .trades { width:100%; margin:0; padding:0; list-style:none }
@@ -40,16 +41,17 @@ const css =
 .play .trades button.pair { color:${color.ink}; font-size:inherit; padding:${space.medium}px ${space.small}px }
 .trades button.pair:active .arrows { transform:scale(.92) }
 .play .heads { padding-top:${space.large}px; color:${color.quiet} }
-.play .why { width:100%; margin:0; padding:${space.large}px ${space.side}px 0; font-size:inherit; font-weight:800; text-align:left }
-.play .nobody { width:40%; height:auto; margin:auto }
-.list .scroll { padding-bottom:${space.medium}px; -webkit-mask-image:linear-gradient(black calc(100% - ${space.large}px), transparent) }
-.list .foot { padding-bottom:${space.small}px }
-.list .foot:not(:has(.main)) { border-top:1px solid ${color.line} }
+.play .why { width:100%; margin:0; padding:${space.large}px ${space.side}px 0; font-size:inherit; font-weight:700; text-align:left }
+/* 出す品がまだ無い、空の組 */
+.slot { display:flex; flex-direction:column; align-items:center; gap:${space.small}px }
+.slot i { display:flex; align-items:center; justify-content:center; width:88px; height:88px; border:2px dashed ${color.shade}; border-radius:50%; font-style:normal; font-size:34px; font-weight:400 }
+.slot:first-child i { color:${color.press} }
+.slot:last-child { color:${color.quiet} }
 .arrows + small { display:block; color:${color.ink}; font-size:.88em; white-space:nowrap }
 `
 
 export default function TradesStage(props: Props) {
-  const { fontScale, title, lead, ready, mine, others, swap } = props
+  const { fontScale, title, lead, ready, mine, others, swap, under } = props
   const { feel, touched, fail } = useLive(props)
   const none = ready.length + mine.length + others.length === 0
   const run = (work: Promise<void>) => void work.catch(fail)
@@ -72,27 +74,21 @@ export default function TradesStage(props: Props) {
           <Swap
             key={swap.id}
             {...swap}
+            under={under}
             fontScale={fontScale}
             reduceMotion={props.reduceMotion}
             feel={feel}
             onAction={() => run(props.onSwap())}
-            onBack={() => run(props.onBack())}
+            onBack={props.onBack && (() => run(props.onBack!()))}
           />
         )}
-        <div className="play column list" style={{ height: '100%', fontSize: size.machine * fontScale }} inert={!!swap}>
-          <section className="scroll">
+        <div className="play" style={{ height: '100%' }} inert={!!swap}>
+          <section style={{ fontSize: size.machine * fontScale, paddingBottom: under }}>
             <div className="top">
-              <div className="head">
-                <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
-                <button style={{ fontSize: size.body * fontScale }} onClick={() => run(props.onFriends())}>
-                  友だち
-                </button>
-              </div>
+              <h1 style={{ fontSize: size.title * fontScale }}>{title}</h1>
               <p style={{ fontSize: size.note * fontScale }}>{lead}</p>
             </div>
-            {none ? (
-              <Arrows className="nobody" />
-            ) : (
+            {!none && (
               <div className="pair heads">
                 <span>出す品</span>
                 <span />
@@ -116,20 +112,48 @@ export default function TradesStage(props: Props) {
                 </li>
               ))}
             </ul>
-            {mine.length > 0 && <h2 className="why">お相手を待っています</h2>}
+            {mine.length > 0 && (
+              <h2 className="why">
+                お相手を待っています<small>押すと、取り消せます</small>
+              </h2>
+            )}
             <ul className="trades">
               {mine.map((pair) => (
                 <li key={pair.id}>
-                  <div className="pair">{inside(pair, false)}</div>
                   <button
-                    style={{ fontSize: size.machine * fontScale }}
+                    className="pair"
                     aria-label={`${pair.give.label}と${pair.get.label}の交換を取り消す`}
-                    onClick={() => run(props.onCancel(pair.id))}
+                    onClick={() => {
+                      feel('soft')
+                      run(props.onCancel(pair.id))
+                    }}
                   >
-                    取り消す
+                    {inside(pair, false)}
                   </button>
                 </li>
               ))}
+            </ul>
+            {/* 自分の募集の並びの最後の、空の組 */}
+            <ul className="trades">
+              <li>
+                <button
+                  className="pair"
+                  onClick={() => {
+                    feel('soft')
+                    run(props.onShelf())
+                  }}
+                >
+                  <span className="slot">
+                    <i>＋</i>
+                    たなの品を出す
+                  </span>
+                  <Arrows />
+                  <span className="slot">
+                    <i>？</i>
+                    ほしい品
+                  </span>
+                </button>
+              </li>
             </ul>
             {others.length > 0 && <h2 className="why">左の品があれば、とりかえられます</h2>}
             <ul className="trades">
@@ -141,15 +165,6 @@ export default function TradesStage(props: Props) {
               ))}
             </ul>
           </section>
-          <div className="foot">
-            <button
-              className={none ? 'main' : undefined}
-              style={{ fontSize: size.body * fontScale }}
-              onClick={() => run(props.onShelf())}
-            >
-              たなの品を出す
-            </button>
-          </div>
         </div>
       </div>
     </Pictures>

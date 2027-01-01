@@ -40,7 +40,7 @@ export default function About() {
 const styles = StyleSheet.create({
   brand: { alignItems: 'center', paddingVertical: space.large, gap: space.small },
   toy: { width: 108, height: 108 },
-  title: { color: color.ink, fontSize: size.title, fontWeight: '900', letterSpacing: -2 },
+  title: { color: color.ink, fontSize: size.title, fontWeight: '700', letterSpacing: -2 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: color.line,
   },
-  label: { flex: 1, color: color.ink, fontSize: size.body, fontWeight: '700' },
+  label: { flex: 1, color: color.ink, fontSize: size.body, fontWeight: '600' },
   arrow: {
     width: 10,
     height: 10,
