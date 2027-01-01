@@ -411,6 +411,7 @@ async function walk(page, shoot) {
   // 退会は、確かめのために古い利用者を読んでから始まる。済んだかは、替わったトークンで見る
   await page.waitForFunction((before) => localStorage.getItem('token') !== before, before)
   await page.getByRole('button', { name: '退会する' }).waitFor({ state: 'detached' })
+  await page.goto(APP)
   await wait(page, new RegExp(frogs.name))
   const fresh = await asUser(page, 'my_state')
   assert.deepEqual([fresh.anonymous, fresh.freeRolls, fresh.coins], [true, 10, 0])
