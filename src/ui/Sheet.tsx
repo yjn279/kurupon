@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, useNativeGesture, usePanGesture } from 'react-native-gesture-handler'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, words } from './Controls'
 import { Glass } from './Glass'
 import { useReduceMotion } from './scene'
@@ -30,6 +31,7 @@ export function Sheet({
   busy?: boolean
 }) {
   const { height } = useWindowDimensions()
+  const { top } = useSafeAreaInsets()
   const still = useReduceMotion()
   /** 定位置から下へずれている長さ */
   const [down] = useState(() => new Animated.Value(height))
@@ -62,7 +64,7 @@ export function Sheet({
     <Modal visible transparent animationType="fade" onRequestClose={dismiss}>
       <GestureHandlerRootView>
         <Pressable style={styles.shade} onPress={dismiss} />
-        <KeyboardAvoidingView behavior="padding" style={styles.over}>
+        <KeyboardAvoidingView behavior="padding" style={[styles.over, { paddingTop: top }]}>
           <GestureDetector gesture={drag}>
             <Animated.View style={[styles.card, { maxHeight: height * 0.9, transform: [{ translateY: down }] }]}>
               <Glass style={styles.glass}>
