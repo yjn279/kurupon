@@ -4,13 +4,6 @@ import { INKS, LIMITS, list, object, oneOf, RECIPE_SCHEMA } from './format.ts'
 /** 品名の長さの上限（items.name の決まりと同じ） */
 export const NAME_MAX = 20
 
-/** 添える写真は base64 の JPEG。上限は文字数 */
-export const PHOTO_MAX = 1_000_000
-
-// JPEG の先頭の FF D8 FF は、base64 で /9j/ になる。長い文字列なので、長さと先頭だけを見る
-export const isPhoto = (value: unknown): value is string =>
-  typeof value === 'string' && value.length <= PHOTO_MAX && value.startsWith('/9j/')
-
 /** 写真がある時だけ足す指示 */
 export const PHOTO_RULES = `## 写真
 

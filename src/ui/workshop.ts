@@ -43,7 +43,8 @@ const listeners = new Set<() => void>()
 
 function set(next: Partial<typeof state>) {
   state = { ...state, ...next }
-  if (next.jobs) localStorage.setItem(KEPT, JSON.stringify(next.jobs))
+  const kept = next.jobs && JSON.stringify(next.jobs)
+  if (kept && kept !== localStorage.getItem(KEPT)) localStorage.setItem(KEPT, kept)
   listeners.forEach((listener) => listener())
 }
 const change = (id: string, next: Partial<Job>) => state.jobs.map((job) => (job.id === id ? { ...job, ...next } : job))

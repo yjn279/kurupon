@@ -218,3 +218,10 @@ export function matches(schema: Schema, value: unknown): boolean {
   if (schema.type === 'number') return Number.isFinite(value)
   return typeof value === schema.type
 }
+
+/** 添える写真は base64 の JPEG。上限は文字数 */
+export const PHOTO_MAX = 1_000_000
+
+// JPEG の先頭の FF D8 FF は、base64 で /9j/ になる。長い文字列なので、長さと先頭だけを見る
+export const isPhoto = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= PHOTO_MAX && value.startsWith('/9j/')

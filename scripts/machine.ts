@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { isPhoto, PHOTO_MAX } from '../server/recipe/request.ts'
+import { isPhoto, PHOTO_MAX } from '../server/recipe/format.ts'
 import type { Machine, Me, Slot } from '../src/lib/model.ts'
 import { randomLook } from '../src/recipe/looks.ts'
 

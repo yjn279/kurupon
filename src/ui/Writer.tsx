@@ -1,6 +1,6 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { launchImageLibraryAsync } from 'expo-image-picker'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Image,
   KeyboardAvoidingView,
@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BackButton, Button, words } from './Controls'
 import { color, size, space } from './theme'
-import { isPhoto } from '../../server/recipe/request.ts'
+import { isPhoto } from '../../server/recipe/format.ts'
 
 /** 画面いっぱいに重ねる1枚。foot は、キーボードが出ている間も、そのすぐ上に見える */
 export function Page({
@@ -156,12 +156,20 @@ export function Writer({
   /** 写真を用意している間は、写真なしで送らないように、押せなくする */
   const [picking, setPicking] = useState(false)
   const [unread, setUnread] = useState(false)
+  /** 閉じた画面で選んだ写真は捨てる */
+  const open = useRef(true)
+  useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+    }
+  }, [])
   async function attach() {
     setPicking(true)
     setUnread(false)
     try {
       const picked = await pickPhoto()
-      if (picked) photo!.onChange(picked)
+      if (picked && open.current) photo!.onChange(picked)
     } catch (error) {
       console.warn('写真を読み込めませんでした', error)
       setUnread(true)
@@ -222,7 +230,7 @@ export function Writer({
               <Pressable accessibilityRole="button" accessibilityLabel="写真を外す" onPress={() => photo.onChange()}>
                 <Image source={{ uri: `data:image/jpeg;base64,${photo.value}` }} style={styles.photo} />
                 <View style={styles.remove}>
-                  <Text style={styles.cross}>×</Text>
+                  <Text style={styles.cross} allowFontScaling={false}>×</Text>
                 </View>
               </Pressable>
             ) : (
