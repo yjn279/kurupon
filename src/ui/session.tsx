@@ -112,7 +112,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     const update = () => {
       schedule()
-      void refreshMe()
+      void refreshMe().catch(setError)
     }
     schedule()
     const awake = AppState.addEventListener('change', (state) => {
