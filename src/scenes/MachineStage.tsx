@@ -679,7 +679,7 @@ export default function MachineStage(props: Props) {
                     </>
                   ) : (
                     <>
-                      {armed && <div>もう一度タップ</div>}
+                      <div>{armed ? 'もう一度タップ' : 'あした無料'}</div>
                       1枚 {props.price}円
                     </>
                   )}

@@ -23,7 +23,7 @@ const paused = new WeakSet<Turn>()
 
 export default function MachineScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const { me, refreshMe, spend } = useSession()
+  const { me, refreshMe } = useSession()
   const [machine, setMachine] = useState<Machine>()
   const [height, setHeight] = useState(0)
   const [error, setError] = useState<ApiError>()
@@ -82,8 +82,6 @@ export default function MachineScreen() {
       if (!next) return
       setCapsule(next)
       setPhase('ready')
-      // 離れていた間の分は、取り直した残高からもう減っていることがある
-      if (turn !== left) spend(turn.pay)
     } catch (e) {
       if ((e as ApiError).code === 'unexpected') {
         paused.add(turn)
