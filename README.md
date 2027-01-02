@@ -113,6 +113,40 @@ e2e/run.sh test2Touch   # 指定した流れだけ
 
 `e2e/run.sh` は、専用のシミュレーター「Kurupon iPhone 17」を（無ければ作って）使う。手元のサーバーを8790番台の空いている番地で起動し、そこにつながるアプリ（端末の機能は代役）を作って入れ、確かめ終わると起動した物を止める。コミットしていない変更も含める。アプリの中身も番地も変わらなければ、ビルドは飛ばす。ログと結果（`result.xcresult`。通った画面と失敗した画面の写しが入る）の場所は、終わりに表示される。どれも次の実行で消える。傾き、音、振動は、シミュレーターでは確かめられないので実機で確かめる。
 
+## コマンドから作る
+
+自分の機械を、アプリの「つくる」と同じように、コマンドで作って審査に出せる。コイン、言葉から作れる回数、審査はアプリと同じで、Apple でサインインした利用者が使える。
+
+`.env` の `EXPO_PUBLIC_SERVER_URL` にサーバーの番地を入れ、鍵を作る。1つ目の命令は、初めての1回だけ実行して、鍵を `.env` に足す。2つ目は鍵の SHA-256 を出すので、「運営の手順」の「コマンドの鍵」で利用者に足す。
+
+```sh
+printf '\nMACHINE_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
+sed -n 's/^MACHINE_KEY=//p' .env | tail -n 1 | tr -d '\n' | shasum -a 256 | cut -c1-64
+```
+
+使える命令は、順に、自分の機械と品の一覧、テーマから1台、品を足す、直す、はずす、審査に出す。`create` は `--standard 5〜8` と `--secrets 0〜2` で個数を指定でき、`add` は `--secret` でシークレットになる。
+
+```sh
+npm run machine -- list
+npm run machine -- create "お風呂セット"
+npm run machine -- add <機械の番号> "正座するタコ"
+npm run machine -- edit <品の番号> "ふたが開くようにする"
+npm run machine -- remove <品の番号>
+npm run machine -- submit <機械の番号>
+```
+
+名前と色と形はアプリで直す。失敗は `失敗 <エラー名>` と出て、0以外で終わる。
+
+`create` が機械の番号を出した後に失敗したら、`list` で確かめる。その番号の機械があれば、指定を直して、同じ番号で続ける。無ければ、番号なしで作り直す。
+
+```sh
+npm run machine -- create "お風呂セット" --machine <機械の番号>
+```
+
+続きでは、機械と済んだ品は作り直さず、機械のコインは二度使わない。`make_running` はサーバーが作っている途中なので、1分後に続ける。`words_refused` か `make_unusable` の品は、続けても同じ失敗になるので、`add` で別の言葉にする。`remove` ではずした品の席は、`invalid_set` と出る。
+
+`add` と `edit` が `失敗 network` の時は、`list` で確かめてから流し直す。
+
 ## TestFlight へ送る
 
 初めての1回だけ、Apple の側を用意する。
@@ -489,3 +523,26 @@ select * from daily_numbers where day > date('now', '+9 hours', '-30 days') orde
 
 `rollers`、`returned`、`payers`、`paid_rolls`、`unused_coins` は、Sandbox の購入者と、コインを渡した利用者を数えない。
 
+### コマンドの鍵
+
+「コマンドから作る」の鍵を、本登録の利用者に足す。鍵を持つ人は、収益の申請も含めて、その利用者として何でもできる。利用者の番号は、「コインを渡す」の呼び名の問い合わせで調べる。利用者がいないか匿名なら、行は返らず、何も足されない。
+
+```sql
+select id, apple_sub is not null as registered, created_at from users where id = '<利用者の番号>';
+```
+
+```sql
+insert into sessions (token_hash, user_id)
+select '<鍵の SHA-256>', id from users where id = '<利用者の番号>' and apple_sub is not null
+returning user_id;
+```
+
+鍵を無効にする時は、その鍵の行を消す。鍵を作り直す時は、先に消す。
+
+```sql
+select user_id from sessions where token_hash = '<鍵の SHA-256>';
+```
+
+```sql
+delete from sessions where token_hash = '<鍵の SHA-256>' returning user_id;
+```
