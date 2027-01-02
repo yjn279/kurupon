@@ -83,7 +83,9 @@ export function Earnings({ close }: { close: () => void }) {
           <Text style={words.note}>
             {earnedYen > payableYen && `申請した額　${yen(earnedYen - payableYen)}\n申請の翌月末までに振り込みます\n\n`}
             コインで1回まわされると、{CREATOR_YEN}円。{'\n'}
-            無料の回転では、入りません。{'\n'}運営が購入と返金の記録を見てから、{'\n'}
+            無料の回転と、返金されたコインの分は、{'\n'}入りません。{'\n'}
+            {payableYen < 0 && 'マイナスの分は、次の収益から引きます。\n'}
+            運営が購入と返金の記録を見てから、{'\n'}
             手数料なしで、手作業で振り込みます。
             {open && earnedYen === payableYen && '\n申請の翌月末までに振り込みます。'}
           </Text>
