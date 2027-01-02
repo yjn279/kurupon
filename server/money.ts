@@ -31,32 +31,85 @@ export const sandboxUser = (sql: SqlStorage, uid: string) =>
     ),
   )
 
-/** 月の枠には、今月（日本の日付）支払いが済んだ物と、始めて24時間以内の未払いを数える */
+/**
+ * 月の枠の残り。今月（日本の日付）支払いが済んだ物と、始めて24時間以内の未払いを今月の分として数える。
+ * ある月の支払いが1万円を超えた分は次の月の枠から引き、引き切れなければその次の月へ回す
+ */
 export function coinYenLeft(sql: SqlStorage, uid: string, now: string) {
   const dayAgo = new Date(Date.parse(now) - 86_400_000).toISOString()
-  return value(
-    sql,
-    `SELECT max(10000 - 100 * coalesce(sum(coins), 0), 0) AS value FROM purchases
-     WHERE user_id = ? AND CASE WHEN paid_at IS NULL THEN created_at > ?
-       ELSE substr(date(paid_at, '+9 hours'), 1, 7) = ? END`,
-    uid,
-    dayAgo,
-    jstDate(now).slice(0, 7),
-  )
+  /** 日本の日付の月を、続き番号にする */
+  const month = (at: string) => {
+    const [year, month] = jstDate(at).split('-').map(Number)
+    return year * 12 + month
+  }
+  const counted = sql
+    .exec<{ at: string; coins: number }>(
+      `SELECT coalesce(paid_at, ?) AS at, coins FROM purchases
+       WHERE user_id = ? AND (paid_at IS NOT NULL OR created_at > ?)`,
+      now,
+      uid,
+      dayAgo,
+    )
+    .toArray()
+    .map(({ at, coins }) => ({ month: month(at), coins }))
+    .sort((a, b) => a.month - b.month)
+  // used は、その月の枠を使っている枚数。次の月へは、枠の100枚を超えた分が残る
+  let used = 0
+  let last = 0
+  for (const purchase of [...counted, { month: month(now), coins: 0 }]) {
+    used = Math.max(used - 100 * (purchase.month - last), 0) + purchase.coins
+    last = purchase.month
+  }
+  return Math.max(10000 - 100 * used, 0)
 }
 
-export const earnedYen = (sql: SqlStorage, uid: string) =>
-  value(
-    sql,
-    `SELECT coalesce(sum(c.creator_yen), 0) AS value
-     FROM sets s JOIN items i ON i.set_id = s.id JOIN capsules c ON c.item_id = i.id
-     WHERE s.creator_id = ?`,
-    uid,
-  )
+/**
+ * 作った機械の収益。返金で残高がマイナスになった人の回転は、その人の収益のある回転を新しい順にマイナスの枚数だけ数えない。
+ * README の「振り込み」の SQL も同じ数え方をする
+ */
+export function earnedYen(sql: SqlStorage, uid: string) {
+  // 読む行を増やさないように、回した人ごとの合計は SQL でまとめずに足す
+  const rolls = sql
+    .exec<{ player: string | null; yen: number }>(
+      `SELECT c.pulled_by AS player, c.creator_yen AS yen
+       FROM sets s JOIN items i ON i.set_id = s.id JOIN capsules c ON c.item_id = i.id
+       WHERE s.creator_id = ? AND c.creator_yen > 0`,
+      uid,
+    )
+    .toArray()
+  const players = new Map<string | null, number>()
+  for (const { player, yen } of rolls) players.set(player, (players.get(player) ?? 0) + yen)
+  let total = 0
+  for (const [player, yen] of players) {
+    total += yen
+    // 残高がマイナスになるのは返金の時だけ。読む行を抑えるために、返金の無い人は残高を読まない
+    const { refunded } = sql
+      .exec<{ refunded: number }>(
+        'SELECT EXISTS (SELECT 1 FROM purchases WHERE user_id = ? AND refunded_at IS NOT NULL) AS refunded',
+        player,
+      )
+      .one()
+    if (!refunded) continue
+    total -= sql
+      .exec<{ value: number }>(
+        `SELECT coalesce(sum(c.creator_yen), 0) AS value
+         FROM (
+           SELECT item_id, creator_yen FROM capsules WHERE pulled_by = ? AND creator_yen > 0
+           ORDER BY created_at DESC, id DESC LIMIT ?
+         ) c JOIN items i ON i.id = c.item_id JOIN sets s ON s.id = i.set_id
+         WHERE s.creator_id = ?`,
+        player,
+        Math.max(-coinBalance(sql, player!), 0),
+        uid,
+      )
+      .one().value
+  }
+  return total
+}
 
-/** まだ申請していない額 */
-export const payableYen = (sql: SqlStorage, uid: string) =>
-  earnedYen(sql, uid) - value(sql, 'SELECT coalesce(sum(yen), 0) AS value FROM payouts WHERE user_id = ?', uid)
+/** まだ申請していない額。申請の後の返金で、負になることがある */
+export const payableYen = (sql: SqlStorage, uid: string, earned = earnedYen(sql, uid)) =>
+  earned - value(sql, 'SELECT coalesce(sum(yen), 0) AS value FROM payouts WHERE user_id = ?', uid)
 
 /**
  * きょうの無料のあと回数と、たまった日数（0〜7）。初めて回した日を1日目として、1日目は10回、2日目と3日目は5回、

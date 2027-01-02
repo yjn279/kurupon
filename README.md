@@ -113,6 +113,40 @@ e2e/run.sh test2Touch   # 指定した流れだけ
 
 `e2e/run.sh` は、専用のシミュレーター「Kurupon iPhone 17」を（無ければ作って）使う。手元のサーバーを8790番台の空いている番地で起動し、そこにつながるアプリ（端末の機能は代役）を作って入れ、確かめ終わると起動した物を止める。コミットしていない変更も含める。アプリの中身も番地も変わらなければ、ビルドは飛ばす。ログと結果（`result.xcresult`。通った画面と失敗した画面の写しが入る）の場所は、終わりに表示される。どれも次の実行で消える。傾き、音、振動は、シミュレーターでは確かめられないので実機で確かめる。
 
+## コマンドから作る
+
+自分の機械を、アプリの「つくる」と同じように、コマンドで作って審査に出せる。コイン、言葉から作れる回数、審査はアプリと同じで、Apple でサインインした利用者が使える。
+
+`.env` の `EXPO_PUBLIC_SERVER_URL` にサーバーの番地を入れ、鍵を作る。1つ目の命令は、初めての1回だけ実行して、鍵を `.env` に足す。2つ目は鍵の SHA-256 を出すので、「運営の手順」の「コマンドの鍵」で利用者に足す。
+
+```sh
+printf '\nMACHINE_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
+sed -n 's/^MACHINE_KEY=//p' .env | tail -n 1 | tr -d '\n' | shasum -a 256 | cut -c1-64
+```
+
+使える命令は、順に、自分の機械と品の一覧、テーマから1台、品を足す、直す、はずす、審査に出す。`create` は `--standard 5〜8` と `--secrets 0〜2` で個数を指定でき、`add` は `--secret` でシークレットになる。
+
+```sh
+npm run machine -- list
+npm run machine -- create "お風呂セット"
+npm run machine -- add <機械の番号> "正座するタコ"
+npm run machine -- edit <品の番号> "ふたが開くようにする"
+npm run machine -- remove <品の番号>
+npm run machine -- submit <機械の番号>
+```
+
+名前と色と形はアプリで直す。失敗は `失敗 <エラー名>` と出て、0以外で終わる。
+
+`create` が機械の番号を出した後に失敗したら、`list` で確かめる。その番号の機械があれば、指定を直して、同じ番号で続ける。無ければ、番号なしで作り直す。
+
+```sh
+npm run machine -- create "お風呂セット" --machine <機械の番号>
+```
+
+続きでは、機械と済んだ品は作り直さず、機械のコインは二度使わない。`make_running` はサーバーが作っている途中なので、1分後に続ける。`words_refused` か `make_unusable` の品は、続けても同じ失敗になるので、`add` で別の言葉にする。`remove` ではずした品の席は、`invalid_set` と出る。
+
+`add` と `edit` が `失敗 network` の時は、`list` で確かめてから流し直す。
+
 ## TestFlight へ送る
 
 初めての1回だけ、Apple の側を用意する。
@@ -176,6 +210,8 @@ AI の品作りは `POST /make/item` と `POST /make/plan`。鍵は秘密の値 
 一覧の最初のページは、ラベルを数えるので、1台あたり約10行を読む。無料の枠で開けるのは、1日におよそ、100台なら5,000回、1,000台なら500回、3000台なら170回。
 
 手元の機械は、運営の機械のうち新しい1台を探すのに、運営の機械の全部を読む。
+
+利用者の状態（`my_state`）は、作った機械の収益のある回転の全部と、回した人ごとの購入の行を読む。返金した人の分は、その人の回した記録も読むので、その分だけ増える。
 
 ## GitHub Actions
 
@@ -356,17 +392,65 @@ order by latest desc;
 select id, user_id, yen, email, created_at from payouts where paid_at is null order by created_at;
 ```
 
-振り込みの前に、返金された購入を持つ人が、申請者の機械を回していないかを確かめる。返金されても作った人の収益は残る。申請した人、回した人、買った人の番号は、退会しても残る。
+返金で残高がマイナスになった人の回は、マイナスの枚数だけ、新しい順に収益に数えない。申請の後に返金があると、申請の額が収益より多いことがあるので、振り込みの前に、申請ごとに振り込む額を出す。`yen` は申請の額、`payable` は申請していない額（返金の分を引いた物）、`transfer` は振り込む額。同じ人の申請が2件あることもあるので、1件ずつ、額を直すか行を消してから、次の申請の額を出す。
 
 ```sql
-select c.pulled_by as buyer, count(*) as rolls, sum(c.creator_yen) as yen
-from capsules c
-join items i on i.id = c.item_id
-join sets s on s.id = i.set_id
-where s.creator_id = '<申請者の user_id>' and c.creator_yen > 0
+with applicant as (
+  select id, user_id, yen from payouts where id = '<申請の番号>' and paid_at is null
+),
+refunded as (
+  select u.user_id, max(
+    (select count(*) from capsules c where c.pulled_by = u.user_id and c.free_on is null)
+    + (select coalesce(sum(s.paid_coins), 0) from sets s where s.creator_id = u.user_id)
+    - (select coalesce(sum(p.coins), 0) from purchases p
+       where p.user_id = u.user_id and p.paid_at is not null and p.refunded_at is null)
+    - (select coalesce(sum(g.coins), 0) from grants g where g.user_id = u.user_id),
+    0) as unpaid
+  from (select distinct user_id from purchases where refunded_at is not null) u
+),
+rolls as (
+  select c.item_id, c.creator_yen, r.unpaid,
+    row_number() over (partition by c.pulled_by order by c.created_at desc, c.id desc) as newest
+  from refunded r join capsules c on c.pulled_by = r.user_id and c.creator_yen > 0
+),
+net as (
+  select a.id, a.yen,
+    (select coalesce(sum(c.creator_yen), 0) from sets s join items i on i.set_id = s.id join capsules c on c.item_id = i.id
+     where s.creator_id = a.user_id)
+    - (select coalesce(sum(r.creator_yen), 0) from rolls r join items i on i.id = r.item_id join sets s on s.id = i.set_id
+       where r.newest <= r.unpaid and s.creator_id = a.user_id)
+    - (select sum(p.yen) from payouts p where p.user_id = a.user_id) as payable
+  from applicant a
+)
+select id, yen, payable, max(yen + min(payable, 0), 0) as transfer from net;
+```
+
+`transfer` が `yen` より小さく、0より大きい時は、申請の額を書き直してから振り込む。
+
+```sql
+update payouts set yen = <振り込む額> where id = '<申請の番号>' and paid_at is null and yen > <振り込む額>
+returning id, yen;
+```
+
+`transfer` が0の時は振り込まず、申請の行を消す。
+
+```sql
+delete from payouts where id = '<申請の番号>' and paid_at is null
+returning id, yen;
+```
+
+返金した人が退会していて、審査で並んでいない機械を持っていた場合は、機械の費用の記録が退会で消えているので、引く額が本来より少なくなり、`transfer` が多く出ることがある。次の文で行が返れば、返金して退会した人が申請者の機械を回していて、これに当たる可能性がある。
+
+```sql
+select c.pulled_by as gone_player, count(*) as rolls
+from capsules c join items i on i.id = c.item_id join sets s on s.id = i.set_id
+where s.creator_id = (select user_id from payouts where id = '<申請の番号>') and c.creator_yen > 0
+  and not exists (select 1 from users u where u.id = c.pulled_by)
   and exists (select 1 from purchases p where p.user_id = c.pulled_by and p.refunded_at is not null)
 group by c.pulled_by;
 ```
+
+行が返った時は、その人の購入と回した記録を見て、悪用なら支払わず、そうでなければ `transfer` の額を支払う。
 
 振り込みは手で行う。振り込んだら、対象を見てから印を付ける。
 
@@ -390,7 +474,7 @@ update payouts set email = null where id = '<申請の番号>' and paid_at is no
 returning id, yen, paid_at;
 ```
 
-申請の記録の行は消さない。未申請の額は、収益の合計から申請の記録の額を引いて出すので、行を消すと、振り込んだ分をもう一度申請できる。
+振り込んだ申請の行は消さない。未申請の額は、収益の合計から申請の記録の額を引いて出すので、行を消すと、振り込んだ分をもう一度申請できる。
 
 ### コインを渡す
 
@@ -439,3 +523,26 @@ select * from daily_numbers where day > date('now', '+9 hours', '-30 days') orde
 
 `rollers`、`returned`、`payers`、`paid_rolls`、`unused_coins` は、Sandbox の購入者と、コインを渡した利用者を数えない。
 
+### コマンドの鍵
+
+「コマンドから作る」の鍵を、本登録の利用者に足す。鍵を持つ人は、収益の申請も含めて、その利用者として何でもできる。利用者の番号は、「コインを渡す」の呼び名の問い合わせで調べる。利用者がいないか匿名なら、行は返らず、何も足されない。
+
+```sql
+select id, apple_sub is not null as registered, created_at from users where id = '<利用者の番号>';
+```
+
+```sql
+insert into sessions (token_hash, user_id)
+select '<鍵の SHA-256>', id from users where id = '<利用者の番号>' and apple_sub is not null
+returning user_id;
+```
+
+鍵を無効にする時は、その鍵の行を消す。鍵を作り直す時は、先に消す。
+
+```sql
+select user_id from sessions where token_hash = '<鍵の SHA-256>';
+```
+
+```sql
+delete from sessions where token_hash = '<鍵の SHA-256>' returning user_id;
+```

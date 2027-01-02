@@ -1,7 +1,6 @@
-import { router, useSegments } from 'expo-router'
+import { router } from 'expo-router'
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Image, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ActivityIndicator, AppState, Image, StyleSheet, View, type ViewStyle } from 'react-native'
 import { type ApiError, getMe, type Me, onNewUser, onSessionLost, startSession, watchPurchases } from '@/lib'
 import { takeArrival } from './arrival'
 import { Glass } from './Glass'
@@ -10,7 +9,7 @@ import { messages } from './messages'
 import { forgetOnce } from './reply'
 import { buzz } from './scene'
 import { Notices, post, Trouble } from './Trouble'
-import { color, size } from './theme'
+import { color } from './theme'
 import { forgetTurns } from './turns'
 import { forgetWorkshop } from './workshop'
 
@@ -27,8 +26,6 @@ const Session = createContext<{
   refreshMe: () => Promise<void>
   /** どの画面にいても、下で伝える */
   tell: (words: string) => void
-  /** 回した分を、残高を取り直す前に減らして見せる */
-  spend: (pay: 'free' | 'coin') => void
   /** 支払いが済んで、まだ届いていないコインがある */
   unclaimed: boolean
   setUnclaimed: (unclaimed: boolean) => void
@@ -36,21 +33,6 @@ const Session = createContext<{
 
 /** いまの利用者と、サーバーから取り直す関数 */
 export const useSession = () => use(Session)!
-
-/** どの画面にいても出す知らせの置き場所。下の移動がある画面では、その上に置く */
-function Above({ children }: { children: ReactNode }) {
-  const { bottom } = useSafeAreaInsets()
-  const { fontScale } = useWindowDimensions()
-  const tabs = useSegments()[0] === '(tabs)'
-  return (
-    <View
-      pointerEvents="box-none"
-      style={[StyleSheet.absoluteFill, tabs && { bottom: bottom + size.tabBar * Math.max(1, fontScale) }]}
-    >
-      {children}
-    </View>
-  )
-}
 
 /** 読み込み中の表示。短い待ちでちらつかないように、1秒たってから出す */
 function Loading({ style }: { style?: ViewStyle }) {
@@ -118,15 +100,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     )
   }, [started, refreshMe])
 
+  // 日本の0時に無料の回数が変わるので取り直す。全員が同時に問い合わせないように、5秒〜1分ずらす。
+  // 裏にいる間はタイマーが進まないので、前面に戻った時も取り直して掛け直す
+  useEffect(() => {
+    if (!started) return
+    let timer: ReturnType<typeof setTimeout>
+    const schedule = () => {
+      clearTimeout(timer)
+      const untilMidnight = 86_400_000 - ((Date.now() + 9 * 3_600_000) % 86_400_000)
+      timer = setTimeout(update, untilMidnight + 5000 + Math.random() * 55_000)
+    }
+    const update = () => {
+      schedule()
+      void refreshMe().catch(setError)
+    }
+    schedule()
+    const awake = AppState.addEventListener('change', (state) => {
+      if (state === 'active') update()
+    })
+    return () => {
+      clearTimeout(timer)
+      awake.remove()
+    }
+  }, [started, refreshMe])
+
   useEffect(() => {
     if (started && error) return post(messages[error.code], () => setError(null))
   }, [started, error])
-
-  const spend = useCallback(
-    (pay: 'free' | 'coin') =>
-      setMe((me) => me && (pay === 'free' ? { ...me, freeRolls: me.freeRolls - 1 } : { ...me, coins: me.coins - 1 })),
-    [],
-  )
 
   if (!me && error) return <Trouble error={error} onRetry={start} />
   if (!me) {
@@ -138,17 +138,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     )
   }
   return (
-    <Session value={{ me, refreshMe, tell: post, spend, unclaimed, setUnclaimed }}>
-      {children}
-      {loading && <Loading />}
-      <Above>
+    <Session value={{ me, refreshMe, tell: post, unclaimed, setUnclaimed }}>
+      <View style={styles.app}>
+        <View style={styles.screen}>
+          {children}
+          {loading && <Loading />}
+        </View>
         <Notices />
-      </Above>
+      </View>
     </Session>
   )
 }
 
 const styles = StyleSheet.create({
+  app: { flex: 1, backgroundColor: color.ground },
+  screen: { flex: 1 },
   loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   spinner: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
 })

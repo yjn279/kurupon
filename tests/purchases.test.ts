@@ -21,6 +21,7 @@ import {
   anonymousUser,
   call,
   deleteAccount,
+  earn,
   giveCoins,
   placeSet,
   post,
@@ -30,6 +31,7 @@ import {
   server,
   sql,
   store,
+  type PlacedSet,
   type User,
 } from './helpers.ts'
 
@@ -289,6 +291,29 @@ test('G13 月は日本時間で変わる', async () => {
   assert.equal(await yenLeft(user), 8000)
 })
 
+test('G13 前の月の1万円を超えた分は、次の月の枠から順に引く', async () => {
+  const jst = new Date(Date.now() + 9 * 3600_000)
+  /** count か月前の15日に、100コインの単位で支払う */
+  const paid = (user: User, count: number, coins: number) => {
+    const at = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() - count, 15)).toISOString()
+    return insertPurchases(user, Array.from({ length: coins / 10 }, () => ({ coins: 10, created_at: at, paid_at: at })))
+  }
+  const over = await registeredUser()
+  await paid(over, 1, 110)
+  assert.equal(await yenLeft(over), 9000)
+  await start(over, 10)
+  assert.equal(await yenLeft(over), 8000)
+
+  // 2か月前の250コインは、前の月の枠で100枚を引いて、今月に50枚が残る
+  const far = await registeredUser()
+  await paid(far, 2, 250)
+  assert.equal(await yenLeft(far), 5000)
+  // 途中の月の支払いも足してから引く
+  await paid(far, 1, 80)
+  assert.equal(await yenLeft(far), 0)
+  await rejects(far, 'start_purchase', { coins: 1 }, 'monthly_limit')
+})
+
 test('購入を始めるのと取り消すのは本登録の人だけ', async () => {
   const user = await anonymousUser()
   await rejects(user, 'start_purchase', { coins: 1 }, 'sign_in_required')
@@ -355,16 +380,130 @@ test('G14 返金が取り消された後は、古い取引が送り直されて�
   assert.equal(await coins(user), 1)
 })
 
-test('G14 使った後の返金はマイナスになり、品と収益は変わらない', async () => {
-  const creator = await registeredUser()
-  const machine = await placeSet({ creator })
+test('G14 使った後の返金は残高がマイナスになり、品は残る', async () => {
+  const machine = await placeSet({ creator: await registeredUser() })
   const { user, jws } = await bought()
   await call(user, 'roll', { machine_id: machine.id, pay: 'coin' })
 
   assert.deepEqual(await notify(notification('REFUND', jws)), ok)
   assert.equal(await coins(user), -1)
   assert.equal((await call<unknown[]>(user, 'list_capsules')).length, 1)
-  assert.equal((await call(creator, 'my_state')).earnedYen, 40)
+})
+
+// --- 返金と作った人の収益 ---
+
+const earned = async (user: User) => (await call(user, 'my_state')).earnedYen as number
+const payable = async (user: User) => (await call(user, 'my_state')).payableYen as number
+
+/** 収益の入る機械を持つ、作った人 */
+async function maker() {
+  const creator = await registeredUser()
+  return { creator, set: await placeSet({ creator }) }
+}
+
+const rollCoins = async (user: User, set: PlacedSet, count = 1) => {
+  for (let i = 0; i < count; i++) await call(user, 'roll', { machine_id: set.id, pay: 'coin' })
+}
+
+async function buy(user: User, count = 1) {
+  const jws = transaction(await start(user, count), { productId: count === 1 ? coin1 : coin10 })
+  assert.deepEqual(await confirm(jws), ok)
+  return jws
+}
+
+/** 通知は署名の日時の順に反映するので、前の通知と同じ日時にならないようにする */
+async function send(type: 'REFUND' | 'REFUND_REVERSED', jws: string) {
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.deepEqual(await notify(notification(type, jws)), ok)
+}
+
+test('返金でコインが足りなくなった分だけ収益が減り、返金の取り消しと買い直しで戻る', async () => {
+  const { creator, set } = await maker()
+  const { user, jws: first } = await bought()
+  await rollCoins(user, set)
+  const second = await buy(user)
+
+  await send('REFUND', second)
+  assert.equal(await earned(creator), 40, '使っていないコインの返金')
+  await send('REFUND', first)
+  assert.equal(await earned(creator), 0)
+  await send('REFUND_REVERSED', first)
+  assert.equal(await earned(creator), 40)
+  await send('REFUND', first)
+  assert.equal(await earned(creator), 0)
+  await buy(user)
+  assert.equal(await earned(creator), 40)
+})
+
+test('機械の費用に使った分は引かず、回した分を新しい順に引く', async () => {
+  const a = await maker()
+  const b = await maker()
+  const { user, jws } = await bought(10)
+  await call(user, 'start_set', { name: '作りかけ', color: '#ff6644', capsule_color: '#ff6644', shape: 'box' })
+  await rollCoins(user, a.set, 7)
+  await send('REFUND', jws)
+  assert.deepEqual([await earned(a.creator), await payable(a.creator)], [0, 0])
+
+  const other = await registeredUser()
+  await buy(other)
+  const unused = await buy(other)
+  await rollCoins(other, a.set)
+  await rollCoins(other, b.set)
+  await send('REFUND', unused)
+  assert.deepEqual([await earned(a.creator), await earned(b.creator)], [40, 0])
+})
+
+test('残高がマイナスにならない返金では、収益は変わらない', async () => {
+  const { creator, set } = await maker()
+  const { user } = await bought(10)
+  await rollCoins(user, set, 10)
+  await sql("INSERT INTO grants (user_id, coins, reason) VALUES (?, 10, '試験')", user.id)
+  await rollCoins(user, set, 10)
+  const unused = await buy(user, 10)
+  await send('REFUND', unused)
+  assert.deepEqual([await coins(user), await earned(creator)], [0, 400])
+})
+
+test('申請の後の返金で未申請の額は負になり、次の収益から引かれる', async () => {
+  const { creator, set } = await maker()
+  await earn(set, 74)
+  const { user, jws } = await bought()
+  await rollCoins(user, set)
+  assert.equal(await call(creator, 'request_payout', { email: 'creator@example.com' }), 3000)
+
+  await send('REFUND', jws)
+  assert.deepEqual([await earned(creator), await payable(creator)], [2960, -40])
+  await earn(set, 75)
+  assert.equal(await payable(creator), 2960)
+  await rejects(creator, 'request_payout', { email: 'creator@example.com' }, 'payout_too_small')
+  await earn(set, 1)
+  assert.equal(await call(creator, 'request_payout', { email: 'creator@example.com' }), 3000)
+})
+
+test('返金した人が退会しても、返金と退会のどちらが先でも、引く額は同じ', async () => {
+  for (const order of ['退会が先', '返金が先']) {
+    // 1枚ずつの回し分けと、作りかけの機械がある人。退会で作りかけの機械は消え、購入と回した記録は残る
+    const { creator, set } = await maker()
+    const buyer = await registeredUser()
+    const ten = await buy(buyer, 10)
+    await buy(buyer)
+    await rollCoins(buyer, set, 11)
+    const builder = await registeredUser()
+    const all = await buy(builder, 10)
+    await call(builder, 'start_set', { name: '作りかけ', color: '#ff6644', capsule_color: '#ff6644', shape: 'box' })
+    await rollCoins(builder, set, 7)
+
+    const leave = async () => {
+      for (const user of [buyer, builder])
+        assert.equal((await deleteAccount(user, `${user.sub}#${randomUUID()}`)).status, 200)
+    }
+    const refund = async () => {
+      await send('REFUND', ten)
+      await send('REFUND', all)
+    }
+    for (const step of order === '退会が先' ? [leave, refund] : [refund, leave]) await step()
+    assert.equal(await earned(creator), 40, order)
+  }
 })
 
 test('G14 支払いの確認より先に返金が届いても、コインは増えない', async () => {

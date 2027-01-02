@@ -339,6 +339,7 @@ async function walk(page, shoot) {
   await tab(page, 'まわす')
   await tap(page, new RegExp(frogs.name))
   await wait(page, 'コインを買う')
+  await page.getByText('あした無料').waitFor()
   assert.equal((await asUser(page, 'my_state')).freeRolls, 0)
 
   // 6. 支払いの確認の返事が届かなくても、受け取り直して入るのは1枚

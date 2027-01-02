@@ -8,6 +8,7 @@
     "test": "WRANGLER_SEND_METRICS=false node --test --test-concurrency=12 \"tests/*.test.ts\"",
     "server": "WRANGLER_SEND_METRICS=false node scripts/server.ts",
     "review": "node --env-file-if-exists=.env scripts/review.ts",
+    "machine": "node --env-file-if-exists=.env scripts/machine.ts",
     "walk": "node tests/walk.cjs"
   },
   "dependencies": {

@@ -7,14 +7,17 @@ import { capsules, itemJson } from '../views.ts'
 import type { Rpc } from './index.ts'
 
 export const play: Record<string, Rpc> = {
-  my_state: ({ sql, user, now }) => ({
-    anonymous: user.anonymous,
-    coins: coinBalance(sql, user.id),
-    coinYenLeft: coinYenLeft(sql, user.id, now),
-    earnedYen: earnedYen(sql, user.id),
-    payableYen: payableYen(sql, user.id),
-    ...freeState(sql, user.id, now),
-  }),
+  my_state: ({ sql, user, now }) => {
+    const earned = earnedYen(sql, user.id)
+    return {
+      anonymous: user.anonymous,
+      coins: coinBalance(sql, user.id),
+      coinYenLeft: coinYenLeft(sql, user.id, now),
+      earnedYen: earned,
+      payableYen: payableYen(sql, user.id, earned),
+      ...freeState(sql, user.id, now),
+    }
+  },
 
   // 番号はアプリが決める。同じ利用者が同じ番号で送り直すと、何も使わずに最初の結果を返す（ほかの引数は読まない）
   roll: ({ sql, user, now }, args) => {

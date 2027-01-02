@@ -62,35 +62,46 @@ test('審査の SQL で、対象を見て、承認し、理由を書いて戻し
   assert.ok(!(await listedIds(viewer)).includes(approved.id))
 })
 
-test('買った人が退会しても、README の確認の問い合わせで返金した人の回転が分かる', async () => {
+test('申請の後に返金があると、README の手順で振り込む額を直せて、同じ額は二重に引かれない', async () => {
   const creator = await registeredUser()
   const set = await placeSet({ creator })
   const buyer = await registeredUser()
   await giveCoins(buyer, 2)
   await roll(buyer, set.id)
   await roll(buyer, set.id)
-  await sql('UPDATE purchases SET refunded_at = ? WHERE user_id = ?', new Date().toISOString(), buyer.id)
+  await earn(set, 73)
+  const id = randomUUID()
+  await call(creator, 'request_payout', { id, email: 'creator@example.com' })
+  const refundOne = () =>
+    sql(
+      'UPDATE purchases SET refunded_at = ? WHERE id = (SELECT id FROM purchases WHERE user_id = ? AND refunded_at IS NULL LIMIT 1)',
+      new Date().toISOString(),
+      buyer.id,
+    )
+  const due = async () => (await run('as transfer', { 申請の番号: id }))[0]
+
+  await refundOne()
+  assert.equal((await call(creator, 'my_state')).payableYen, -40)
+  assert.deepEqual(await due(), { id, yen: 3000, payable: -40, transfer: 2960 })
+  const rewrite = () => run('set yen =', { 振り込む額: 2960, 申請の番号: id })
+  assert.deepEqual(await rewrite(), [{ id, yen: 2960 }])
+  assert.deepEqual(await rewrite(), [])
+  assert.equal((await call(creator, 'my_state')).payableYen, 0)
+  assert.deepEqual(await due(), { id, yen: 2960, payable: 0, transfer: 2960 })
+
+  // 返金した人が退会すると、その回転が分かる
+  const gone = () => run('as gone_player', { 申請の番号: id })
+  assert.deepEqual(await gone(), [])
   await leave(buyer)
+  assert.deepEqual(await gone(), [{ gone_player: buyer.id, rolls: 2 }])
 
-  assert.deepEqual(await run('as buyer', { '申請者の user_id': creator.id }), [{ buyer: buyer.id, rolls: 2, yen: 80 }])
-})
-
-test('申請した人が退会しても、README の振り込み前の確認ができる', async () => {
-  const creator = await registeredUser()
-  const set = await placeSet({ creator })
-  const buyer = await registeredUser()
-  await giveCoins(buyer, 1)
-  await roll(buyer, set.id)
-  await sql('UPDATE purchases SET refunded_at = ? WHERE user_id = ?', new Date().toISOString(), buyer.id)
-  await earn(set, 74)
-  await call(creator, 'request_payout', { email: 'creator@example.com' })
+  // 申請した人が退会しても、確かめられる。足りない額が申請の額以上なら、行を消す
   await leave(creator)
-
-  const unpaid = (await run('where paid_at is null order')).find((row) => row.user_id === creator.id)
-  assert.equal(unpaid.yen, 3000)
-  assert.deepEqual(await run('as buyer', { '申請者の user_id': unpaid.user_id }), [
-    { buyer: buyer.id, rolls: 1, yen: 40 },
-  ])
+  await refundOne()
+  // 返金の後も収益が残る回を消して、足りない額を申請の額にそろえる
+  await sql('DELETE FROM capsules WHERE creator_yen = 40 AND pulled_by IS NULL AND item_id = ?', set.items[0].id)
+  assert.deepEqual(await due(), { id, yen: 2960, payable: -2960, transfer: 0 })
+  assert.deepEqual(await run('delete from payouts', { 申請の番号: id }), [{ id, yen: 2960 }])
 })
 
 test('保存期間が過ぎて README の手順でメールを消しても、振り込んだ分はもう一度申請できない', async () => {
