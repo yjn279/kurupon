@@ -1,6 +1,6 @@
 import { router } from 'expo-router'
 import { useRef, useState } from 'react'
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Image, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { listMachines, type ApiError, type Cursor, type Label } from '@/lib'
 import MachinesStage from '@/scenes/MachinesStage'
@@ -18,7 +18,13 @@ function Chips({ chips, chosen }: { chips: { name: string; on: boolean; press: (
   return (
     <Glass style={styles.labels}>
       {/* 列が替わると、左の端から出す */}
-      <ScrollView key={chosen} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      <ScrollView
+        key={chosen}
+        horizontal
+        scrollsToTop={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chips}
+      >
         {chips.map(({ name, on, press }) => (
           <Pressable
             key={name}
@@ -35,6 +41,28 @@ function Chips({ chips, chosen }: { chips: { name: string; on: boolean; press: (
   )
 }
 
+/**
+ * iOS で時計の所を押した知らせを受ける。一覧は部品の中の一部の領域で送っていて、知らせが届かない。
+ * 先頭にいる送りには知らせが来ないので、高さ1だけ送った位置で待つ
+ */
+function TopTap({ onTap }: { onTap: () => void }) {
+  const scroll = useRef<ScrollViewInstance>(null)
+  const wait = () => scroll.current?.scrollTo({ y: 1, animated: false })
+  return (
+    <ScrollView
+      ref={scroll}
+      style={styles.topTap}
+      contentContainerStyle={{ height: 2 }}
+      showsVerticalScrollIndicator={false}
+      onContentSizeChange={wait}
+      onScrollToTop={() => {
+        wait()
+        onTap()
+      }}
+    />
+  )
+}
+
 /** 機械の並び */
 export default function Machines() {
   const { top, bottom } = useSafeAreaInsets()
@@ -42,6 +70,8 @@ export default function Machines() {
   const [height, setHeight] = useState(0)
   /** 並びの上に浮かぶ物の高さ */
   const [over, setOver] = useState(0)
+  /** 時計の所を押した回数 */
+  const [topped, setTopped] = useState(0)
   /** 選んだラベル。無ければ、すべて */
   const [label, setLabel] = useState<number>()
   const wanted = useRef(label)
@@ -108,6 +138,7 @@ export default function Machines() {
               machines={data.machines}
               next={data.next}
               epoch={data.epoch}
+              topped={topped}
               onMore={more}
               onPick={async (id) => router.push({ pathname: '/machine/[id]', params: { id } })}
             />
@@ -149,6 +180,8 @@ export default function Machines() {
           </>
         )}
       </View>
+      {/* 部品より後ろに置く。先に置くと、下の移動がこれを画面の送りとして扱う */}
+      <TopTap onTap={() => setTopped((n) => n + 1)} />
       {notice && !trouble && <Notice error={notice} onClose={() => setNotice(undefined)} />}
     </View>
   )
@@ -184,6 +217,7 @@ const styles = StyleSheet.create({
   },
   chosen: { backgroundColor: color.press },
   chipWords: { color: color.ink, fontSize: size.body, fontWeight: '700' },
+  topTap: { position: 'absolute', top: 0, left: 0, right: 0, height: 1 },
   none: { flex: 1, justifyContent: 'center', padding: space.side },
   noneWords: { color: color.ink, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
 })

@@ -39,6 +39,8 @@ type Props = Common & {
   next?: Cursor | null
   /** 変わると、読んだ続きを捨てて、先頭に戻る */
   epoch?: string
+  /** 増えると、先頭まで送る */
+  topped?: number
   onMore?: (after: Cursor) => Promise<MachinePage | null>
 }
 
@@ -111,7 +113,7 @@ function End({ root, onNear }: { root: RefObject<HTMLDivElement | null>; onNear:
 }
 
 export default function MachinesStage(props: Props) {
-  const { machines, fontScale, drawing, height, over, under, next, epoch, onMore, onPick, onAdd, onError } = props
+  const { machines, fontScale, drawing, height, over, under, next, epoch, topped, onMore, onPick, onAdd, onError } = props
   const { feel, fail, touched } = useLive(props)
   const root = useRef<HTMLDivElement>(null)
   /** 続きを頼んでいる所 */
@@ -126,6 +128,9 @@ export default function MachinesStage(props: Props) {
   useEffect(() => {
     root.current?.scrollTo(0, 0)
   }, [epoch])
+  useEffect(() => {
+    root.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [topped])
 
   async function more(after: Cursor) {
     const asked = `${listed.epoch} ${after.id}`
