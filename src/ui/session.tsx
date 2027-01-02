@@ -1,7 +1,6 @@
-import { router, useSegments } from 'expo-router'
+import { router } from 'expo-router'
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Image, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ActivityIndicator, Image, StyleSheet, View, type ViewStyle } from 'react-native'
 import { type ApiError, getMe, type Me, onNewUser, onSessionLost, startSession, watchPurchases } from '@/lib'
 import { takeArrival } from './arrival'
 import { Glass } from './Glass'
@@ -10,7 +9,7 @@ import { messages } from './messages'
 import { forgetOnce } from './reply'
 import { buzz } from './scene'
 import { Notices, post, Trouble } from './Trouble'
-import { color, size } from './theme'
+import { color } from './theme'
 import { forgetTurns } from './turns'
 import { forgetWorkshop } from './workshop'
 
@@ -36,21 +35,6 @@ const Session = createContext<{
 
 /** いまの利用者と、サーバーから取り直す関数 */
 export const useSession = () => use(Session)!
-
-/** どの画面にいても出す知らせの置き場所。下の移動がある画面では、その上に置く */
-function Above({ children }: { children: ReactNode }) {
-  const { bottom } = useSafeAreaInsets()
-  const { fontScale } = useWindowDimensions()
-  const tabs = useSegments()[0] === '(tabs)'
-  return (
-    <View
-      pointerEvents="box-none"
-      style={[StyleSheet.absoluteFill, tabs && { bottom: bottom + size.tabBar * Math.max(1, fontScale) }]}
-    >
-      {children}
-    </View>
-  )
-}
 
 /** 読み込み中の表示。短い待ちでちらつかないように、1秒たってから出す */
 function Loading({ style }: { style?: ViewStyle }) {
@@ -139,16 +123,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }
   return (
     <Session value={{ me, refreshMe, tell: post, spend, unclaimed, setUnclaimed }}>
-      {children}
-      {loading && <Loading />}
-      <Above>
+      <View style={styles.app}>
+        <View style={styles.screen}>
+          {children}
+          {loading && <Loading />}
+        </View>
         <Notices />
-      </Above>
+      </View>
     </Session>
   )
 }
 
 const styles = StyleSheet.create({
+  app: { flex: 1, backgroundColor: color.ground },
+  screen: { flex: 1 },
   loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   spinner: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
 })

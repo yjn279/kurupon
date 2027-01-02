@@ -52,7 +52,7 @@ export function Notice({ error, onClose }: { error: ApiError; onClose: () => voi
   return null
 }
 
-/** 知らせの置き場。下の方に1つだけ出し、押すと消えて次を出す */
+/** 知らせの置き場。画面のいちばん下に自分の段を取り、重ならないように画面の側が縮む。1つだけ出し、押すと消えて次を出す */
 export function Notices() {
   const { bottom } = useSafeAreaInsets()
   const first = useSyncExternalStore(
@@ -72,7 +72,7 @@ export function Notices() {
     <Pressable
       accessibilityRole="alert"
       onPress={next}
-      style={[styles.place, { bottom: Math.max(space.side, bottom) + size.button }]}
+      style={[styles.place, { marginBottom: Math.max(space.side, bottom) }]}
     >
       <Glass style={styles.notice}>
         <Text style={styles.noticeWords}>{first.words}</Text>
@@ -84,7 +84,7 @@ export function Notices() {
 const styles = StyleSheet.create({
   page: { flex: 1, justifyContent: 'center', gap: space.large, padding: space.side, backgroundColor: color.ground },
   words: { color: color.ink, fontSize: size.body, fontWeight: '600', textAlign: 'center' },
-  place: { position: 'absolute', left: space.side, right: space.side },
+  place: { marginTop: space.small, marginHorizontal: space.side },
   notice: {
     minHeight: size.button,
     justifyContent: 'center',

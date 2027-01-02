@@ -15,6 +15,7 @@ import { Button, words } from './Controls'
 import { Glass } from './Glass'
 import { useReduceMotion } from './scene'
 import { color, motion, space } from './theme'
+import { Notices } from './Trouble'
 
 /** 下に浮かぶ、中身の高さの1枚。下へ送るか、外側を押すと閉じる。通信中は閉じない */
 export function Sheet({
@@ -86,6 +87,8 @@ export function Sheet({
             </Animated.View>
           </GestureDetector>
         </KeyboardAvoidingView>
+        {/* Modal は根の知らせより手前に出るので、開いている間はここに出す */}
+        <Notices />
       </GestureHandlerRootView>
     </Modal>
   )
