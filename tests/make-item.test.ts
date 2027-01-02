@@ -336,11 +336,11 @@ test('写真を添えた依頼が失敗しても、サーバーの記録に写�
   const { user, set } = await draft()
   // 依頼の一部でも出れば分かるように、先頭で確かめる
   const photo = photoOf(3000)
-  for (const mark of ['[混雑]', '[残高切れ]', '[切断]', '[形式]'])
-    await makeItem(user, { machineId: set.id, words: words(mark), photo })
-  const logs = () => server.logs().join('\n')
-  // 失敗の記録は取れている
-  await until(() => logs().includes('AI の答えが使えない'))
-  assert.ok(logs().includes('AI の答えが返らなかった'))
-  assert.ok(!logs().includes(photo.slice(0, 40)))
+  const from = server.logs().length
+  const marks = ['[混雑]', '[残高切れ]', '[切断]', '[形式]']
+  for (const mark of marks) await makeItem(user, { machineId: set.id, words: words(mark), photo })
+  const added = () => server.logs().slice(from)
+  // どの依頼の失敗も記録されてから調べる
+  await until(() => added().filter((line) => line.startsWith('AI の答え')).length === marks.length)
+  assert.ok(!added().join('\n').includes(photo.slice(0, 40)))
 })
