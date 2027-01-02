@@ -20,6 +20,8 @@ export type Job = {
   batch?: boolean
   /** 足す品を、シークレットにする */
   secret?: boolean
+  /** 手がかりに添えた写真（base64 の JPEG）。品ができたら消す */
+  photo?: string
   /** 作っている、電波が切れたので送り直している、できた、できなかった */
   state: 'making' | 'unsure' | 'made' | 'failed'
   /** 渡した時刻と、その時に押さえる前だった残りの回数 */
@@ -31,8 +33,8 @@ export type Job = {
 }
 
 const KEPT = 'makes'
-/** 言葉、機械の名前、直す品を AI に送ることへの同意 */
-const AGREED = 'words-items-and-names-to-ai'
+/** 言葉、機械の名前、直す品、添えた写真を AI に送ることへの同意 */
+const AGREED = 'words-items-names-and-photos-to-ai'
 export const agreed = () => !!localStorage.getItem(AGREED)
 export const agree = () => localStorage.setItem(AGREED, 'yes')
 
@@ -67,7 +69,10 @@ function finish(jobs: Job[], id: string, result: Partial<Job>): Job[] {
   const done = jobs.find((job) => job.id === id)
   if (!done) return jobs
   return jobs.flatMap((job) => {
-    if (job.id === id) return job.batch && result.state === 'made' ? [] : [{ ...job, ...result }]
+    if (job.id === id) {
+      if (result.state !== 'made') return [{ ...job, ...result }]
+      return job.batch ? [] : [{ ...job, ...result, photo: undefined }]
+    }
     if (!spent(result) || job.machineId !== done.machineId || !isOpen(job) || !job.sent) return [job]
     return [{ ...job, sent: { ...job.sent, left: job.sent.left - 1 } }]
   })
@@ -115,8 +120,8 @@ function add(asking: Omit<Job, 'id' | 'state'>) {
 }
 
 /** 言葉を渡す */
-export const order = (machineId: string, words: string, itemId?: string, secret?: boolean) =>
-  add({ machineId, words, itemId, secret })
+export const order = (machineId: string, words: string, itemId?: string, secret?: boolean, photo?: string) =>
+  add({ machineId, words, itemId, secret, photo })
 
 /** テーマを渡して、1台分を頼む */
 export const orderSet = (machineId: string, theme: string, plan: NonNullable<Job['plan']>) =>
@@ -152,7 +157,7 @@ function work() {
   }
 }
 
-async function run({ id, machineId, words, itemId, secret, plan, sent }: Job) {
+async function run({ id, machineId, words, itemId, secret, photo, plan, sent }: Job) {
   const sibling = state.jobs.find((job) => job.machineId === machineId && !job.plan && isOpen(job) && job.sent)
   const left = sibling?.sent!.left ?? state.machines!.find((machine) => machine.id === machineId)!.makesLeft!
   set({ jobs: change(id, { state: 'making', sent: sent ?? { at: Date.now(), left } }) })
@@ -181,7 +186,7 @@ async function run({ id, machineId, words, itemId, secret, plan, sent }: Job) {
             : [job],
         )
     } else {
-      const item = await ask(() => makeItem(id, machineId, words, itemId, secret))
+      const item = await ask(() => makeItem(id, machineId, words, itemId, secret, photo))
       result = (jobs) => finish(jobs, id, { state: 'made', made: item?.id })
     }
   } catch (error) {

@@ -236,8 +236,9 @@ export function createApi(platform: Platform) {
     planSet: guard((id: string, machineId: string, theme: string, standard?: number, secret?: number) =>
       post<Slot[]>('/make/plan', { id, machineId, theme, standard, secret }),
     ),
-    makeItem: guard((id: string, machineId: string, words: string, itemId?: string, secret?: boolean) =>
-      post<Item>('/make/item', { id, machineId, words, itemId, secret }),
+    /** photo は base64 の JPEG。添えない時は省く */
+    makeItem: guard((id: string, machineId: string, words: string, itemId?: string, secret?: boolean, photo?: string) =>
+      post<Item>('/make/item', { id, machineId, words, itemId, secret, photo }),
     ),
     saveSet: guard((machineId: string, draft: SetDraft) => rpc('save_set', { machine_id: machineId, draft })),
     removeItem: guard((itemId: string) => rpc('remove_item', { item_id: itemId })),
