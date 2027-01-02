@@ -31,11 +31,11 @@ import {
 } from '@/ui/workshop'
 import { Choice, Writer } from '@/ui/Writer'
 
-/** テーマや言葉、機械の名前、直す品を AI に送る前に、1度だけ聞く */
+/** テーマや言葉、機械の名前、直す品、添えた写真を AI に送る前に、1度だけ聞く */
 const consent = {
   title: 'AIに渡します',
-  body: '書いたテーマや言葉と、機械の名前は、Anthropic 社の AI に送られて、品の形と名前、機械を探すためのラベルになります。品を直すときは、その品の形と名前も送ります。',
-  note: '送るのは言葉と機械の名前、\n直す品の形と名前だけです。\n本名や住所は、\n書かないでください。',
+  body: '書いたテーマや言葉と、機械の名前は、Anthropic 社の AI に送られて、品の形と名前、機械を探すためのラベルになります。品を直すときは、その品の形と名前も送ります。添えた写真も送りますが、くるポンは写真を保管しません。',
+  note: '送るのは言葉、機械の名前、写真と、\n直す品の形と名前だけです。\n人の顔や個人の情報が写る写真は\n添えないでください。\n本名や住所も、書かないでください。',
   action: '同意して、つくる',
   back: 'やめておく',
 }
@@ -75,8 +75,11 @@ export default function SetScreen() {
   const [born, setBorn] = useState<string>()
   const [writing, setWriting] = useState<Writing>()
   const [text, setText] = useState('')
-  /** 書きかけの言葉。書くのをやめても残す */
+  /** 直し方に添える写真 */
+  const [photo, setPhoto] = useState<string>()
+  /** 書きかけの言葉と、添えた写真。書くのをやめても残す */
   const [draft, setDraft] = useState('')
+  const [draftPhoto, setDraftPhoto] = useState<string>()
   const [theme, setTheme] = useState('')
   /** 定番とシークレットの個数。無ければ、おまかせ */
   const [counts, setCounts] = useState<NonNullable<Job['plan']>>({})
@@ -137,12 +140,17 @@ export default function SetScreen() {
   /** できたかどうかが分からない。同じ番号で確かめるまで、ほかの言葉は勧めない */
   const unknown = job?.failure === 'unexpected'
 
-  function write(next: Writing, words = '') {
+  function write(next: Writing, words = '', attached?: string) {
     setWriting(next)
     if (next.kind === 'theme') {
       if (words) setTheme(words)
-    } else if (next.kind !== 'words' || next.itemId) setText(words)
-    else if (words) setDraft(words)
+    } else if (next.kind !== 'words' || next.itemId) {
+      setText(words)
+      setPhoto(attached)
+    } else if (words) {
+      setDraft(words)
+      setDraftPhoto(attached)
+    }
   }
   function sendTheme(said: string) {
     agree()
@@ -158,11 +166,14 @@ export default function SetScreen() {
   function send(said: string, itemId?: string, secret?: boolean) {
     agree()
     if (job && !isOpen(job)) dismiss(job.id)
-    const next = order(id, said, itemId, secret)
+    const next = order(id, said, itemId, secret, itemId ? photo : draftPhoto)
     setFresh(next)
     setHeld(next)
     setWriting(undefined)
-    if (!itemId) setDraft('')
+    if (!itemId) {
+      setDraft('')
+      setDraftPhoto(undefined)
+    }
   }
   function putBack() {
     if (job?.state === 'made') dismiss(job.id)
@@ -227,8 +238,8 @@ export default function SetScreen() {
     />
   )
   /** できなかった頼み事の、言葉かテーマを書き直す */
-  function rewrite({ words, itemId, secret, plan }: Job) {
-    if (!plan) return write({ kind: 'words', itemId, secret }, words)
+  function rewrite({ words, itemId, secret, photo, plan }: Job) {
+    if (!plan) return write({ kind: 'words', itemId, secret }, words, photo)
     setCounts(plan)
     write({ kind: left < SET_MAKES ? 'words' : 'theme' }, words)
   }
@@ -418,6 +429,9 @@ export default function SetScreen() {
           placeholder={writing.itemId ? '例：ふたが開くようにする' : '例：正座するタコ'}
           note={writing.itemId ? 'いまの品が直ります。\n1回分使います。' : 'つくると、1回分使います。'}
           action={writing.itemId ? 'これで直す' : 'つくる'}
+          photo={
+            writing.itemId ? { value: photo, onChange: setPhoto } : { value: draftPhoto, onChange: setDraftPhoto }
+          }
           tools={<Left count={left} />}
           confirm={agreed() ? undefined : consent}
           onDone={(said) => send(said, writing.itemId, writing.secret)}

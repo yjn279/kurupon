@@ -15,6 +15,27 @@ const ARGS = GPU ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist
 /** 1つの待ちの上限。立体を CPU で描く実行機では長く待つ */
 const LIMIT = GPU ? 120_000 : 600_000
 
+/** 撮影の情報（Exif）を持つ、1600×1200 の JPEG を作る */
+async function photoFile(page) {
+  const drawn = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1600
+    canvas.height = 1200
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#2e9e5b'
+    context.fillRect(0, 0, 1600, 1200)
+    context.fillStyle = '#ffd23f'
+    context.arc(800, 600, 360, 0, 7)
+    context.fill()
+    return canvas.toDataURL('image/jpeg').split(',')[1]
+  })
+  const jpeg = Buffer.from(drawn, 'base64')
+  // 中身が空の TIFF の後ろに、目印を置く
+  const exif = Buffer.from('Exif\0\0II*\0\x08\0\0\0\0\0\0\0\0\0撮影場所', 'utf8')
+  const header = Buffer.from([0xff, 0xe1, 0, exif.length + 2])
+  return { name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([jpeg.subarray(0, 2), header, exif, jpeg.subarray(2)]) }
+}
+
 /** 手元のサーバーのデータを、運営として読み書きする */
 const sql = (query, ...values) => api('/sql', { query, values })
 
@@ -438,12 +459,36 @@ async function walk(page, shoot) {
   await back(page)
   await tap(page, '空いた席')
   await page.locator('textarea').fill('雨やどりするポスト')
+  // 写真を1枚添える。外して、添え直せる
+  const file = await photoFile(page)
+  const attach = async () => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap(page, '写真を添える')])
+    await chooser.setFiles(file)
+  }
+  await attach()
+  await tap(page, '写真を外す')
+  await attach()
+  await wait(page, '写真を外す')
+  await shoot('attached')
   await tap(page, 'つくる')
   await wait(page, '同意して、つくる')
   assert.equal(asked, 0)
-  await tap(page, '同意して、つくる')
+  const [request] = await Promise.all([
+    page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/make/item')),
+    tap(page, '同意して、つくる'),
+  ])
+  // 送るのは長い辺が1024の JPEG で、撮影の情報は無い。品ができたら、端末に残さない
+  const { photo } = request.postDataJSON()
+  assert.ok(photo.startsWith('/9j/') && !Buffer.from(photo, 'base64').includes('Exif'))
+  const size = await page.evaluate(async (photo) => {
+    const { width, height } = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${photo}`)).blob())
+    return [width, height]
+  }, photo)
+  assert.deepEqual(size, [1024, 768])
   await toy(page).waitFor()
   assert.equal(asked, 1)
+  const kept = await stored(page, 'makes')
+  assert.ok(kept.includes('雨やどりするポスト') && !kept.includes('/9j/'), kept.slice(0, 200))
   const makesLeft = async () => (await asUser(page, 'my_machines')).find(({ id }) => id === machine).makesLeft
   assert.equal(await makesLeft(), 19)
   // 名前と言葉は、その文字をタップしてなおす。下へ引くと、機械に入る
@@ -485,7 +530,7 @@ async function walk(page, shoot) {
 
   // 11. 退会すると、サーバーにも端末にも前の利用者の物が残らず、新しい匿名で始まる
   const before = await stored(page, 'token')
-  const consent = 'words-items-and-names-to-ai'
+  const consent = 'words-items-names-and-photos-to-ai'
   assert.ok((await stored(page, consent)) && (await stored(page, 'once')))
   await tap(page, 'このアプリについて')
   await tap(page, '退会')

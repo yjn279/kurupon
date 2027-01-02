@@ -64,6 +64,15 @@ const config: ExpoConfig = {
     'expo-router',
     'expo-apple-authentication',
     'expo-iap',
+    // 写真は iOS の選ぶ画面で1枚だけ受け取る。カメラとマイクは使わない
+    [
+      'expo-image-picker',
+      {
+        photosPermission: '品を作る手がかりにする写真を選ぶために使います。',
+        cameraPermission: false,
+        microphonePermission: false,
+      },
+    ],
     ['expo-splash-screen', { image: './assets/splash.png', imageWidth: 160, backgroundColor: '#f1f2f6' }],
   ],
 }
