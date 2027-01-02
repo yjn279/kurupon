@@ -135,6 +135,13 @@ npm run machine -- remove <品の番号>
 npm run machine -- submit <機械の番号>
 ```
 
+`add` と `edit` は、`--photo <ファイル>` で写真を1枚添えられる。写真は形と色の手がかりで、言葉は写真があっても要る。サーバーは写真を AI に送るだけで、保存も記録もしない。使えるのは750,000バイトまでの JPEG。大きい写真やほかの形式は、macOS の `sips` で長辺1024px の JPEG にする。撮影場所などの写真の情報は、ファイルに残っていれば一緒に送られる。
+
+```sh
+sips -s format jpeg -Z 1024 <元の写真> --out photo.jpg
+npm run machine -- add <機械の番号> "正座するタコ" --photo photo.jpg
+```
+
 名前と色と形はアプリで直す。失敗は `失敗 <エラー名>` と出て、0以外で終わる。
 
 `create` が機械の番号を出した後に失敗したら、`list` で確かめる。その番号の機械があれば、指定を直して、同じ番号で続ける。無ければ、番号なしで作り直す。
@@ -191,7 +198,7 @@ scripts/release.sh 0.9.0
 
 購入の取引と通知は、`server/wrangler.json` の `APPLE_ROOT_CERTS`（信頼するルート。Apple Root CA - G3 の DER を base64 にした公開の値）につながる署名だけを受け付ける。アプリは `POST /purchases/confirm` に `{ transaction }` を送り、App Store の通知（本番と Sandbox）の送り先は `/apple/notifications`。検証できない物は 400、ほかの失敗は 500 で、Apple は 500 の通知を送り直す。
 
-AI の品作りは `POST /make/item` と `POST /make/plan`。鍵は秘密の値 `ANTHROPIC_API_KEY`（同じく `wrangler secret put` で入れる）、送り先は `server/wrangler.json` の `ANTHROPIC_BASE_URL`。AI の答えが返らなかった回（残高切れ、混雑、打ち切りなど）は回数を減らさず、原因を `AI の答えが返らなかった` で始まる記録に残す。
+AI の品作りは `POST /make/item` と `POST /make/plan`。`/make/item` は、任意の `photo`（base64 の JPEG、1,000,000字まで。`data:` の接頭辞は付けない）を AI に画像として渡し、保存も記録もしない。鍵は秘密の値 `ANTHROPIC_API_KEY`（同じく `wrangler secret put` で入れる）、送り先は `server/wrangler.json` の `ANTHROPIC_BASE_URL`。AI の答えが返らなかった回（残高切れ、混雑、打ち切りなど）は回数を減らさず、原因を `AI の答えが返らなかった` で始まる記録に残す。
 
 運営の入口は `GET /ops/pending`（審査待ちの機械と品を返す）だけで、秘密の値 `OPERATOR_KEY` を `Authorization: Bearer <鍵>` で受ける（「運営の手順」の「審査」）。鍵が無いか違えば 401、サーバーに鍵が設定されていなければ 500。ほかの運営の操作は Data Studio の SQL で行う。
 

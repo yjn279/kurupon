@@ -4,6 +4,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { ask, askEdit, read, type Client, type Message } from './make.ts'
 import { askPlan, readPlan } from './plan.ts'
 import guide from './recipe/recipe.md'
+import { isPhoto } from './recipe/request.ts'
 import { uuid } from './args.ts'
 import type { User } from './auth.ts'
 import { requireEnv } from './env.ts'
@@ -116,10 +117,13 @@ function running(sql: SqlStorage, id: string, now: string) {
 
 const length = (value: unknown) => (typeof value === 'string' ? [...value].length : 0)
 
-/** itemId があれば、その品を words のとおりに直す。品名と設計図は表から読み、ほかの項目は読まない */
+/**
+ * itemId があれば、その品を words のとおりに直す。品名と設計図は表から読み、依頼の品名と設計図は読まない。
+ * photo は AI に渡すだけで、保存も記録もしない
+ */
 export const beginItem: Begin = (sql, user, now, args) => {
   if (user.anonymous) throw new ApiError('sign_in_required', 401)
-  const { words, secret = false } = args
+  const { words, secret = false, photo } = args
   if (typeof words !== 'string' || typeof secret !== 'boolean') throw refuse('invalid_set')
   const id = uuid(args.id)
   const machineId = uuid(args.machineId)
@@ -154,6 +158,7 @@ export const beginItem: Begin = (sql, user, now, args) => {
     )
     .toArray()
   if (length(words) < 1 || length(words) > 60 || (itemId !== null && !item)) throw refuse('invalid_set')
+  if (photo !== undefined && !isPhoto(photo)) throw refuse('invalid_set')
   if (makesLeft(sql, machineId, now) < 1) throw refuse('make_limit')
   sql.exec('INSERT INTO makes (id, set_id, created_at) VALUES (?, ?, ?)', id, machineId, now)
 
@@ -173,8 +178,8 @@ export const beginItem: Begin = (sql, user, now, args) => {
     id,
     ask: (client) =>
       item
-        ? askEdit(client, words, { name: item.name, recipe: JSON.parse(item.recipe) }, shelving, guide)
-        : ask(client, words, shelving, guide),
+        ? askEdit(client, words, { name: item.name, recipe: JSON.parse(item.recipe) }, shelving, guide, photo)
+        : ask(client, words, shelving, guide, photo),
     read: (message) => {
       const made = read(message, shelving.labels)
       if (!made) return null

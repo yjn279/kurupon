@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { aiRequests, anonymousUser, call, giveCoins, registeredUser, server, sql, tokenHash } from './helpers.ts'
 
@@ -79,7 +81,16 @@ test('コマンドで、テーマから作り、続きを作り、直して、�
   assert.equal((await machines()).length, 1)
   assert.equal((await call(owner, 'my_state')).coins, 0)
 
-  await run('add', id, '正座するタコ')
+  // 大きすぎる写真は、送る前に失敗する
+  const photo = join(tmpdir(), `${randomBytes(8).toString('hex')}.jpg`)
+  writeFileSync(photo, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(750_000)]))
+  const sent = (await aiRequests()).length
+  assert.match((await machine(key, 'add', id, '正座するタコ', '--photo', photo)).output, /750000 バイトまでの JPEG/)
+  assert.equal((await aiRequests()).length, sent)
+  writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff]))
+  await run('add', id, '正座するタコ', '--photo', photo)
+  assert.equal((await aiRequests()).at(-1).messages[0].content[0].type, 'image')
+  rmSync(photo)
   const [item] = await items()
   await run('edit', item.id, 'ふたが開くようにする')
   await run('remove', item.id)

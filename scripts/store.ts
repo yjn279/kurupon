@@ -347,8 +347,9 @@ async function messages(body: string, request: IncomingMessage) {
   const { properties } = sent.output_config.format.schema
   const planning = 'slots' in properties
   const item = () => {
-    // 直す依頼は、今の品、機械の名前、言葉の3つ。作る依頼は、機械の名前と言葉の2つ
-    const made = content.length === 3 ? editFor(JSON.parse(content[0].text)) : answerFor(words)
+    // 直す依頼の文字は、今の品、機械の名前、言葉の3つ。作る依頼は、機械の名前と言葉の2つ
+    const texts = content.filter((block: { type: string }) => block.type === 'text')
+    const made = texts.length === 3 ? editFor(JSON.parse(texts[0].text)) : answerFor(words)
     return {
       refused: false,
       name: has('[長い名前]') ? 'あ'.repeat(21) : made.name,

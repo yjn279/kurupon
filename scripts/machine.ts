@@ -1,7 +1,9 @@
 // 自分の機械を作り、直し、審査に出すコマンド。使い方は README の「コマンドから作る」。
 // サーバーの番地（EXPO_PUBLIC_SERVER_URL）と鍵（MACHINE_KEY）は環境変数か .env から読み、鍵は出力しない
 import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import { isPhoto, PHOTO_MAX } from '../server/recipe/request.ts'
 import type { Machine, Me, Slot } from '../src/lib/model.ts'
 import { randomLook } from '../src/recipe/looks.ts'
 
@@ -62,6 +64,7 @@ const { values, positionals } = parseArgs({
     standard: { type: 'string' },
     secrets: { type: 'string' },
     secret: { type: 'boolean' },
+    photo: { type: 'string' },
   },
 })
 
@@ -102,7 +105,7 @@ const commands: Record<string, [number, (first: string, second: string) => Promi
   add: [
     2,
     async (machineId, words) => {
-      await post('/make/item', { id: randomUUID(), machineId, words, secret: values.secret })
+      await post('/make/item', { id: randomUUID(), machineId, words, secret: values.secret, photo })
       print(await find(machineId))
     },
   ],
@@ -110,7 +113,7 @@ const commands: Record<string, [number, (first: string, second: string) => Promi
     2,
     async (itemId, words) => {
       const machineId = (await find(itemId)).id
-      await post('/make/item', { id: randomUUID(), machineId, words, itemId })
+      await post('/make/item', { id: randomUUID(), machineId, words, itemId, photo })
       print(await find(machineId))
     },
   ],
@@ -133,8 +136,17 @@ const commands: Record<string, [number, (first: string, second: string) => Promi
 
 const [name, ...args] = positionals
 const [count, run] = commands[name] ?? []
-if (!run || args.length !== count)
-  throw new Error('使い方：list | create <テーマ> | add <機械の番号> <言葉> | edit <品の番号> <直し方> | remove <品の番号> | submit <機械の番号>')
+if (!run || args.length !== count || (values.photo !== undefined && name !== 'add' && name !== 'edit'))
+  throw new Error('使い方：list | create <テーマ> | add <機械の番号> <言葉> [--photo <ファイル>] | edit <品の番号> <直し方> [--photo <ファイル>] | remove <品の番号> | submit <機械の番号>')
+
+/** --photo のファイル。送る前に、サーバーと同じ決まりで確かめる */
+function readPhoto(path: string) {
+  const data = readFileSync(path).toString('base64')
+  // base64 の4字は3バイト
+  if (!isPhoto(data)) throw new Error(`写真は ${(PHOTO_MAX / 4) * 3} バイトまでの JPEG です：${path}`)
+  return data
+}
+const photo = values.photo === undefined ? undefined : readPhoto(values.photo)
 
 try {
   if ((await post<Me>('/rpc/my_state')).anonymous) throw new Failure('sign_in_required')
